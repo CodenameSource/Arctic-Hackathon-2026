@@ -180,7 +180,7 @@ assert.equal((await call("DELETE", `/v1/keys/${made.body.id}`, { key: k })).stat
 assert.equal((await call("GET", "/v1/onboarding", { key: made.body.key })).status, 401);
 
 // browser: magic link → Supabase access token as the bearer → the org with that email; refresh; unknown login
-assert.deepEqual((await call("POST", "/v1/login", { json: { email: `nobody+${run}@x.example` } })).body, { sent: true });
+assert.equal((await call("POST", "/v1/login", { json: { email: `nobody+${run}@x.example` } })).body.error.code, "email_unavailable", "any email gets a link; with SEND_EMAIL=off none goes out");
 const magic = await fetch(await db.loginLink(email, "http://localhost:5173/"), { redirect: "manual" });
 const hash = new URLSearchParams(new URL(magic.headers.get("location")!).hash.slice(1));
 const me = await call("GET", "/v1/onboarding", { key: hash.get("access_token")! });

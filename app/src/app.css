@@ -318,3 +318,6 @@
 .ap-needs-you span { margin-left: auto; }
 .ap-needs-you:hover { background: var(--electric-2); }
 .ap-working .td-starburst { width: 12px; height: 12px; }
+
+/* logged in, no company yet */
+.ap-setup { display: grid; gap: 28px; max-width: 720px; }

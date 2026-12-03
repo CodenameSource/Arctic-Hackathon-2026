@@ -28,6 +28,10 @@ export function takeCheckoutReturn() {
 const load = (): Session | null => { try { return JSON.parse(localStorage.getItem(KEY) ?? "null") } catch { return null } }
 const save = (s: Session) => localStorage.setItem(KEY, JSON.stringify(s))
 export const loggedIn = () => !!load()
+/** The email of the logged-in person, from the session token. */
+export function loginEmail(): string | null {
+  try { return JSON.parse(atob(load()!.access_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).email ?? null } catch { return null }
+}
 export function logout() { localStorage.removeItem(KEY); window.location.hash = "/start"; window.location.reload() }
 
 export class ApiError extends Error {

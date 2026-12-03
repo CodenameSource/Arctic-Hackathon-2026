@@ -9,9 +9,11 @@ import { Label } from "@/components/ui/label"
 import { api, apiBase, loggedIn } from "../api"
 import { PixelField, Px, TextLink, WhatsAppLogo, Win } from "../ds"
 
-const PROMPT = `Set up my company on Crispy Tenders so it can find public tenders we can win.
-Follow ${apiBase()}/setup.md?via=start step by step.
+/** The prompt a CEO pastes into their agent; with their login email once we know it. */
+export const setupPrompt = (email?: string | null) => `Set up my company on Crispy Tenders so it can find public tenders we can win.
+Follow ${apiBase()}/setup.md?via=start step by step.${email ? `\nSign up with my email ${email}.` : ""}
 Show me each part before you send it.`
+const PROMPT = setupPrompt()
 const toLogin = () => document.getElementById("login")?.scrollIntoView({ behavior: "smooth" })
 
 const AGENTS = [["Claude", claude], ["ChatGPT", openai], ["Codex", codex]] as const
