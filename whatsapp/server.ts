@@ -9,9 +9,31 @@ const VERSION = env.WHATSAPP_API_VERSION ?? "v23.0";
 const PHONE_ID = env.WHATSAPP_PHONE_NUMBER_ID ?? "";
 const TOKEN = env.WHATSAPP_ACCESS_TOKEN ?? ""; // empty → sends are logged, not sent (local testing)
 const AGENT_URL = env.AGENT_URL ?? ""; // empty → echo until the agent API (#8) exists
-// Sender phone (digits, no +) → org slug, e.g. "4917612345678:verda,4915112345678:acme".
-// ponytail: env map until org settings (#5) store the WhatsApp number; then look it up there.
+// Which org a phone belongs to: the Tendora API (POST /internal/whatsapp), where phones are linked with a one-time code.
+const API_URL = env.TENDORA_API_URL ?? "";
+// Without the API: a fixed list, sender phone (digits, no +) → org id, e.g. "4917612345678:<org uuid>".
 const ORGS = new Map((env.WHATSAPP_ORGS ?? "").split(",").filter(Boolean).map((p) => p.split(":") as [string, string]));
+const NOT_LINKED = "This number isn't linked to a company yet. In Tendora, open Settings → WhatsApp, or ask your agent for a WhatsApp link.";
+
+type Resolved = { org: string; name?: string; linked?: boolean } | { reply: string };
+
+/** The sender's org, or what to answer instead (not linked, expired link). */
+async function resolve(msg: Inbound): Promise<Resolved> {
+  if (!API_URL) {
+    const org = ORGS.get(msg.from);
+    return org ? { org } : { reply: NOT_LINKED };
+  }
+  const res = await fetch(`${API_URL}/internal/whatsapp`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${env.INTERNAL_API_KEY ?? ""}` },
+    body: JSON.stringify({ phone: msg.from, text: msg.text }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (res.ok) return res.json();
+  if (res.status === 404) return { reply: NOT_LINKED };
+  if (res.status === 400) return { reply: `${(await res.json()).error?.message ?? "That didn't work."} Create a new link in Tendora Settings.` };
+  throw new Error(`api ${res.status}`);
+}
 
 export type Inbound = { id: string; from: string; text: string };
 
@@ -79,13 +101,16 @@ async function handle(msg: Inbound): Promise<void> {
   if (seen.has(msg.id)) return;
   seen.add(msg.id);
   if (seen.size > 5000) seen.delete(seen.values().next().value!);
-  const org = ORGS.get(msg.from);
   const to = msg.from;
-  if (!org) return graph({ to, type: "text", text: { body: "This number isn't linked to a company yet. Add it in Tendora settings." } });
   await graph({ status: "read", message_id: msg.id, typing_indicator: { type: "text" } }).catch(() => {});
   let reply: string;
-  try { reply = await ask(org, msg); }
-  catch (e) { console.error(e); reply = "Sorry, the agent didn't answer. Try again in a minute."; }
+  try {
+    const who = await resolve(msg);
+    if ("reply" in who) console.log("not linked or bad link", to); // phone shown so an operator can add it to WHATSAPP_ORGS
+    reply = "reply" in who ? who.reply
+      : who.linked ? `WhatsApp is connected to ${who.name}. Ask me anything about your tenders.`
+      : await ask(who.org, msg);
+  } catch (e) { console.error(e); reply = "Sorry, the agent didn't answer. Try again in a minute."; }
   for (const body of toWhatsApp(reply || "Done.")) await graph({ to, type: "text", text: { body, preview_url: false } });
 }
 

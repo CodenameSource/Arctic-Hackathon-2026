@@ -9,6 +9,7 @@ if (!process.env.SUPABASE_SECRET_KEY) { // local stack keys are the same on ever
   Object.assign(process.env, { SUPABASE_URL: s.API_URL, SUPABASE_SECRET_KEY: s.SECRET_KEY });
 }
 delete process.env.AGENT_API_URL;
+Object.assign(process.env, { WHATSAPP_NUMBER: "15550001111", INTERNAL_API_KEY: "check-internal-key" });
 const { handler, outbox } = await import("./server.ts");
 const server = createServer(handler).listen(0, "127.0.0.1");
 await new Promise((r) => server.once("listening", r));
@@ -115,6 +116,30 @@ assert.equal((await call("GET", "/v1/onboarding", { key: nk.body.key })).body.co
 const other = (await call("POST", "/v1/signup", { json: { email: `ceo+${run}@other.example`, company: "Other" } })).body.key;
 st = (await call("GET", "/v1/onboarding", { key: other })).body;
 assert.deepEqual([st.documents.length, st.progress.done], [0, 0]);
+
+// WhatsApp: a one-time link; the phone that sends its code is linked; the bridge resolves phone → org
+const phone = String(4900000000000 + (run % 1e9));
+let link = await call("POST", "/v1/whatsapp", { key: nk.body.key });
+assert.deepEqual([link.status, link.body.whatsapp], [201, null], JSON.stringify(link.body));
+const waCode = decodeURIComponent(link.body.link).match(/link ([\w-]{8})$/)![1];
+assert.ok(link.body.link.startsWith(`https://wa.me/${process.env.WHATSAPP_NUMBER}?text=`));
+assert.equal((await call("POST", "/internal/whatsapp", { json: { phone, text: "hi" } })).status, 401, "bridge key required");
+assert.equal((await call("POST", "/internal/whatsapp", { headers: { authorization: "Bearer nope" }, json: { phone, text: "hi" } })).status, 401);
+const internal = (json: object) => call("POST", "/internal/whatsapp", { headers: { authorization: `Bearer ${process.env.INTERNAL_API_KEY}` }, json });
+assert.deepEqual([(await internal({ phone, text: "hi" })).body.error.code], ["not_linked"]);
+assert.equal((await internal({ phone, text: "link AAAAAAAA" })).body.error.code, "invalid_code");
+const linked = await internal({ phone, text: `link ${waCode}` });
+assert.deepEqual([linked.status, linked.body.linked, linked.body.name], [200, true, "Nordwind GmbH"]);
+assert.equal((await internal({ phone, text: `link ${waCode}` })).body.error.code, "invalid_code", "a code works once");
+const chat = await internal({ phone, text: "Any new tenders?" });
+assert.deepEqual([chat.body.org, chat.body.linked], [linked.body.org, false]);
+assert.equal((await call("GET", "/v1/onboarding", { key: nk.body.key })).body.whatsapp, phone);
+// the same phone linked by another org moves there
+const otherCode = decodeURIComponent((await call("POST", "/v1/whatsapp", { key: other })).body.link).match(/link ([\w-]{8})$/)![1];
+assert.equal((await internal({ phone, text: `link ${otherCode}` })).body.name, "Other");
+assert.equal((await call("GET", "/v1/onboarding", { key: nk.body.key })).body.whatsapp, null);
+assert.equal((await call("DELETE", "/v1/whatsapp", { key: other })).status, 200);
+assert.equal((await internal({ phone, text: "hi" })).status, 404, "unlinked");
 
 // signup rate limit: 5 per hour per IP (4 used above)
 const limited = await call("POST", "/v1/signup", { json: { email: `x+${run}@x.example`, company: "X" } });
