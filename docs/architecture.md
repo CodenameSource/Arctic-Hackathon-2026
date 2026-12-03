@@ -3,9 +3,9 @@
 ```
 CEO's agent ── API / MCP ─┐
 Browser ─── magic link ───┤
-WhatsApp ─── provider ────┤
+WhatsApp chat ─ provider ─┤
                           ▼
-                    App + API ──── DB
+                    App + API ──── Org files (markdown)
                      │    ├── CREEM: checkout, subscription webhooks
                      │    └── Email: magic links
                      ▼
@@ -22,9 +22,9 @@ WhatsApp ─── provider ────┤
 | Payment | subscription checkout, status via webhook | CREEM |
 | AI search | find tenders, read notices and documents, extract requirements as JSON, watch portals | Keenable |
 | Tender data | EU notices with CPV, value, deadline; free, no key | TED API |
-| Agent runtime | one agent per organisation: search, requirements, help with documents, apply | Claude Agent SDK |
-| WhatsApp | alerts out, yes/no back | open |
-| DB | company, tenders, requirements, deals | open |
+| Agent runtime | one agent per organisation: search, requirements, help with documents, apply, chat | Claude Agent SDK in a VM |
+| WhatsApp | a chat with the org agent: we receive each message, pass it to the agent, send its reply | open |
+| Storage | markdown files per organisation; one file or section per topic (profile, references, finance, documents, tenders, deals) | files |
 
 ## API (agent-facing, mirrors the UI)
 - `POST /signup`: email → API key
@@ -38,12 +38,13 @@ WhatsApp ─── provider ────┤
 1. Profile changes → derive search terms → set Keenable Monitors.
 2. Monitor hit or scheduled run → search Keenable + TED → score fit → store tender.
 3. New tender → fetch documents with schema → requirements: met / hard / likely.
-4. Good match → WhatsApp alert.
+4. Good match → WhatsApp message.
 5. Apply pressed → agent prepares the application; submits where it can.
+6. WhatsApp message in → agent answers with the same tools as the API.
 
 ## Open
-- [ ] App stack and DB
+- [ ] App stack
 - [ ] WhatsApp provider: Twilio sandbox vs. Meta Cloud API test number
 - [ ] Email provider for magic links
-- [ ] Where org agents run: worker on our server vs. one sandbox per org (boat)
+- [ ] VM provider for org agents (boat?)
 - [ ] MCP next to the API
