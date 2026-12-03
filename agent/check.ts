@@ -7,8 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanPath, fileApi } from "./files.ts";
 import { ALLOWED_TOOLS, checkOrg, forgetNeedsAuth, options } from "./runtime.ts";
-import { frontMatter, withId } from "./tools.ts";
-import { BUYER_FORMAT, TENDER_FORMAT, searchPrompt, systemPrompt } from "./prompts.ts";
+import { frontMatter, readOnly, withId } from "./tools.ts";
+import { BUYER_FORMAT, TENDER_FORMAT, applyPrompt, searchPrompt, systemPrompt } from "./prompts.ts";
 
 // paths
 assert.equal(cleanPath("profile.md"), "profile.md");
@@ -42,6 +42,17 @@ assert.ok(systemPrompt(uuid).includes(BUYER_FORMAT) && systemPrompt(uuid).includ
 assert.match(searchPrompt("2026-12-03"), /buyers\/[\s\S]*90 days[\s\S]*checked: 2026-12-03/);
 assert.ok(![TENDER_FORMAT, BUYER_FORMAT, systemPrompt(uuid), searchPrompt("x")].some((p) => p.includes("\u2014")), "no em dash");
 
+// the agent never writes the deal room or deal.json (the app's and the API's)
+for (const p of ["documents/d1/a.pdf", "tenders/t1/deal.json", "./tenders/t1/deal.json"]) assert.ok(readOnly(p), p);
+for (const p of ["profile.md", "tenders/t1/tender.md", "tenders/t1/application.md", "tenders/t1/drafts/cover-letter.md", "tenders/t1/drafts/deal.json"]) assert.equal(readOnly(p), null, p);
+assert.throws(() => readOnly("tenders/../deal.json"));
+
+// prompts: the apply job knows its tender, the format and the read-only deal.json
+const ap = applyPrompt("2026-12-03", "t1");
+for (const s of ["Today is 2026-12-03", "tenders/t1/tender.md", "tenders/t1/application.md", "tenders/t1/drafts/", "needs-you", "method: portal", "Never invent"]) assert.ok(ap.includes(s), s);
+assert.match(systemPrompt(uuid), /deal\.json is the platform's .*: read it, never write it/);
+assert.ok(!/\u2014/.test(ap + systemPrompt(uuid)), "no em dash");
+
 // file API client against a stub: headers, encoding, tender creation
 const seen: string[] = [];
 const store = new Map<string, string>();
@@ -66,6 +77,21 @@ assert.deepEqual((await files.list("tenders/")).map((f) => f.path), ["tenders/a 
 await assert.rejects(files.read("missing.md"), /404/);
 assert.ok(seen.every((s) => s.endsWith(` ${uuid} Bearer k`)), "every call carries the org and the key");
 assert.ok(seen.includes(`PUT /files/tenders/a%20b/tender.md ${uuid} Bearer k`));
+
+// runs route: an apply run needs a tender id, and that tender of that org. No case here starts a run.
+process.env.TENDORA_API_URL = base;
+process.env.INTERNAL_API_KEY = "k";
+const { app } = await import("./server.ts");
+const post = async (body: object) => {
+  const r = await app.request("/agent/runs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  return [r.status, (await r.json()).error];
+};
+assert.deepEqual(await post({ org: uuid, job: "apply" }), [400, "tender: required when job is apply"]);
+assert.equal((await post({ org: uuid, job: "apply", tender: "../x" }))[0], 400);
+assert.equal((await post({ org: uuid, job: "bid", tender: "t9" }))[0], 400);
+assert.deepEqual(await post({ org: uuid, job: "apply", tender: "t9" }), [404, `unknown org ${uuid}, or no profile.md yet`]);
+await files.write("profile.md", "# Example Oy");
+assert.deepEqual(await post({ org: uuid, job: "apply", tender: "nope" }), [404, "unknown tender nope"]);
 stub.close();
 
 // A stale needs-auth for keenable goes; other servers' entries stay. No cache file is fine.

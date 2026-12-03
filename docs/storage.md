@@ -19,6 +19,8 @@ documents/<id>/<filename>          deal room: company documents
 tenders/<id>/tender.md             tender details, requirements, stage
 tenders/<id>/source/<filename>     notice and tender documents we fetched
 tenders/<id>/drafts/<filename>     cover letter, filled forms, the pack we submit
+tenders/<id>/application.md        how and where to submit, the documents the bid needs and their state (org agent)
+tenders/<id>/deal.json             stage, approvals, submission (app and API, never the org agent)
 ```
 
 ## Login

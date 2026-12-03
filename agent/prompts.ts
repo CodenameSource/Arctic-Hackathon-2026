@@ -81,6 +81,7 @@ The organisation's files are your memory. Reach them only through the tendora to
 - search-terms.md: the search terms you derived from the profile.
 - buyers/<slug>.md: past contract awards of one buyer, the basis of a tender's chance.
 - tenders/<id>/tender.md: one tender each.
+- tenders/<id>/application.md and tenders/<id>/drafts/: the application you prepare for a tender (how to submit, the documents, your drafts). tenders/<id>/deal.json is the platform's record of the bid (stage, approvals): read it, never write it.
 
 You reach the web through Keenable: search_web_pages to find pages, fetch_page_content to read a notice as markdown. Prefer official sources: TED (ted.europa.eu) for EU notices and the national portals. Cite the notice URL for every tender.
 
@@ -111,4 +112,47 @@ export function searchPrompt(today: string, limit = 5): string {
 6. Store up to ${limit} open tenders (deadline after today) with fit 3 or more; fewer is fine, never pad the list. Call list_tenders, then create_tender for new ones and write_file for ones already there.
 
 End with a short summary: how many tenders you created or updated, and for each its id, fit and deadline.`;
+}
+
+// How and where to submit, and every document the bid needs. The app shows it on the application page.
+export const APPLICATION_FORMAT = `\`tenders/<id>/application.md\`. Drafts go in \`tenders/<id>/drafts/\` as markdown.
+
+\`\`\`markdown
+---
+method: portal            # portal | email | post | unknown: how the buyer takes bids
+where: https://www.hankintailmoitukset.fi/...   # portal URL, email address or postal address; null if unknown
+language: fi              # language the bid must be written in (ISO 639-1)
+docs:                     # every document the bid needs, in submission order
+  - name: Cover letter
+    file: drafts/cover-letter.md   # relative to tenders/<id>/; null when only the company can provide it
+    state: drafted        # drafted: you wrote it, waiting for review; needs-you: only the company can provide it (signature, certificate, bank guarantee)
+    note: Uses the references from profile.md
+  - name: Tax certificate
+    file: null
+    state: needs-you
+    note: From the tax office, less than 3 months old
+steps:                    # how to submit, in order, concrete
+  - Register the company on the portal (Hilma) if not done
+  - Upload the documents in the order above under "Tender documents"
+  - Submit before 2027-01-15 12:00 EET and save the receipt
+---
+
+## Notes
+Anything the company must decide before submitting (price, lots, partners).
+\`\`\``;
+
+export function applyPrompt(today: string, tenderId: string): string {
+  const dir = `tenders/${tenderId}`;
+  return `Today is ${today}. Prepare the application for tender ${tenderId}: drafts the company reviews and approves, and a guide to submit them. The company submits it itself; you never log into a portal.
+
+1. Read ${dir}/tender.md and profile.md. List documents/ and read what bears on this bid. Read ${dir}/deal.json if it exists: \`approved\` lists the drafts the user approved.
+2. If ${dir}/application.md exists, this is a revision: read it and every file in ${dir}/drafts/. The files as they are now are the base: keep their wording, including what a human changed, and redraft only what was asked (in a draft, in the Notes of application.md, or in this message) or what is wrong against the notice. Leave approved drafts as they are unless asked.
+3. Find out from the notice how and where bids are submitted, in which language, by when, and which documents the bid needs. Open the notice URL from tender.md with fetch_page_content, narrow (a prompt on these points, max_chars), and follow links to the tender documents only when the notice does not say.
+4. Write each document you can draft to ${dir}/drafts/<name>.md, in the bid's language: cover letter, company presentation, technical answer, reference list, forms as text. Use only what profile.md, documents/ and the notice support. Never invent facts (certificates, figures, turnover, staff, references, prices): leave a clear placeholder such as [TO FILL: turnover 2025] and name it in the doc's note.
+5. Mark what only the company can provide (signatures, certificates from authorities, insurance, bank guarantees, register extracts) as needs-you with file null, and say in the note where to get it.
+6. Write ${dir}/application.md in this format. Keep the docs in submission order; the steps concrete, with the deadline from tender.md. If the notice does not say how to submit, method unknown and where null.
+
+${APPLICATION_FORMAT}
+
+Do not change tender.md or deal.json. End with a short summary: method and language, the drafts you wrote or revised, what needs the company, and every placeholder left.`;
 }
