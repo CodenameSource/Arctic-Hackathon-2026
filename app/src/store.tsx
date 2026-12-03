@@ -3,7 +3,10 @@ import { createContext, useCallback, useContext, useEffect, useState } from "rea
 import { SEED_DEALS, type Deal, type Stage } from "./data"
 
 export function useRoute() {
-  const read = () => window.location.hash.replace(/^#/, "") || "/"
+  const read = () => {
+    if (window.location.hash) return window.location.hash.slice(1) || "/"
+    return new URLSearchParams(window.location.search).get("checkout") === "returned" ? "/settings" : "/"
+  }
   const [path, setPath] = useState(read)
   useEffect(() => {
     const on = () => { setPath(read()); window.scrollTo(0, 0) }

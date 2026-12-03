@@ -1,0 +1,58 @@
+# Onboarding
+
+The CEO's own agent sets the company up. The agent follows [`app/public/setup.md`](../app/public/setup.md), served at `/setup.md`. This file is the contract behind it.
+
+Learned from our other products: instant key on signup and errors that say what to do next (Mobilebox), sections merged by id with a revision check and a status that names the next call (FifteenA).
+
+## Flow
+| Step | Agent | Human |
+|---|---|---|
+| 1 | `POST /v1/signup` → key at once, account unclaimed for 7 days | gives the email |
+| 2–4 | `GET /v1/onboarding` → fills `missing` sections, uploads documents | approves each section |
+| 5 | `POST /v1/signup/verify` with the emailed code | reads the code back |
+| 6 | status `complete: true` → API starts the first search (#8) | logs in later with a magic link |
+
+Three human touches. Nothing waits on email: the code can come any time within 7 days.
+
+## Endpoints
+| Call | Returns |
+|---|---|
+| `POST /v1/signup {email, company, website}` | `201 {key, claimed: false, expires_at, message_for_user, next}`; known email: `409 email_taken`, code sent |
+| `POST /v1/signup/verify {code}` + bearer | `200 {claimed: true, next}`; without bearer: `201 {key}`, older keys revoked |
+| `GET /v1/onboarding` | see Status |
+| `PUT /v1/profile/sections/{id} {content, revision}` | `200 {id, revision, next}`; stale `revision`: `409 revision_mismatch` |
+| `POST /v1/documents` multipart `file`, `kind` + `Idempotency-Key` | `201 {id, path, kind}` |
+
+Sections are written into the org's `profile.md` as `## <id>` blocks; documents follow [storage.md](storage.md).
+
+## Status
+```json
+{
+  "complete": false,
+  "claimed": false,
+  "progress": { "done": 3, "required": 6 },
+  "sections": [
+    { "id": "company", "status": "done", "revision": "a1b2c3d4e5f6a7b8", "chars": 412 },
+    { "id": "references", "status": "missing", "why": "Buyers ask for at least one delivered project" }
+  ],
+  "documents": [{ "id": "doc_1", "kind": "certificate", "name": "iso27001.pdf" }],
+  "next": { "call": "PUT /v1/profile/sections/references", "say": "Add at least one delivered project: client, what, year, value." }
+}
+```
+Status is computed from `profile.md` and the documents table: no separate state.
+`revision`: first 16 hex characters of SHA-256 over the section content.
+`complete` = every required section `done` (required list in `setup.md`).
+
+## Keys
+- `tnd_` + 32 random bytes, base64url. Store SHA-256 and the first 12 characters for display; show the key once.
+- One org per key. Revoke in Settings; a revoked key returns `401 unauthorized`.
+- Unclaimed accounts: profile and documents only, no applications; deleted after 7 days.
+
+## Errors
+Every error: `{"error":{"code","message","next","retryable","retry_after"}}`. A `401` without a key points `next` at `/setup.md`. Codes are listed in `setup.md`.
+
+## Limits
+Signup: 5 per hour per IP. Verify: 5 tries per code, code valid 10 minutes. Uploads: 20 MB, allow-listed types.
+
+## Not now
+MCP (later: same handlers, OAuth with PKCE), saved logins, webhooks, multi-org keys.
