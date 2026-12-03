@@ -57,8 +57,9 @@ export function startRun(org: string): Run {
   serial(org, async () => {
     const before = new Map((await files.list()).map((f) => [f.path, f.updated]));
     const res = await runAgent({ org, prompt: searchPrompt(run.started.slice(0, 10)), effort: "high" });
-    // Whatever is new or changed since the start is what the agent wrote.
-    const changed = (await files.list()).filter((f) => before.get(f.path) !== f.updated).map((f) => f.path);
+    // Whatever is new or changed since the start is what the agent wrote. It can't write documents/,
+    // so changes there are uploads made during the run.
+    const changed = (await files.list()).filter((f) => !f.path.startsWith("documents/") && before.get(f.path) !== f.updated).map((f) => f.path);
     Object.assign(run, { status: res.ok ? "done" : "failed", summary: res.text, errors: res.errors, costUsd: res.costUsd, turns: res.turns, files: changed });
   })
     .catch((e) => Object.assign(run, { status: "failed", errors: [String(e)] }))
