@@ -1,12 +1,23 @@
 /* tender.md → Tender, derived values and formatting for tenders and deals. */
 import { parse as yaml } from "yaml"
-import type { MarketId, Person, Req, ReqState, Stage, Tender } from "./data"
+import type { MarketId, Odds, Person, Req, ReqState, Stage, Tender } from "./data"
 
 export const go = (to: string) => { window.location.hash = to }
 
 
 const list = <T,>(v: unknown): T[] => Array.isArray(v) ? v.filter((x) => x != null) : []
 const text = (v: unknown) => v == null ? undefined : String(v)
+const num = (v: unknown) => typeof v === "number" && Number.isFinite(v) ? v : null
+
+/** The `odds` block; a partial one keeps what it has, an empty or missing one is undefined. */
+function odds(o: any): Odds | undefined {
+  if (!o || typeof o !== "object") return undefined
+  const r: Odds = { basis: text(o.basis) ?? "", awards: num(o.awards), bidders: num(o.bidders), smeWins: num(o.smeWins), incumbent: text(o.incumbent) ?? null,
+    notes: list<unknown>(o.notes).map(String), file: /^buyers\/[^/]+\.md$/.test(o.file) ? o.file : undefined }
+  if (!r.basis && [r.awards, r.bidders, r.smeWins, r.incumbent].every((x) => x == null) && !r.notes!.length && !r.file) return undefined
+  r.basis ||= r.awards != null ? `${r.awards} past award${r.awards === 1 ? "" : "s"} of this buyer` : "Past awards of this buyer"
+  return r
+}
 
 /** The agent's front matter (agent/prompts.ts), with defaults for anything it left out. A file without front matter yet: null. */
 export function parseTender(id: string, md: string): Tender | null {
@@ -19,7 +30,7 @@ export function parseTender(id: string, md: string): Tender | null {
     market: (text(f.market) ?? "eu") as MarketId, type: text(f.type) ?? "Services",
     value: typeof f.value === "number" ? f.value : null, currency: /^[A-Z]{3}$/.test(f.currency) ? f.currency : "EUR", valueNote: text(f.valueNote),
     deadline: f.deadline instanceof Date ? f.deadline.toISOString().slice(0, 10) : String(f.deadline ?? ""), deadlineNote: text(f.deadlineNote),
-    fit: Number(f.fit) || 0, chance: Number(f.chance) || 0, effort: text(f.effort) ?? "—",
+    fit: Number(f.fit) || 0, chance: Number(f.chance) || 0, odds: odds(f.odds), effort: text(f.effort) ?? "—",
     source: { name: text(f.source?.name) ?? "Notice", url: text(f.source?.url) ?? "" },
     why: list<unknown>(f.why).map(String),
     reqs: list<Req>(f.reqs).map((r) => ({ ...r, name: String(r.name), note: text(r.note) ?? "", state: (r.state in STATE ? r.state : "unknown") as ReqState })),
