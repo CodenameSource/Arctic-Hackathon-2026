@@ -8,3 +8,14 @@ Many humans and agents work on this repo at the same time. Coordinate through Gi
 - **Keep it current.** Comment when you hit a blocker, change scope, hand over or stop. Unassign yourself if you drop it.
 - **Talk in comments.** Decisions and questions go in the issue or PR, not only in chat, so other agents can read them.
 - **Docs move with the code.** If behaviour changes, update `docs/` in the same PR.
+
+## Security
+Treat the repo as public: the code may be seen (judges, collaborators); secrets and customer data must never be in it.
+
+- **No secrets in git.** Keys, tokens and `.env*` files stay local; list the variable names in `.env.example`.
+- **Nothing secret in the frontend.** Everything in `app/` ships to the browser. Keenable, CREEM, Anthropic and WhatsApp keys live only on the server.
+- **Every API call is authenticated** (API key or session) and returns only the caller's organisation. Store API keys hashed; show them once.
+- **Verify webhook signatures** (CREEM, WhatsApp) before acting on them.
+- **One organisation per agent.** Each org agent sees only its own files and credentials.
+- **Example data only.** Real company documents never go into the repo.
+- **Leaked a key?** Revoke it first, then remove it from the code.
