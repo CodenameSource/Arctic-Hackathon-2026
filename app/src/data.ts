@@ -134,14 +134,14 @@ export const SEED_DEALS: Deal[] = [
 ]
 
 export const AGENT_LOG = [
-  ["08:02", "Profile updated by Claude Code"],
-  ["08:03", "7 search terms, 3 CPV codes derived"],
-  ["09:12", "Read 1,287 new notices on TED"],
-  ["09:14", "4 fit Verda's profile, 1,283 dropped"],
-  ["09:15", "Chemnitz: 7 requirements, 4 met"],
-  ["09:16", "WhatsApp: Chemnitz closes 18 Dec"],
-  ["09:31", "simap.ch: Swiss Government Cloud, lot 2"],
-  ["09:32", "Swiss lot 2: data must stay in CH. Partner needed"],
+  ["08:02", "Profile updated by Claude Code", "claude"],
+  ["08:03", "7 search terms, 3 CPV codes derived", "doc"],
+  ["09:12", "Read 1,287 new notices on TED", "EU"],
+  ["09:14", "4 fit Verda's profile, 1,283 dropped", "globe"],
+  ["09:15", "Chemnitz: 7 requirements, 4 met", "DE"],
+  ["09:16", "WhatsApp: Chemnitz closes 18 Dec", "whatsapp"],
+  ["09:31", "simap.ch: Swiss Government Cloud, lot 2", "CH"],
+  ["09:32", "Swiss lot 2: data must stay in CH. Partner needed", "CH"],
 ] as const
 
 export const COMPANY = {

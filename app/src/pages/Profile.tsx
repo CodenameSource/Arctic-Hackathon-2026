@@ -1,7 +1,7 @@
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { COMPANY, MARKETS } from "../data"
-import { Meter, Px, Sq, Tag, Win } from "../ds"
+import { MarketFlags, Meter, Px, Sq, Tag, Win } from "../ds"
 
 const SECTIONS = 10
 const FILLED = 9
@@ -58,7 +58,7 @@ export default function Profile() {
             </div>
             <div>
               <span className="td-label mb-2">Markets</span>
-              <div className="ap-tags">{MARKETS.map((m) => <span key={m.id} className="ap-chip">{m.name}</span>)}</div>
+              <div className="ap-tags">{MARKETS.map((m) => <span key={m.id} className="ap-chip inline-flex items-center gap-1.5"><MarketFlags market={m.id} />{m.name}</span>)}</div>
               <span className="td-label mb-2 mt-4">Excluded</span>
               <div className="ap-tags">{COMPANY.excluded.map((x) => <span key={x} className="ap-chip is-off">{x}</span>)}</div>
             </div>

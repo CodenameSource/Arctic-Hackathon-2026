@@ -6,7 +6,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { type Req } from "../data"
-import { Fit, Meter, Px, Sq, Starburst, TextLink, Win } from "../ds"
+import { Fit, Flag, Meter, Px, Starburst, TextLink, Win } from "../ds"
 import { useStore } from "../store"
 import { counts, dateLong, deadline, go, isClosed, money, STATE, tenderById } from "../tenders"
 
@@ -46,7 +46,7 @@ export default function TenderPage({ id }: { id: string }) {
       <section className="ap-head is-tender">
         <div>
           <a href="#/" className="ap-back">← Tenders</a>
-          <span className="td-label">{t.buyer} · {t.country} · {t.type}</span>
+          <span className="td-label inline-flex items-center gap-1.5">{t.buyer} · <Flag code={t.country} />{t.country} · {t.type}</span>
           <h1 className="ap-h1">{t.title}</h1>
         </div>
       </section>
@@ -73,7 +73,7 @@ export default function TenderPage({ id }: { id: string }) {
               const st = ok ? STATE.met : STATE[r.state]
               return (
                 <li key={r.name}>
-                  <Sq color={st.color} />
+                  <i className="ap-state" style={{ background: st.color }} aria-label={st.label}>{st.glyph}</i>
                   <div>
                     <b>{r.name}</b>
                     <small>{ok && r.state !== "met" ? "Done by the agent" : r.note}</small>

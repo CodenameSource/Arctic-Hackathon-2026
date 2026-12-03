@@ -5,6 +5,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import QRCode from "qrcode"
+import claude from "../brands/claude.svg"
 import { Px, Starburst, Win, WhatsAppLogo, waLink } from "../ds"
 import BillingSettings from "./BillingSettings"
 
@@ -47,7 +48,7 @@ export default function Settings() {
           <ul className="ap-list">
             {keys.map((k) => (
               <li key={k.id}>
-                <span className="inline-flex items-center gap-3"><Px icon="key" size={20} /><span><b>{k.name}</b><small>Created {k.created} · used {k.used}</small></span></span>
+                <span className="inline-flex items-center gap-3">{/claude/i.test(k.name) ? <img src={claude} alt="" className="size-5" /> : /whatsapp/i.test(k.name) ? <WhatsAppLogo size={20} /> : <Px icon="key" size={20} />}<span><b>{k.name}</b><small>Created {k.created} · used {k.used}</small></span></span>
                 <Button className="td-btn is-small" onClick={() => { setKeys((ks) => ks.filter((x) => x.id !== k.id)); toast(`${k.name} revoked`, { action: { label: "Undo", onClick: () => setKeys((ks) => [k, ...ks]) } }) }}>Revoke</Button>
               </li>
             ))}

@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react"
 import { AGENT_LOG, COMPANY, MARKETS, TENDERS } from "../data"
-import { Fit, Px, Sq, Win, WorldMap } from "../ds"
+import claude from "../brands/claude.svg"
+import { Fit, Flag, MarketFlags, Px, Sq, Win, WhatsAppLogo, WorldMap } from "../ds"
 import { cn } from "@/lib/utils"
 import { useStore } from "../store"
-import { daysLeft, deadline, go, isClosed, money, status } from "../tenders"
+import { counts, daysLeft, deadline, go, isClosed, money, STATE, status } from "../tenders"
 
 const VIEWS = [
   { id: "all", name: "All matches", note: "Every open tender that fits" },
@@ -50,7 +51,7 @@ export default function Tenders() {
               return (
                 <li key={m.id}>
                   <button type="button" aria-pressed={market === m.id} onClick={() => setMarket(market === m.id ? null : m.id)}>
-                    <span><b>{m.name}</b><small>{m.source}</small></span>
+                    <span className="flex items-start gap-2.5"><MarketFlags market={m.id} /><span><b>{m.name}</b><small>{m.source}</small></span></span>
                     <span className={cn("font-mono", !n && "text-[#a1a1a1]")}>{n}</span>
                   </button>
                 </li>
@@ -60,8 +61,8 @@ export default function Tenders() {
         </Win>
         <Win title="agent.log" bodyClassName="!p-0">
           <ol className="ap-log">
-            {AGENT_LOG.map(([time, line]) => <li key={time + line}><time>{time}</time><span>{line}</span></li>)}
-            <li className="is-live"><time>now</time><span>Watching {MARKETS.length} markets<i className="ap-caret" /></span></li>
+            {AGENT_LOG.map(([time, line, icon]) => <li key={time + line}><time>{time}</time><LogIcon icon={icon} /><span>{line}</span></li>)}
+            <li className="is-live"><time>now</time><Sq color="#2f0ac2" blink /><span>Watching {MARKETS.length} markets<i className="ap-caret" /></span></li>
           </ol>
         </Win>
       </section>
@@ -90,12 +91,17 @@ export default function Tenders() {
                       <tr key={t.id} className={cn("cursor-pointer", closed && "is-closed")} onClick={() => go(`/tenders/${t.id}`)}>
                         <td>
                           <a href={`#/tenders/${t.id}`} onClick={(e) => e.stopPropagation()}><b>{t.title}</b></a>
-                          <small>{t.buyer} · {t.country} · {t.type}{applied.has(t.id) && <span className="td-tag is-ink">In deals</span>}</small>
+                          <small>{t.buyer} · <Flag code={t.country} />{t.country} · {t.type}{applied.has(t.id) && <span className="td-tag is-ink">In deals</span>}</small>
                         </td>
                         <td><Fit value={t.fit} /></td>
                         <td className="font-mono text-[14px] whitespace-nowrap">{money(t)}</td>
                         <td className="whitespace-nowrap"><b className={cn("td-price", !closed && d <= 14 && "!text-[#ff3b30]")}>{deadline(t)}</b>{t.deadlineNote && !closed && <small>{t.deadlineNote}</small>}</td>
-                        <td className="whitespace-nowrap"><span className="inline-flex items-center gap-2 text-[13px]"><Sq color={s.color} />{s.label}</span></td>
+                        <td className="whitespace-nowrap">{closed ? <span className="inline-flex items-center gap-2 text-[13px]"><Sq color={s.color} />{s.label}</span> : (
+                          <span className="grid gap-1.5" aria-label={`${counts(t).met} of ${t.reqs.length} requirements met, ${s.label}`}>
+                            <span className="ap-reqbar">{[...t.reqs].sort((a, b) => "mlh".indexOf(a.state[0]) - "mlh".indexOf(b.state[0])).map((r) => <i key={r.name} style={{ background: STATE[r.state].color }} />)}</span>
+                            <small className="!mt-0">{counts(t).met}/{t.reqs.length} met · {s.label}</small>
+                          </span>
+                        )}</td>
                         <td className="font-mono text-[13px] whitespace-nowrap">{closed ? "—" : t.effort}</td>
                       </tr>
                     )
@@ -108,4 +114,12 @@ export default function Tenders() {
       </section>
     </>
   )
+}
+
+/** Who or where a log line comes from, so the log scans without reading it. */
+function LogIcon({ icon }: { icon: string }) {
+  if (icon === "claude") return <img src={claude} alt="" className="size-4" />
+  if (icon === "whatsapp") return <WhatsAppLogo size={16} />
+  if (icon === "doc" || icon === "globe") return <Px icon={icon} size={14} />
+  return <Flag code={icon} />
 }

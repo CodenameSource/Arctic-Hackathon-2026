@@ -3,7 +3,7 @@ import { MoreHorizontal } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
-import { Meter, Px, Sq, Starburst, TextLink } from "../ds"
+import { Flag, Meter, Px, Sq, Starburst, TextLink } from "../ds"
 import { useStore } from "../store"
 import { deadline, go, isClosed, money, STAGES, tenderById } from "../tenders"
 
@@ -58,7 +58,7 @@ export default function Deals() {
                               </DropdownMenuContent>
                             </DropdownMenu>
                           </div>
-                          <small>{t.buyer}</small>
+                          <small className="inline-flex items-center gap-1.5"><Flag code={t.country} />{t.buyer}</small>
                           {d.note && <small className="ap-note">{d.note}</small>}
                           <div className="mt-3 flex items-center justify-between font-mono text-[12px]">
                             <span>{money(t)}</span>
