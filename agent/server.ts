@@ -9,14 +9,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { join } from "node:path";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { FileApiError, fileApi } from "./files.ts";
+import { FileError, orgFiles } from "./files.ts";
 import { STATE_DIR, checkOrg, runAgent } from "./runtime.ts";
 import { searchPrompt } from "./prompts.ts";
 
 const env = process.env;
 const PORT = Number(env.PORT ?? 8788);
 const KEY = env.AGENT_API_KEY ?? "";
-if (!env.TENDORA_API_URL) throw new Error("TENDORA_API_URL is not set: the agent reads org files through our API");
+if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) throw new Error("SUPABASE_URL and SUPABASE_SECRET_KEY must be set: org files live in Supabase");
 // No key → only this machine may call us.
 const HOST = env.HOST ?? (KEY ? "0.0.0.0" : "127.0.0.1");
 
@@ -38,10 +38,12 @@ function serial<T>(key: string, fn: () => Promise<T>): Promise<T> {
 async function chat(org: string, session: string, text: string): Promise<string> {
   const key = `${org}:${session}`;
   return serial(key, async () => {
-    let res = await runAgent({ org, prompt: chatPrompt(text), resume: sessions[key] });
+    let res = await runAgent({ org, prompt: chatPrompt(text), resume: sessions[key], effort: "low" });
     // A lost transcript (new machine, wiped volume) must not brick the thread: start fresh.
-    if (!res.ok && res.turns === 0 && sessions[key]) res = await runAgent({ org, prompt: chatPrompt(text) });
-    if (res.sessionId) (sessions[key] = res.sessionId), saveSessions();
+    // Not when tools failed to load: that is an outage, and the thread is fine.
+    const toolsDown = res.errors.some((e) => e.startsWith("tools did not load"));
+    if (!res.ok && res.turns === 0 && !toolsDown && sessions[key]) res = await runAgent({ org, prompt: chatPrompt(text), effort: "low" });
+    if (res.ok && res.sessionId) (sessions[key] = res.sessionId), saveSessions();
     log({ chat: key, ok: res.ok, turns: res.turns, cost: res.costUsd, errors: res.errors });
     if (!res.ok) throw new Error(res.errors.join("; "));
     return res.text;
@@ -72,7 +74,7 @@ function startRun(org: string, job: "search"): Run {
           for (const c of b.content)
             if (c.type === "text" && c.text.startsWith("{\"id\"")) try { wrote(JSON.parse(c.text).path); } catch {}
   };
-  serial(org, () => runAgent({ org, prompt: searchPrompt(run.started.slice(0, 10)), onMessage }))
+  serial(org, () => runAgent({ org, prompt: searchPrompt(run.started.slice(0, 10)), effort: "high", onMessage }))
     .then((res) => Object.assign(run, { status: res.ok ? "done" : "failed", summary: res.text, errors: res.errors, costUsd: res.costUsd, turns: res.turns }))
     .catch((e) => Object.assign(run, { status: "failed", errors: [String(e)] }))
     .finally(() => { run.ended = new Date().toISOString(); log({ run: run.id, org, status: run.status, cost: run.costUsd }); });
@@ -101,12 +103,14 @@ class HttpError extends Error {
   constructor(status: number, message: string) { super(message); this.status = status; }
 }
 
-/** The org must exist and have a profile: one cheap read through the file API before spending on the agent. */
+/** The org must exist and have a profile: two cheap Supabase reads before spending on the agent. */
 async function knownOrg(org: unknown): Promise<string> {
   if (typeof org !== "string") throw new HttpError(400, "org required");
-  try { checkOrg(org); } catch { throw new HttpError(400, "bad org"); }
-  try { await fileApi(org).read("profile.md"); } catch (e) {
-    if (e instanceof FileApiError && e.status === 404) throw new HttpError(404, `unknown org ${org}, or no profile.md yet`);
+  try { checkOrg(org); } catch { throw new HttpError(400, "bad org: an orgs uuid"); }
+  const files = orgFiles(org);
+  if (!(await files.exists())) throw new HttpError(404, `unknown org ${org}`);
+  try { await files.read("profile.md"); } catch (e) {
+    if (e instanceof FileError && e.status === 404) throw new HttpError(404, `org ${org} has no profile.md yet`);
     throw e;
   }
   return org;
@@ -150,4 +154,4 @@ createServer((req, res) => {
       if (status === 500) log({ error: String(e), path: req.url });
       send(res, status, { error: status === 500 ? "agent failed" : e.message });
     });
-}).listen(PORT, HOST, () => log({ listening: `${HOST}:${PORT}`, api: env.TENDORA_API_URL, auth: KEY ? "bearer" : "none (localhost only)" }));
+}).listen(PORT, HOST, () => log({ listening: `${HOST}:${PORT}`, supabase: env.SUPABASE_URL, auth: KEY ? "bearer" : "none (localhost only)" }));

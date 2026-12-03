@@ -12,7 +12,7 @@ node server.ts                       # HTTP on :8788
 ```
 
 ## API
-All routes except `/healthz` need `Authorization: Bearer $AGENT_API_KEY`. Without a key the server only listens on localhost.
+All routes except `/healthz` need `Authorization: Bearer $AGENT_API_KEY`. Without a key the server only listens on localhost. `org` is the org's uuid from the `orgs` table (the WhatsApp bridge's `WHATSAPP_ORGS` maps phones to it); an unknown org or one without `profile.md` gets a 404 before the agent runs.
 
 | Route | |
 |---|---|
