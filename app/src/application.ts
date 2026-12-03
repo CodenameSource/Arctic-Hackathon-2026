@@ -1,5 +1,5 @@
-/* application.md → Application, and where each document stands in the review (deal.json `approved`). */
-import type { AppDoc, Application, Deal, Method } from "./data"
+/* application.md → Application, and where each document stands in the review (deal.json `approved`). submission.md → Submission. */
+import type { AppDoc, Application, Deal, Method, Submission } from "./data"
 import { frontMatter, list, text } from "./tenders"
 
 const METHODS: Method[] = ["portal", "email", "post", "unknown"]
@@ -17,6 +17,16 @@ export function parseApplication(md: string): Application | null {
     steps: list<unknown>(f.steps).map(String),
     notes: body.replace(/^\s*## Notes\s*\n/, "").trim(),
   }
+}
+
+const OUTCOMES: Submission["status"][] = ["submitted", "stopped", "failed"]
+const time = (v: unknown) => v instanceof Date ? v.toISOString() : text(v) ?? null
+
+/** The end of the agent's submit run. Without front matter or a known status yet: null. */
+export function parseSubmission(md: string): Submission | null {
+  const { f, body } = frontMatter(md)
+  if (!f || !OUTCOMES.includes(f.status)) return null
+  return { status: f.status, reference: text(f.reference) ?? null, submitted_at: time(f.submitted_at), portal: text(f.portal) ?? null, notes: body.trim() }
 }
 
 export type Review = "drafted" | "changed" | "approved" | "needs-you"
