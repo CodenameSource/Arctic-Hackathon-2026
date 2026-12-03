@@ -1,6 +1,11 @@
 /* Crispy Tenders pitch deck: the app's palette (ink, greys, electric for the one thing that matters) with a lot
    of white space, thin rules instead of boxes, and soft fades. */
 @font-face { font-family: "Inter Variable"; font-weight: 100 900; font-display: block; src: url("fonts/inter-latin-wght-normal.woff2") format("woff2"); }
+@font-face { font-family: "Pretendard"; font-weight: 45 920; font-display: block; src: url("fonts/PretendardVariable.woff2") format("woff2"); }
+@font-face { font-family: "Black Han Sans"; font-weight: 400; font-display: block; src: url("fonts/BlackHanSans-Regular.ttf") format("truetype"); }
+@font-face { font-family: "Gasoek One"; font-weight: 400; font-display: block; src: url("fonts/GasoekOne-Regular.ttf") format("truetype"); }
+@font-face { font-family: "Geist"; font-weight: 100 900; font-display: block; src: url("fonts/Geist-Variable.woff2") format("woff2"); }
+@font-face { font-family: "Geist Mono"; font-weight: 100 900; font-display: block; src: url("fonts/GeistMono-Variable.woff2") format("woff2"); }
 @font-face { font-family: "JetBrains Mono Variable"; font-weight: 100 800; font-display: block; src: url("fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2"); }
 
 :root {
@@ -19,7 +24,7 @@ body.pointer { cursor: default; }
 #stage { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; overflow: hidden; transform-origin: center; background: #fff; }
 
 /* slides crossfade; the content inside plays its own reveals */
-.slide { position: absolute; inset: 0; box-sizing: border-box; padding: 88px 144px 104px; display: flex; flex-direction: column;
+.slide { position: absolute; inset: 0; isolation: isolate; box-sizing: border-box; padding: 88px 144px 104px; display: flex; flex-direction: column;
   opacity: 0; visibility: hidden; transition: opacity .52s var(--ease-io), visibility 0s .52s; }
 .slide.on { opacity: 1; visibility: visible; transition: opacity .52s var(--ease-io); }
 .slide.out { opacity: 0; transform: translateY(-12px); transition: opacity .32s var(--ease-io), transform .32s var(--ease-io); }
@@ -49,6 +54,45 @@ body.pointer { cursor: default; }
 
 /* 1 · claim */
 .claim { margin: auto 0; display: flex; flex-direction: column; gap: 56px; padding-bottom: 24px; }
+
+/* three steps as cards: dealt from a pile, then one at a time lifts */
+:root { --spring: cubic-bezier(.34, 1.56, .64, 1); --soft: cubic-bezier(.3, 1.25, .5, 1);
+  --card-bg: #fff; --card-edge: var(--ink); --card-border: 1px; --card-radius: 0; --card-shadow: 6px 6px 0 var(--ink);
+  --tile-radius: 0; --tile-edge: var(--ink); --tile-1: var(--lilac); --tile-2: #e4e0ff; --tile-3: var(--electric-3); --tile-ink: var(--ink); }
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; }
+.card { position: relative; box-sizing: border-box; padding: 30px 32px 34px; background: var(--card-bg); border: var(--card-border) solid var(--card-edge);
+  border-radius: var(--card-radius); box-shadow: var(--card-shadow); opacity: 0; }
+.card .k { position: absolute; right: 28px; top: 30px; font: 400 16px/1 var(--mono); letter-spacing: .06em; color: var(--g2); }
+.card .tile { display: grid; place-items: center; width: 64px; height: 64px; box-sizing: border-box; border: var(--card-border) solid var(--tile-edge); border-radius: var(--tile-radius); background: var(--tile-1); }
+.card.c2 .tile { background: var(--tile-2); }
+.card.c3 .tile { background: var(--tile-3); }
+.card svg { width: 32px; height: 32px; fill: none; stroke: var(--tile-ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+.card svg .blip { fill: var(--tile-ink); }
+.card b { display: block; margin-top: 26px; font-weight: 600; font-size: 38px; line-height: 1.1; letter-spacing: -.025em; color: var(--ink-2); }
+.card p { margin: 10px 0 0; font-size: 24px; line-height: 1.35; color: var(--muted); }
+.on .card { animation: deal .9s var(--soft) calc(.5s + var(--i) * .08s) both, lift 9s ease-in-out calc(2.6s + var(--i) * 3s) infinite; }
+.on .card .tile { animation: spin .7s var(--spring) calc(1s + var(--i) * .08s) both, tilt 9s ease-in-out calc(2.6s + var(--i) * 3s) infinite; }
+.on .card svg path, .on .card svg circle { stroke-dasharray: 60; animation: draw 1s ease-out calc(1.2s + var(--i) * .08s) both; }
+.on .card b, .on .card p, .on .card .k { animation: fadeup .7s var(--ease) calc(1.1s + var(--i) * .08s) both; }
+.on .card svg .sweep { transform-origin: 12px 12px; stroke-dasharray: none; animation: sweep 2.6s linear 1.6s infinite; }
+.on .card svg .blip { animation: blip 2.6s ease-out 1.6s infinite; stroke-dasharray: none; }
+@keyframes deal { from { opacity: 0; transform: translate(var(--dx, 0), var(--dy, 80px)) rotate(var(--r, 0deg)) scale(.72); } 30% { opacity: 1; } to { opacity: 1; } }
+@keyframes lift { 0%, 11%, 100% { transform: none; } 2.5%, 8.5% { transform: translateY(-12px); } }
+@keyframes spin { from { opacity: 0; transform: scale(0) rotate(-120deg); } }
+@keyframes tilt { 0%, 11%, 100% { transform: none; } 2.5%, 8.5% { transform: scale(1.16) rotate(-5deg); } }
+@keyframes draw { from { stroke-dashoffset: 60; } to { stroke-dashoffset: 0; } }
+@keyframes sweep { to { transform: rotate(360deg); } }
+@keyframes blip { 0%, 30% { opacity: 0; } 34% { opacity: 1; } 80%, 100% { opacity: 0; } }
+
+/* a chomper that eats a row of tenders, used by the soft direction */
+.pac .chomper { position: absolute; left: 0; top: 50%; width: 104px; height: 104px; margin-top: -52px; will-change: transform; }
+.pac .chomper::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: linear-gradient(140deg, #ffd23f, #ff8a00);
+  animation: chomp .26s ease-in-out infinite alternate; }
+.pac .chomper::after { content: ""; position: absolute; left: 50px; top: 20px; width: 12px; height: 12px; border-radius: 50%; background: #191f28;
+  box-shadow: -14px 34px 0 2px rgb(255 120 120 / .55); }
+@keyframes chomp { from { clip-path: polygon(100% 78%, 48% 50%, 100% 22%, 100% 0, 0 0, 0 100%, 100% 100%); } to { clip-path: polygon(100% 52%, 48% 50%, 100% 48%, 100% 0, 0 0, 0 100%, 100% 100%); } }
+.pac .bite { position: absolute; top: 50%; transform: translate(-50%, -50%) rotate(var(--r)); transition: transform .5s var(--spring), opacity .3s; }
+.pac .bite.is-eaten { transform: translate(-30%, -50%) rotate(var(--r)) scale(0); opacity: 0; transition: transform .16s ease-in, opacity .16s ease-in; }
 
 /* 2 · numbers: three columns split by thin rules that draw down */
 .s-nums .h2 { margin-top: 96px; }
@@ -127,5 +171,36 @@ body.pointer { cursor: default; }
 
 @media (prefers-reduced-motion: reduce) {
   .slide, .slide.on, .slide.out { transition: none; transform: none; }
-  .on .m > span, .on .fade, .on .num + .num::before { animation-duration: .01s; animation-delay: 0s; }
+  .on .m > span, .on .fade, .on .num + .num::before, .on .card, .on .card * { animation-duration: .01s; animation-delay: 0s; animation-iteration-count: 1; }
 }
+
+/* theme explorations add their own decoration; without a theme it stays hidden */
+.deco { display: none; }
+.theme-tag { position: absolute; left: 50%; top: 28px; z-index: 60; transform: translate(-50%, -8px); padding: 10px 18px; font: 500 16px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; background: var(--ink); color: #fff; opacity: 0; pointer-events: none; transition: opacity .3s var(--ease), transform .3s var(--ease); }
+.theme-tag.is-on { opacity: 1; transform: translate(-50%, 0); }
+
+/* theme picker: shows while the mouse moves, out of the way while presenting */
+.picker { position: absolute; left: 50%; bottom: 28px; z-index: 70; display: flex; gap: 4px; padding: 6px; transform: translate(-50%, 12px);
+  background: rgb(255 255 255 / .92); box-shadow: 0 0 0 1px rgb(0 0 0 / .08), 0 10px 30px rgb(0 0 0 / .12); border-radius: 14px; backdrop-filter: blur(10px);
+  opacity: 0; pointer-events: none; transition: opacity .3s var(--ease), transform .3s var(--ease); }
+body.moving .picker, .picker:hover { opacity: 1; pointer-events: auto; transform: translate(-50%, 0); }
+.picker button { display: inline-flex; align-items: center; gap: 10px; height: 40px; padding: 0 14px 0 10px; border: 0; border-radius: 10px; background: none;
+  font: 500 16px/1 "Pretendard", var(--sans); color: #333; cursor: pointer; transition: background-color .2s var(--ease); }
+.picker button:hover { background: rgb(0 0 0 / .05); }
+.picker button[aria-pressed="true"] { background: #111; color: #fff; }
+.picker i { width: 18px; height: 18px; border-radius: 50%; background: linear-gradient(135deg, var(--a) 50%, var(--b) 50%); box-shadow: 0 0 0 2px #fff; }
+
+/* the crispy tender mark, used by the Korean directions */
+[data-theme="yangnyeom"] .mark, [data-theme="seoul"] .mark, [data-theme="soft"] .mark {
+  width: 40px; height: 40px; margin: -6px 0; background: url("logo/tender-t.svg") center/contain no-repeat; -webkit-mask: none; mask: none; }
+
+/* tenders: placed per theme, pop in with the slide, then bob */
+.tender { position: absolute; z-index: -1; display: none; pointer-events: none; transform: translate(-50%, -50%) rotate(var(--r)) scaleX(var(--f)); opacity: 0; }
+[data-theme="classic"] .tender.t-classic, [data-theme="soft"] .tender.t-soft { display: block; }
+.on .tender { animation: t-pop .8s cubic-bezier(.34, 1.56, .64, 1) var(--d) forwards, t-bob 3.2s ease-in-out calc(var(--d) + .8s + var(--b)) infinite alternate; }
+@keyframes t-pop { from { opacity: 0; translate: 0 30px; scale: .7; } to { opacity: 1; translate: 0 0; scale: 1; } }
+@keyframes t-bob { from { opacity: 1; translate: 0 0; } to { opacity: 1; translate: 0 -14px; } }
+[data-theme="soft"] .tender { filter: drop-shadow(0 22px 26px rgb(25 31 40 / .18)); }
+
+/* cover transitions draw on this layer */
+#cover { position: absolute; inset: 0; z-index: 55; width: 1920px; height: 1080px; pointer-events: none; display: none; }
