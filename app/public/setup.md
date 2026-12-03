@@ -44,7 +44,7 @@ curl -s -X PUT -H "Authorization: Bearer $(cat ~/.config/crispy-tenders/key)" \
   -d '{"content":"…markdown…","revision":null}' \
   https://crispytenders.app/v1/profile/sections/offer
 ```
-Use `revision: null` for a new section and the `revision` from the status to change an existing one.
+Use `revision: null` for a new section and the `revision` from the status to change an existing one. Headings inside a section start at `###`: `#` and `##` are refused.
 Check: the section shows `done` in the status.
 
 **4. Upload documents.** Certificates, last annual report, trade register extract, insurance, reference letters. Ask before each upload. `kind`: `certificate`, `annual_report`, `register_extract`, `insurance`, `reference_letter` or `other`.
@@ -58,9 +58,9 @@ Check: the file appears under `documents` in the status.
 
 **5. Confirm the email.** Crispy Tenders emailed your user a login link and a 6-digit code. Either they open the link (logs them in, makes the account theirs), or they tell you the code:
 ```sh
-curl -s -X POST -H "Authorization: Bearer $(cat ~/.config/tendora/key)" \
+curl -s -X POST -H "Authorization: Bearer $(cat ~/.config/crispy-tenders/key)" \
   -H 'Content-Type: application/json' -d '{"code":"123456"}' \
-  https://api.tendora.app/v1/signup/verify
+  https://crispytenders.app/v1/signup/verify
 ```
 This can wait: until it's done the account works for 7 days, but can't apply to tenders.
 Check: the status shows `claimed: true`.
