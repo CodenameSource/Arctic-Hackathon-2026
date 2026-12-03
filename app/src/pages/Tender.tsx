@@ -9,7 +9,7 @@ import { Buyer } from "../components/Buyer"
 import { type Req } from "../data"
 import { Fit, Flag, Meter, Px, Starburst, TextLink, Win } from "../ds"
 import { askAgent } from "../api"
-import { appPath, progress } from "../application"
+import { appPath, isApproved, progress } from "../application"
 import { useStore } from "../store"
 import { counts, dateLong, deadline, go, isClosed, money, STATE } from "../tenders"
 
@@ -109,7 +109,7 @@ export default function TenderPage({ id }: { id: string }) {
               <p className="td-muted !text-[14px]">Closed on {dateLong(t.deadline)}. We watch for the award and the next round.</p>
             ) : deal ? (
               <>
-                {deal.stage !== "preparing" ? <p className="!text-[15px]">Status: {deal.stage}.</p>
+                {deal.stage !== "preparing" ? <p className="!text-[15px]">{deal.submitted_at ? `Submitted on ${dateLong(deal.submitted_at)}${deal.reference ? `, reference ${deal.reference}` : ""}.` : `Status: ${deal.stage}.`}</p>
                   : !prog ? <p className="!text-[15px]">The agent is preparing the application. Drafts show up for your review as it writes them.</p>
                   : (
                     <div className="grid gap-2">
@@ -117,7 +117,7 @@ export default function TenderPage({ id }: { id: string }) {
                       <p className="!text-[15px]">{prog.approved} of {prog.drafts} drafts approved{prog.needs ? `, ${prog.needs} document${prog.needs > 1 ? "s" : ""} from you` : ""}.</p>
                     </div>
                   )}
-                <Button className={deal.stage === "preparing" ? "td-btn is-primary" : "td-btn is-outline"} onClick={() => go(appPath(t.id))}>{deal.stage === "preparing" ? "Review the application" : "Open the application"}</Button>
+                <Button className={deal.stage === "preparing" ? "td-btn is-primary" : "td-btn is-outline"} onClick={() => go(appPath(t.id))}>{deal.stage !== "preparing" ? "Open the application" : isApproved(deal) ? "Submit the application" : "Review the application"}</Button>
               </>
             ) : (
               <>
