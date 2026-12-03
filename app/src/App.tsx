@@ -12,28 +12,36 @@ import Tenders from "./pages/Tenders"
 import "./tendora.css"
 import "./app.css"
 
-const NAV = [["/", "Tenders"], ["/deals", "Deals"], ["/profile", "Profile"], ["/settings", "Settings"]] as const
+const NAV = [["/", "Tenders", "globe"], ["/deals", "Deals", "stack"], ["/profile", "Profile", "doc"], ["/settings", "Settings", "key"]] as const
 
 function Shell({ path, children }: { path: string; children: React.ReactNode }) {
   const { deals } = useStore()
   const working = deals.some((d) => d.stage === "preparing" && !d.ready)
   const current = path.startsWith("/tenders") ? "/" : path
+  const open = deals.filter((d) => d.stage === "preparing" || d.stage === "submitted").length
   return (
-    <div className="td">
-      <header className="td-nav">
-        <div className="td-container td-nav-inner">
-          <a href="#/" className="td-logo"><Px icon="mark" size={22} /><span>Tendora</span></a>
-          <nav className="td-nav-links ap-nav" aria-label="Main">
-            {NAV.map(([to, name]) => <a key={to} href={`#${to}`} aria-current={current === to ? "page" : undefined}>{name}</a>)}
-          </nav>
-          <div className="td-nav-right">
-            <span className="ap-agent" title="Your agent runs in the cloud and watches 7 markets">
-              <Sq color={working ? "#2f0ac2" : "#34c759"} blink={working} />{working ? "Agent preparing" : "Agent watching 7 markets"}
-            </span>
-            <a href="#/profile" className="ap-org" aria-label={`Company: ${COMPANY.name}`}>{COMPANY.name[0]}</a>
+    <div className="td ap-shell">
+      <aside className="ap-side">
+        <a href="#/" className="td-logo ap-side-logo"><Px icon="mark" size={22} /><span>Tendora</span></a>
+        <nav className="ap-side-nav" aria-label="Main">
+          {NAV.map(([to, name, icon]) => (
+            <a key={to} href={`#${to}`} aria-current={current === to ? "page" : undefined}>
+              <Px icon={icon} size={16} /><span>{name}</span>
+              {to === "/deals" && open > 0 && <span className="ap-count">{open}</span>}
+            </a>
+          ))}
+        </nav>
+        <div className="ap-side-foot">
+          <div className={working ? "ap-side-agent is-working" : "ap-side-agent"}>
+            <span className="td-label">Agent</span>
+            <span className="inline-flex items-center gap-2"><Sq color={working ? "#2f0ac2" : "#34c759"} blink={working} />{working ? "Preparing an application" : "Watching 7 markets"}</span>
           </div>
+          <a href="#/profile" className="ap-side-org">
+            <span className="ap-org" aria-hidden>{COMPANY.name[0]}</span>
+            <span><b>{COMPANY.name}</b><small>{COMPANY.site}</small></span>
+          </a>
         </div>
-      </header>
+      </aside>
       <main className="td-frame ap-main">{children}</main>
     </div>
   )
