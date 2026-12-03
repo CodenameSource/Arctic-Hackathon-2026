@@ -13,7 +13,7 @@ export const isClosed = (t: Tender) => daysLeft(t) < 0
 export const counts = (t: Tender) => t.reqs.reduce((a, r) => ({ ...a, [r.state]: a[r.state] + 1 }), { met: 0, likely: 0, hard: 0 } as Record<ReqState, number>)
 
 export const STATE: Record<ReqState, { label: string; color: string }> = {
-  met: { label: "Met", color: "#34c759" }, likely: { label: "Likely", color: "#ff9f0a" }, hard: { label: "Hard", color: "#ff3b30" },
+  met: { label: "Met", color: "#34c759" }, likely: { label: "To confirm", color: "#ff9f0a" }, hard: { label: "Missing", color: "#ff3b30" },
 }
 export const STAGES: { id: Stage; name: string; color: string }[] = [
   { id: "preparing", name: "Preparing", color: "#6244f2" }, { id: "submitted", name: "Submitted", color: "#ff9f0a" },
@@ -23,9 +23,9 @@ export const STAGES: { id: Stage; name: string; color: string }[] = [
 export function status(t: Tender): { label: string; color: string } {
   if (isClosed(t)) return { label: "Closed", color: "#a1a1a1" }
   const c = counts(t)
-  if (c.hard) return { label: `${c.hard} hard`, color: STATE.hard.color }
-  if (c.likely) return { label: `${c.likely} open`, color: STATE.likely.color }
-  return { label: "Qualified", color: STATE.met.color }
+  if (c.hard) return { label: `${c.hard} missing`, color: STATE.hard.color }
+  if (c.likely) return { label: `${c.likely} to confirm`, color: STATE.likely.color }
+  return { label: "All met", color: STATE.met.color }
 }
 
 const SYM = { EUR: "€", USD: "$", CHF: "CHF ", GBP: "£", DKK: "DKK " } as const

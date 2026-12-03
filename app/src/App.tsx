@@ -12,7 +12,7 @@ import Tenders from "./pages/Tenders"
 import "./tendora.css"
 import "./app.css"
 
-const NAV = [["/", "Tenders", "globe"], ["/deals", "Deals", "stack"], ["/profile", "Profile", "doc"], ["/settings", "Settings", "key"]] as const
+const NAV = [["/", "Tenders", "globe"], ["/deals", "Deals", "stack"], ["/profile", "Profile", "doc"], ["/settings", "Settings", "gear"]] as const
 
 function Shell({ path, children }: { path: string; children: React.ReactNode }) {
   const { deals } = useStore()

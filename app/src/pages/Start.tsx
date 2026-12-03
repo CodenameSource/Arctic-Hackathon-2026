@@ -3,7 +3,7 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { PixelField, Px, TextLink, Win } from "../ds"
+import { PixelField, Px, TextLink, Win, WhatsAppLogo } from "../ds"
 
 const PROMPT = `Set up my company on Tendora so it can find public tenders we can win.
 Follow https://tendora.app/setup.md?via=start step by step.
@@ -12,7 +12,7 @@ Show me each part before you send it.`
 const STEPS = [
   ["01", "Paste the prompt", "Into Claude, ChatGPT, Codex or any agent that knows your company."],
   ["02", "Your agent sets you up", "It creates the account and fills your profile from your files. You approve each part."],
-  ["03", "We find what you can win", "Tenders worldwide, what each one requires, and the paperwork. Alerts on WhatsApp."],
+  ["03", "We find what you can win", <>Tenders worldwide, what each one requires, and the paperwork. <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[var(--ink)]"><WhatsAppLogo size={16} />Chat with your agent on WhatsApp.</span></>],
 ] as const
 
 export default function Start() {

@@ -56,8 +56,8 @@ export default function TenderPage({ id }: { id: string }) {
           <div><dt>Value</dt><dd>{money(t)}{t.valueNote && <small>{t.valueNote}</small>}</dd></div>
           <div><dt>Deadline</dt><dd>{deadline(t)}<small>{dateLong(t.deadline)}{t.deadlineNote ? ` · ${t.deadlineNote}` : ""}</small></dd></div>
           <div><dt>Fit</dt><dd><Fit value={t.fit} /><small>{t.fit} of 5</small></dd></div>
-          <div><dt>Chance</dt><dd>{closed ? "—" : `${t.chance}%`}<small>If you close the open items</small></dd></div>
-          <div><dt>Effort to qualify</dt><dd>{closed ? "—" : t.effort}<small>{open.length ? `${open.length} open item${open.length > 1 ? "s" : ""}` : "Nothing open"}</small></dd></div>
+          <div><dt>Chance to win</dt><dd>{closed ? "—" : `${t.chance}%`}<small>If you close the open items</small></dd></div>
+          <div><dt>Work to qualify</dt><dd>{closed ? "—" : t.effort}<small>{open.length ? `${open.length} open item${open.length > 1 ? "s" : ""}` : "Nothing open"}</small></dd></div>
         </dl>
       </section>
 

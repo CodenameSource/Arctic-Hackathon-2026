@@ -67,7 +67,7 @@ export default function Tenders() {
       </section>
 
       <section className="ap-section">
-        <Win title={`Tenders (${shown.length})`}>
+        <Win title={`tenders · ${shown.filter((t) => !isClosed(t)).length} open`}>
           <div className="ap-tabs" role="tablist" aria-label="View">
             {VIEWS.map((v) => (
               <button key={v.id} type="button" role="tab" aria-selected={view === v.id} title={v.note} onClick={() => setView(v.id)}>{v.name}</button>
@@ -82,7 +82,7 @@ export default function Tenders() {
           ) : (
             <div className="overflow-x-auto">
               <table className="td-table ap-tenders">
-                <thead><tr><th>Tender</th><th>Fit</th><th>Value</th><th>Deadline</th><th>Status</th><th>Effort</th></tr></thead>
+                <thead><tr><th>Tender</th><th>Fit</th><th>Value</th><th>Deadline</th><th>Requirements</th><th>Work to qualify</th></tr></thead>
                 <tbody>
                   {shown.map((t) => {
                     const s = status(t), closed = isClosed(t), d = daysLeft(t)

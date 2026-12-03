@@ -68,7 +68,8 @@ export default function Deals() {
                             ? <div className="ap-working"><Starburst /> Agent preparing documents</div>
                               : preparing && d.ready && !d.external
                               ? <Button className="td-btn is-small is-go mt-3 w-full" onClick={() => { move(d.id, "submitted"); toast.success(`Submitted to ${t.buyer}`) }}>Review and submit</Button>
-                              : <div className="mt-2 flex items-center gap-2"><Meter value={d.stage === "won" ? 100 : d.stage === "lost" ? 0 : t.chance} max={100} segments={20} /><span className="font-mono text-[11px]">{d.stage === "won" ? 100 : d.stage === "lost" ? 0 : t.chance}%</span></div>}
+                              : d.stage === "won" || d.stage === "lost" ? null
+                              : <div className="mt-2 flex items-center gap-2"><Meter value={t.chance} max={100} segments={20} /><span className="font-mono text-[11px] whitespace-nowrap">{t.chance}% to win</span></div>}
                         </div>
                       )
                     })}
