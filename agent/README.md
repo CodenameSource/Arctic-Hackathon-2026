@@ -87,6 +87,8 @@ Layout from [docs/storage.md](../docs/storage.md#org-folder):
 A search on a full profile takes ~25 turns, ~2 min and ~$0.10 on Haiku 5.5 (~$1.40 on Opus 5.5). Haiku bills 5x per request once its prompt passes 100K tokens, which long searches reach: keep `fetch_page_content` calls narrow (`prompt`, `max_chars`).
 
 ## Try it on the local stack
+The whole apply and submit flow against a mock buyer portal, step by step (also for coding agents): [test/README.md](test/README.md).
+
 ```sh
 supabase start                                    # from the repo root, see supabase/README.md
 INTERNAL_API_KEY=<32+ chars> SUPABASE_URL=… SUPABASE_SECRET_KEY=… node api/server.ts   # file API on :8789
