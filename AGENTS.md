@@ -10,7 +10,7 @@ Many humans and agents work on this repo at the same time. Coordinate through Gi
 - **Docs move with the code.** If behaviour changes, update `docs/` in the same PR.
 
 ## Security
-The repo is public. The code may be seen; secrets and customer data must never be in it.
+Treat the repo as public: the code may be seen (judges, collaborators); secrets and customer data must never be in it.
 
 - **No secrets in git.** Keys, tokens and `.env*` files stay local; list the variable names in `.env.example`.
 - **Nothing secret in the frontend.** Everything in `app/` ships to the browser. Keenable, CREEM, Anthropic and WhatsApp keys live only on the server.
