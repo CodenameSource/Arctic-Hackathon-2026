@@ -18,6 +18,8 @@ SUPABASE_URL=… SUPABASE_SECRET_KEY=… node api/server.ts   # :8789; GET /setu
 | `INTERNAL_API_KEY` | org agents and the WhatsApp bridge (`POST /internal/whatsapp`): this key + `X-Org-Id` act as that org. At least 32 characters; unset: disabled |
 | `PORT`, `HOST`, `SIGNUPS_PER_HOUR`, `LOG_REQUESTS` | 8789, 127.0.0.1, 5, off |
 
+The app (`app/`, `npm run dev`) mounts this server on its own origin. Browser logins: `POST /v1/login {email}` sends a Supabase magic link to an org's signup email; the session's access token is then the bearer (refresh: `POST /v1/session/refresh`). `GET /v1/tenders` returns every tender with its `deal.json`, `/v1/keys` lists, creates and revokes keys, `POST /v1/agent/chat {text}` forwards one turn to the org agent. `node api/seed.ts <email>` writes the Verda demo org and prints a login link.
+
 **Not yet**
 - **Email provider:** codes go to the server log until there is one. Magic links go through Supabase Auth, which lands in Mailpit locally; the hosted project needs custom SMTP.
 - **Cleanup:** unclaimed accounts are refused after 7 days but not deleted.
