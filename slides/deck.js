@@ -1,4 +1,4 @@
-/* Crispy Tenders deck: a 1920×1080 stage scaled to the window, soft crossfades, keyboard control,
+/* Crispy Tenders deck: a 1920×1080 stage scaled to the window, cover transitions, keyboard control,
    and a live demo that plays scripted steps in the real app through postMessage. */
 (() => {
   const W = 1920, H = 1080
@@ -15,33 +15,12 @@
   addEventListener("resize", fit)
   fit()
 
-  /* ---------- tenders in the empty space of each slide, per theme ---------- */
-  // [x, y (centre), sprite, width, rotation, flip, delay]
-  const SPOTS = {
-    soft: {
-      numbers: [[1715, 250, "crumbly", 160, 6, 1, 0.5]],
-      demo: [[260, 790, "classic", 240, -6, 1, 0.5]],
-    },
-  }
-  for (const [theme, perSlide] of Object.entries(SPOTS)) {
-    for (const [name, list] of Object.entries(perSlide)) {
-      const slide = document.querySelector(`.slide[data-name="${name}"]`)
-      list.forEach(([x, y, sprite, w, rot, flip, delay], i) => {
-        const img = new Image()
-        img.src = `tenders/${sprite}.png`; img.alt = ""; img.className = `tender t-${theme}`; img.decoding = "async"
-        img.style.cssText = `left:${x}px;top:${y}px;width:${w}px;--r:${rot}deg;--f:${flip ? -1 : 1};--d:${delay}s;--b:${(i % 3) * -0.7}s`
-        slide.append(img)
-      })
-    }
-  }
-
   /* ---------- classic and its orange twin: tenders redrawn as coarse blocks on one grid, baked into each slide's background ---------- */
   // [x, y (centre), sprite, width, rotation]
   const PIXELS = {
     claim: [[1640, 400, "glazed", 520, -14], [1810, 250, "plain", 210, 18], [1180, 1000, "crumbly", 380, 8]],
-    numbers: [[1700, 230, "grilled", 360, 12], [1180, 860, "cross", 420, -8]],
+    numbers: [[1700, 230, "grilled", 360, 12]],
     demo: [[250, 770, "glazed", 300, -10]],
-    stack: [[1700, 250, "crumbly", 320, 10]],
   }
   // block tones from dark to light
   const PIXEL_PALETTES = {
@@ -84,27 +63,130 @@
 
   /* ---------- counting numbers, eased ---------- */
   const easeOut = (t) => 1 - Math.pow(1 - t, 4)
+  // a value like "60,70" counts both ends of a range; decimals follow the value as written
   function count(slide) {
-    slide.querySelectorAll("[data-count]").forEach((el, n) => {
-      const end = Number(el.dataset.count), pre = el.dataset.pre || "", post = el.dataset.post || ""
-      if (reduced) { el.textContent = pre + end + post; return }
-      const start = performance.now() + 450 + n * 120, dur = 1400
-      el.textContent = pre + 0 + post
+    slide.querySelectorAll("[data-count]").forEach((el) => {
+      const ends = el.dataset.count.split(","), pre = el.dataset.pre || "", post = el.dataset.post || ""
+      const shown = (t) => pre + ends.map((v) => (Number(v) * t).toFixed((v.split(".")[1] || "").length)).join("–") + post
+      if (reduced) { el.textContent = shown(1); return }
+      const at = parseFloat(getComputedStyle(el.closest(".stat") || el).getPropertyValue("--d")) || 0
+      const start = performance.now() + at * 1000 + 150, dur = 1300
+      el.textContent = shown(0)
       const tick = (now) => {
         const t = Math.min(1, Math.max(0, (now - start) / dur))
-        el.textContent = pre + Math.round(end * easeOut(t)) + post
+        el.textContent = shown(easeOut(t))
         if (t < 1) requestAnimationFrame(tick)
       }
       requestAnimationFrame(tick)
     })
   }
 
+  /* ---------- architecture: a scripted org-agent run, looping while the slide is shown ---------- */
+  let stackGen = 0
+  function playStack(slide) {
+    const gen = ++stackGen
+    const alive = () => gen === stackGen && slide.classList.contains("on")
+    const $ = (s) => slide.querySelector(s)
+    const log = $("#log"), op = $("#op"), q = $("#q"), whatsapp = $('[data-node="whatsapp"]')
+    const files = Object.fromEntries([...slide.querySelectorAll("#tree li")].map((li) => [li.dataset.f, li]))
+    const stage = $("[data-stage]")
+    const srvs = [...slide.querySelectorAll(".srv")]
+    // the whole run plays faster than the timings written below, typing and packets included
+    const SPEED = 1.5
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms / SPEED))
+    // every await checks the slide is still on; leaving it or replaying it ends this loop
+    const live = async (ms) => { await wait(ms); if (!alive()) throw "stop" }
+    const active = (name) => srvs.forEach((s) => s.classList.toggle("is-on", s.dataset.srv === name))
+    const land = (f, note) => { const li = files[f]; li.hidden = false; li.classList.remove("is-new"); void li.offsetWidth; li.classList.add("is-new"); if (note) stage.textContent = note }
+    const line = (html) => { const li = document.createElement("li"); li.innerHTML = html; log.append(li); while (log.children.length > 8) log.firstChild.remove() }
+    const setOp = (html) => { op.innerHTML = html }
+    async function type(el, text, cps = 38) {
+      el.classList.add("caret")
+      for (let n = 1; n <= text.length; n++) { el.textContent = text.slice(0, n); await live(1000 / cps) }
+      el.classList.remove("caret")
+    }
+    async function query(call, arg, result) {
+      q.classList.add("is-on"); q.textContent = ""
+      await type(q, `${call}("${arg}")`)
+      await live(350)
+      q.innerHTML = `<i>→</i>&nbsp;${result}`
+      await live(900)
+      q.classList.remove("is-on")
+    }
+    function packet(d, ms = 700) {
+      const p = document.createElement("i"); p.className = "pk"; p.style.offsetPath = `path("${d}")`
+      slide.append(p)
+      return p.animate([{ offsetDistance: "0%" }, { offsetDistance: "100%" }], { duration: ms / SPEED, easing: "cubic-bezier(.65,0,.35,1)" }).finished.then(() => p.remove(), () => p.remove())
+    }
+    const WIRE = {
+      web: "M454 403 H507 V430 H560", toWhatsapp: "M560 430 H507 V523 H454",
+      run: "M960 430 H1060", files: "M1060 470 H960", store: "M760 560 V610",
+    }
+    const toStore = async () => { await packet(WIRE.files, 500); await packet(WIRE.store, 380) }
+
+    function reset(first) {
+      log.replaceChildren(); active(null); q.classList.remove("is-on"); setOp("&nbsp;")
+      for (const [f, li] of Object.entries(files)) { li.classList.remove("is-new"); li.hidden = first || !["bucket", "org", "profile"].includes(f) }
+      stage.textContent = "preparing"
+    }
+    function still() {
+      reset(false)
+      Object.values(files).forEach((li) => { li.hidden = false })
+      stage.textContent = "submitted"
+      ;["<b>search_web_pages</b> \"pilvipalvelut DPS 2026\"", "<b>fetch_page_content</b> ted.europa.eu/notice/633561-2026", "<b>create_tender</b> fit <i>4</i>/5 · deadline 2031-10-31",
+        "<b>send_whatsapp</b> \"2 tenders worth a look\"", "<b>write_file</b> tenders/633561/drafts/application.md", "<b>type_secret</b> ref=e42 <i>secret:1</i> → ●●●●●●",
+        "<b>click</b> \"Submit tender\" final=true"].forEach(line)
+      setOp("PUT org-files/3f2a…/tenders/633561/deal.json <b>200</b>")
+    }
+    if (reduced) { still(); return }
+
+    ;(async () => {
+      reset(true)
+      await live(1500)
+      setOp("storage.createBucket(<b>'org-files'</b>, { public: false })"); land("bucket"); await live(1100)
+      setOp("PUT org-files/3f2a…/profile.md <b>201</b>"); land("org"); await live(250); land("profile"); await live(1000)
+      for (;;) {
+        await packet(WIRE.run, 600)
+        line("<b>job</b> search · effort=high · org=3f2a…e81d"); await live(500)
+        active("tendora"); line("<b>read_file</b> profile.md"); await live(900)
+        active("keenable")
+        await query("search_web_pages", "pilvipalvelut DPS 2026", "12 results · TED, Hilma")
+        line("<b>search_web_pages</b> \"pilvipalvelut DPS 2026\"")
+        await query("fetch_page_content", "ted.europa.eu/notice/633561-2026", "notice, lots, deadline 2031-10-31")
+        line("<b>fetch_page_content</b> ted.europa.eu/notice/633561-2026")
+        active("tendora"); line("<b>create_tender</b> fit <i>4</i>/5 · deadline 2031-10-31")
+        await toStore()
+        setOp("INSERT tenders · PUT …/tenders/633561/tender.md <b>201</b>"); land("tender"); await live(900)
+        active(null); line("<b>send_whatsapp</b> \"2 tenders worth a look\"")
+        await packet(WIRE.files, 500); await packet(WIRE.toWhatsapp, 600)
+        whatsapp.classList.add("is-hit"); await live(900); whatsapp.classList.remove("is-hit")
+        // the user applies from the app: the API opens the deal, the agent drafts
+        await packet(WIRE.web, 600); await packet(WIRE.store, 380)
+        setOp("PUT …/tenders/633561/deal.json <b>201</b>"); land("deal", "preparing"); await live(700)
+        await packet(WIRE.run, 500)
+        active("tendora"); line("<b>write_file</b> tenders/633561/drafts/application.md")
+        await toStore()
+        setOp("PUT …/tenders/633561/drafts/application.md <b>201</b>"); land("draft"); await live(1000)
+        // submit: secrets reach the browser as handles, never the model
+        active("portal"); line("<b>navigate</b> buyer portal · <b>snapshot</b>"); await live(800)
+        line("<b>ask_user</b> kind=code secret=true → <i>secret:1</i>"); await live(1000)
+        line("<b>type_secret</b> ref=e42 <i>secret:1</i> → ●●●●●●"); await live(1000)
+        line("<b>ask_user</b> kind=confirm → <i>yes</i>"); await live(800)
+        line("<b>click</b> \"Submit tender\" final=true"); await live(500)
+        await toStore()
+        setOp("PUT …/tenders/633561/deal.json <b>200</b>"); land("deal", "submitted"); active(null)
+        await live(3200)
+        reset(false); await live(600)
+      }
+    })().catch(() => {})
+  }
+
+  const play = (s) => { if (s.classList.contains("s-nums")) count(s); if (s.classList.contains("s-stack")) playStack(s) }
+
   /* ---------- cover transitions: shapes close over the stage, the slide swaps underneath, they open again ---------- */
   const COVER_PALETTES = {
-    pastel: { accent: "#b9a6f7", deep: "#927dd0", mid: "#d1c3fe", ice: "#ffffff", tones: ["#d1c3fe", "#d1c3fe", "#b9a6f7", "#fad779", "#a1e0a9", "#a2cfff", "#ffc19b"] },
     classic: { accent: "#2f0ac2", deep: "#000114", mid: "#6244f2", ice: "#c0baff", tones: ["#2f0ac2", "#2f0ac2", "#2f0ac2", "#6244f2", "#000114", "#c0baff"] },
     orange: { accent: "#f25410", deep: "#000114", mid: "#ff7a3d", ice: "#ffd0b8", tones: ["#f25410", "#f25410", "#f25410", "#ff7a3d", "#000114", "#ffd0b8"] },
-    soft: { accent: "#ffb000", deep: "#191f28", mid: "#ff6a00", ice: "#fff4dc", tones: ["#ffb000", "#ffb000", "#ff6a00", "#ffd36b", "#ffe7a8", "#191f28"] },
   }
   const NS = "http://www.w3.org/2000/svg"
   const coverEl = document.createElementNS(NS, "svg")
@@ -127,7 +209,7 @@
         el.setAttribute("opacity", c >= 1 ? 0 : 1); er.setAttribute("opacity", c >= 1 ? 0 : 1)
       } }
     },
-    // a 16 by 9 grid of pastel tiles grows in along the diagonal, then shrinks away
+    // a 16 by 9 grid of tiles grows in along the diagonal, then shrinks away
     mosaic(P) {
       const D = 0.8, HALF = D / 2, COLS = 16, ROWS = 9, LAG = 0.55, tw = W / COLS, th = H / ROWS
       let seed = 11; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280
@@ -201,7 +283,7 @@
       deal(next)
       void next.offsetWidth
       next.classList.add("on")
-      if (next.classList.contains("s-nums")) count(next)
+      play(next)
     }
     if (instant || !prev) { enter(); return }
     moving = true
@@ -216,7 +298,7 @@
   const go = (d) => show(cur + d)
 
   /* ---------- design explorations: D cycles, ?theme= picks one, the last choice is kept ---------- */
-  const THEMES = [["classic", "Classic"], ["orange", "Classic orange"], ["pastel", "Pastel (Creem style)"], ["soft", "Soft"]]
+  const THEMES = [["classic", "Classic"], ["orange", "Classic orange"]]
   const tag = document.getElementById("theme-tag")
   let themeAt = Math.max(0, THEMES.findIndex(([id]) => id === (new URLSearchParams(location.search).get("theme") || localStorage.getItem("deck.theme"))))
   let tagT
@@ -229,7 +311,7 @@
     tag.textContent = name; tag.classList.add("is-on")
     clearTimeout(tagT); tagT = setTimeout(() => tag.classList.remove("is-on"), 1400)
     // replay the current slide's reveals in the new look
-    const s = slides[cur]; if (s) { s.classList.remove("on"); deal(s); void s.offsetWidth; s.classList.add("on"); if (s.classList.contains("s-nums")) count(s) }
+    const s = slides[cur]; if (s) { s.classList.remove("on"); deal(s); void s.offsetWidth; s.classList.add("on"); play(s) }
   }
   const picker = document.getElementById("picker")
   const markPicker = () => picker.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.themeId === THEMES[themeAt][0])))

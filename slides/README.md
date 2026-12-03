@@ -1,6 +1,6 @@
 # Pitch slides
 
-Four HTML slides in the app's colours (ink and greys, electric only for the main action), kept light: lots of white space, thin rules, soft fades. The claim, the market numbers, a live demo of the app, and the architecture with where our partners Creem (payments) and Keenable (the agent's web search) come in.
+Five HTML slides in the app's colours (ink and greys, electric only for the main action), kept light: lots of white space, thin rules, soft fades. The team, the claim, the market numbers, a live demo of the app, and the technical architecture. The architecture is the one dark slide: channels, the API (Creem for payments) and its Supabase storage, and one sandboxed org agent per company with its MCP tools (Keenable search, Playwright for submitting). A scripted run loops on it while it is shown: the search query types out, files land in the org's bucket folder, packets travel the wires, and a secret reaches the portal only as a handle. Its figures ($0.10 a search, 14× cheaper than Opus) come from one run in [docs/agent-model-eval.md](../docs/agent-model-eval.md).
 
 ## Run
 
@@ -19,7 +19,7 @@ The scripted demo runs on a real workspace: before presenting, open http://local
 |---|---|
 | → / Space | Next slide. On the demo slide: next demo step (or next cue while live) |
 | ← | Previous slide |
-| 1 to 4 | Jump to a slide |
+| 1 to 5 | Jump to a slide |
 | Enter | Run the whole scripted demo |
 | 0 | Reset the demo |
 | L | Start or stop a live session |
@@ -33,10 +33,8 @@ Move the mouse to show the theme picker at the bottom, or press D. `?theme=` pic
 
 - **Classic**: the app's own palette, kept light. The lifted step card's shadow turns a light orange. The tenders from `tenders/` are redrawn as coarse lilac blocks on one grid and baked into each slide's background, so they read as texture rather than objects.
 - **Classic orange**: Classic with orange in place of electric. Lives in `themes/orange.css`.
-- **Pastel (Creem style)**: modelled on the Creem sponsor slides. Cream paper with drifting pastel blobs, a lavender title slide with white curves and comets, Gasoek One and Geist type, cards with a coloured 3D edge, and cover transitions between slides (curtain, mosaic, wipe; set per slide with `data-tr`). Our own code and open fonts, nothing copied from their deck.
-- **Soft (Toss style)**: the clean Korean product look. Rounded cards, bold friendly type, a golden gradient, floating chips for the portals we watch, and tenders with a soft shadow.
 
-Every direction uses the app's pixel T mark. Themes live in `themes/`, one file each. Fonts: Pretendard, Gasoek One and Geist, all under the SIL Open Font License (licences in `fonts/`).
+Both use the app's pixel T mark and its fonts, Inter and JetBrains Mono (licences in `fonts/`). Classic orange only overrides colours, in `themes/orange.css`. Partner and tool logos in `logos/` belong to their owners; we use them only to name the services the app is built on.
 
 ## The demo slide
 
