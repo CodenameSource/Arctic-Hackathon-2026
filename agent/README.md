@@ -38,7 +38,7 @@ Layout from [docs/storage.md](../docs/storage.md#org-folder):
 | `profile.md` | company profile, read |
 | `documents/` | deal room, read only |
 | `search-terms.md` | markets, CPV codes and queries the agent derived, written |
-| `tenders/<id>/tender.md` | one per tender, id from `POST /v1/tenders`. YAML front matter in the shape of the app's `Tender` (`id title buyer country market type value currency deadline fit chance effort source why reqs found`), then Summary and Risks and gaps. Format in [`prompts.ts`](prompts.ts) |
+| `tenders/<id>/tender.md` | one per tender, id from `POST /v1/tenders`. YAML front matter in the shape of the app's `Tender` (`id title buyer country market type value currency deadline fit chance effort source why reqs people found`; `currency` is the notice's ISO 4217 code, `reqs[].state` is met, likely, hard or unknown), then Summary and Risks and gaps. Format in [`prompts.ts`](prompts.ts) |
 
 ## Env
 | Var | |

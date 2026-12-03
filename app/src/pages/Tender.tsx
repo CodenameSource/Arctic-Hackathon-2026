@@ -126,16 +126,18 @@ export default function TenderPage({ id }: { id: string }) {
             <ul className="td-bullets">{t.why.map((w) => <li key={w}>{w}</li>)}</ul>
           </Win>
 
-          {t.people.length > 0 && <Win title="people">
-            <ul className="ap-people">
-              {t.people.map((p) => (
-                <li key={p.role + p.org}>
-                  <span className="ap-node" aria-hidden />
-                  <div><b>{p.role}</b><small>{p.org}</small><small className="ap-how">{p.how}</small></div>
-                </li>
-              ))}
-            </ul>
-          </Win>}
+          {t.people?.length ? (
+            <Win title="people">
+              <ul className="ap-people">
+                {t.people.map((p) => (
+                  <li key={p.role + p.org}>
+                    <span className="ap-node" aria-hidden />
+                    <div><b>{p.role}</b><small>{p.org}</small><small className="ap-how">{p.how}</small></div>
+                  </li>
+                ))}
+              </ul>
+            </Win>
+          ) : null}
 
           {t.source.url && <TextLink href={t.source.url}>Open the notice · {t.source.name}</TextLink>}
         </div>
