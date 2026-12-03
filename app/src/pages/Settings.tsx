@@ -42,7 +42,7 @@ export default function Settings() {
           <BillingSettings />
         </Win>
 
-        <Win title="whatsapp" status={connected ? `Connected · ${phone}` : "Chat with your agent from your phone"}>
+        <Win title="whatsapp" status={connected ? `Connected · ${phone}` : undefined}>
           {connected ? (
             <div className="ap-chat" aria-label="Example conversation">
               <p className="is-them">New match: City of Chemnitz, AI inference service. Closes 18 Dec, fit 5 of 5, 4 of 7 requirements met. Prepare it?</p>
@@ -60,8 +60,7 @@ export default function Settings() {
           )}
         </Win>
 
-        <Win title="api-keys" className="ap-span-2" action={<button className="td-win-action" onClick={() => setNaming(true)}>New key</button>}
-          status="Agents use these to set up and update your profile. A key is shown once.">
+        <Win title="api-keys" className="ap-span-2" action={<button className="td-win-action" onClick={() => setNaming(true)}>New key</button>}>
           <ul className="ap-list">
             {keys.map((k) => (
               <li key={k.id}>

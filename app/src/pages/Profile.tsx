@@ -29,7 +29,7 @@ export default function Profile() {
       </section>
 
       <section className="ap-section ap-profile">
-        <Win title="company.md" status="Last update by your agent: 2 min ago">
+        <Win title="company.md">
           <dl className="ap-kv">
             <div><dt>Name</dt><dd>{COMPANY.name}</dd></div>
             <div><dt>Website</dt><dd><a className="underline" href={`https://${COMPANY.site}`}>{COMPANY.site}</a></dd></div>
@@ -46,7 +46,7 @@ export default function Profile() {
           </div>
         </Win>
 
-        <Win title="search-terms.md" lead status="Derived by the agent from your profile. Edit any time." className="ap-span-2">
+        <Win title="search-terms.md" status="Derived by the agent from your profile. Edit any time." className="ap-span-2">
           <div className="grid gap-5 md:grid-cols-3">
             <div>
               <span className="td-label mb-2">Terms</span>
@@ -65,7 +65,7 @@ export default function Profile() {
           </div>
         </Win>
 
-        <Win title="references.md" status={`${COMPANY.references.length} references · none for a public buyer yet`}>
+        <Win title="references.md">
           <ul className="ap-list">
             {COMPANY.references.map((r) => <li key={r.name}><div><b>{r.name}</b><small>{r.what}</small></div><span className="font-mono text-[12px]">{r.since}</span></li>)}
           </ul>

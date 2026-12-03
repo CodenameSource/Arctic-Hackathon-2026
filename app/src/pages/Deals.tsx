@@ -3,7 +3,7 @@ import { MoreHorizontal } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
-import { Meter, Px, Sq, Starburst, TextLink, Win } from "../ds"
+import { Meter, Px, Sq, Starburst, TextLink } from "../ds"
 import { useStore } from "../store"
 import { deadline, go, isClosed, money, STAGES, tenderById } from "../tenders"
 
@@ -29,7 +29,7 @@ export default function Deals() {
       </section>
 
       <section className="ap-section">
-        <Win lead={working} title={<>board{working && <span className="ml-2 font-mono text-[11px] uppercase tracking-[.06em]">agent working…</span>}</>} status="Lost deals stay visible, so you learn from them">
+        <div className="ap-board">
           {deals.length === 0 ? (
             <div className="td-empty"><Px icon="doc" size={36} /><b>No deals yet</b><p className="td-muted -mt-2 !text-[13px]">Apply to a tender and it shows up here.</p><TextLink href="#/">Find tenders</TextLink></div>
           ) : (
@@ -77,7 +77,7 @@ export default function Deals() {
               })}
             </div>
           )}
-        </Win>
+        </div>
       </section>
     </>
   )
