@@ -1,4 +1,4 @@
-/* Crispy Tenders deck: a 1920×1080 stage scaled to the window, soft crossfades, keyboard control,
+/* Crispy Tenders deck: a 1920×1080 stage scaled to the window, cover transitions, keyboard control,
    and a live demo that plays scripted steps in the real app through postMessage. */
 (() => {
   const W = 1920, H = 1080
@@ -14,26 +14,6 @@
   }
   addEventListener("resize", fit)
   fit()
-
-  /* ---------- tenders in the empty space of each slide, per theme ---------- */
-  // [x, y (centre), sprite, width, rotation, flip, delay]
-  const SPOTS = {
-    soft: {
-      numbers: [[1715, 250, "crumbly", 160, 6, 1, 0.5]],
-      demo: [[260, 790, "classic", 240, -6, 1, 0.5]],
-    },
-  }
-  for (const [theme, perSlide] of Object.entries(SPOTS)) {
-    for (const [name, list] of Object.entries(perSlide)) {
-      const slide = document.querySelector(`.slide[data-name="${name}"]`)
-      list.forEach(([x, y, sprite, w, rot, flip, delay], i) => {
-        const img = new Image()
-        img.src = `tenders/${sprite}.png`; img.alt = ""; img.className = `tender t-${theme}`; img.decoding = "async"
-        img.style.cssText = `left:${x}px;top:${y}px;width:${w}px;--r:${rot}deg;--f:${flip ? -1 : 1};--d:${delay}s;--b:${(i % 3) * -0.7}s`
-        slide.append(img)
-      })
-    }
-  }
 
   /* ---------- classic and its orange twin: tenders redrawn as coarse blocks on one grid, baked into each slide's background ---------- */
   // [x, y (centre), sprite, width, rotation]
@@ -101,10 +81,8 @@
 
   /* ---------- cover transitions: shapes close over the stage, the slide swaps underneath, they open again ---------- */
   const COVER_PALETTES = {
-    pastel: { accent: "#b9a6f7", deep: "#927dd0", mid: "#d1c3fe", ice: "#ffffff", tones: ["#d1c3fe", "#d1c3fe", "#b9a6f7", "#fad779", "#a1e0a9", "#a2cfff", "#ffc19b"] },
     classic: { accent: "#2f0ac2", deep: "#000114", mid: "#6244f2", ice: "#c0baff", tones: ["#2f0ac2", "#2f0ac2", "#2f0ac2", "#6244f2", "#000114", "#c0baff"] },
     orange: { accent: "#f25410", deep: "#000114", mid: "#ff7a3d", ice: "#ffd0b8", tones: ["#f25410", "#f25410", "#f25410", "#ff7a3d", "#000114", "#ffd0b8"] },
-    soft: { accent: "#ffb000", deep: "#191f28", mid: "#ff6a00", ice: "#fff4dc", tones: ["#ffb000", "#ffb000", "#ff6a00", "#ffd36b", "#ffe7a8", "#191f28"] },
   }
   const NS = "http://www.w3.org/2000/svg"
   const coverEl = document.createElementNS(NS, "svg")
@@ -127,7 +105,7 @@
         el.setAttribute("opacity", c >= 1 ? 0 : 1); er.setAttribute("opacity", c >= 1 ? 0 : 1)
       } }
     },
-    // a 16 by 9 grid of pastel tiles grows in along the diagonal, then shrinks away
+    // a 16 by 9 grid of tiles grows in along the diagonal, then shrinks away
     mosaic(P) {
       const D = 0.8, HALF = D / 2, COLS = 16, ROWS = 9, LAG = 0.55, tw = W / COLS, th = H / ROWS
       let seed = 11; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280
@@ -216,7 +194,7 @@
   const go = (d) => show(cur + d)
 
   /* ---------- design explorations: D cycles, ?theme= picks one, the last choice is kept ---------- */
-  const THEMES = [["classic", "Classic"], ["orange", "Classic orange"], ["pastel", "Pastel (Creem style)"], ["soft", "Soft"]]
+  const THEMES = [["classic", "Classic"], ["orange", "Classic orange"]]
   const tag = document.getElementById("theme-tag")
   let themeAt = Math.max(0, THEMES.findIndex(([id]) => id === (new URLSearchParams(location.search).get("theme") || localStorage.getItem("deck.theme"))))
   let tagT

@@ -1,10 +1,6 @@
 /* Crispy Tenders pitch deck: the app's palette (ink, greys, electric for the one thing that matters) with a lot
    of white space, thin rules instead of boxes, and soft fades. */
 @font-face { font-family: "Inter Variable"; font-weight: 100 900; font-display: block; src: url("fonts/inter-latin-wght-normal.woff2") format("woff2"); }
-@font-face { font-family: "Pretendard"; font-weight: 45 920; font-display: block; src: url("fonts/PretendardVariable.woff2") format("woff2"); }
-@font-face { font-family: "Gasoek One"; font-weight: 400; font-display: block; src: url("fonts/GasoekOne-Regular.ttf") format("truetype"); }
-@font-face { font-family: "Geist"; font-weight: 100 900; font-display: block; src: url("fonts/Geist-Variable.woff2") format("woff2"); }
-@font-face { font-family: "Geist Mono"; font-weight: 100 900; font-display: block; src: url("fonts/GeistMono-Variable.woff2") format("woff2"); }
 @font-face { font-family: "JetBrains Mono Variable"; font-weight: 100 800; font-display: block; src: url("fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2"); }
 
 :root {
@@ -100,33 +96,47 @@ body.pointer { cursor: default; }
 .kicker b { font-weight: 400; color: var(--ink-2); }
 .src { position: absolute; left: 144px; bottom: 44px; margin: 0; font: 400 14px/1.4 var(--mono); color: var(--g2); }
 
-/* 4 · architecture: plain boxes for our parts, accent boxes for the partners, wires that draw in */
+/* 4 · architecture: channels, the core (API and storage), and the org agent's loop with the tools each step uses */
 .s-stack { --partner: var(--electric); }
-.s-stack .h2 { margin-top: 64px; }
+.s-stack .h2 { margin-top: 48px; font-size: 80px; }
 .stack { position: absolute; inset: 0; pointer-events: none; }
 .wires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .wires path { fill: none; stroke: var(--g2); stroke-width: 2; stroke-dasharray: 1; stroke-dashoffset: 1; }
-.wires path.acc { stroke: var(--partner); stroke-width: 3; }
 .wires marker path { fill: var(--g2); stroke: none; stroke-dasharray: none; stroke-dashoffset: 0; }
-.wires #arr-acc path { fill: var(--partner); }
 .on .wires > path { animation: wire .8s var(--ease-io) var(--d, 0s) forwards; }
 @keyframes wire { to { stroke-dashoffset: 0; } }
-.node { position: absolute; box-sizing: border-box; height: 96px; padding: 0 26px; display: flex; flex-direction: column; justify-content: center; gap: 6px;
-  background: var(--card-bg); border: 1px solid var(--rule); border-radius: var(--card-radius); }
-.node.core { height: 150px; border-color: var(--ink); }
-.node b { font-weight: 600; font-size: 26px; letter-spacing: -.02em; color: var(--ink-2); }
-.node.core b { font-size: 32px; }
-.node small { font-size: 19px; color: var(--muted); }
+.col-l { position: absolute; top: 330px; margin: 0; font: 400 15px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--g2); }
 .wire-l { position: absolute; font: 400 15px/1 var(--mono); letter-spacing: .04em; color: var(--g2); white-space: nowrap; }
-.wire-l.acc { color: var(--partner); }
-.partner { position: absolute; box-sizing: border-box; padding: 26px 30px 30px; background: var(--card-bg); border: 2px solid var(--partner);
-  border-radius: var(--card-radius); box-shadow: 8px 8px 0 var(--partner); opacity: 0; }
-.partner .k { position: absolute; right: 26px; top: 28px; font: 400 15px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--partner); }
-.partner .tile { display: grid; place-items: center; width: 56px; height: 56px; box-sizing: border-box; border: 1px solid var(--ink); border-radius: var(--tile-radius); background: var(--tile-1); }
-.partner svg { width: 28px; height: 28px; fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.partner b { display: block; margin-top: 18px; font-weight: 600; font-size: 40px; line-height: 1; letter-spacing: -.03em; color: var(--ink-2); }
-.partner p { margin: 12px 0 0; font-size: 21px; line-height: 1.38; color: var(--muted); }
-.on .partner { animation: deal .9s var(--soft) calc(1.25s + var(--i) * .12s) both; }
+.stack img { display: block; width: 36px; height: 36px; flex: none; object-fit: contain; }
+.stack img.word { width: auto; height: 22px; }
+.stack img.sm { width: 26px; height: 26px; margin-left: auto; }
+.node { position: absolute; left: 144px; width: 340px; height: 112px; box-sizing: border-box; padding: 0 24px; display: flex; align-items: center; gap: 18px;
+  background: var(--card-bg); border: 1px solid var(--rule); border-radius: var(--card-radius); }
+.node > span { display: flex; flex-direction: column; gap: 6px; }
+.node b, .box b { font-weight: 600; font-size: 25px; letter-spacing: -.02em; color: var(--ink-2); }
+.node small, .box small { font-size: 18px; line-height: 1.35; color: var(--muted); }
+.glyph { display: grid; place-items: center; width: 36px; height: 36px; flex: none; font: 600 18px/1 var(--mono); font-style: normal; color: var(--ink-2); border: 1.5px solid var(--ink-2); border-radius: var(--tile-radius); }
+.box { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 26px 28px; background: var(--card-bg); border: 1px solid var(--ink); border-radius: var(--card-radius); }
+.box .who { display: flex; align-items: center; gap: 14px; }
+.box.api { left: 584px; top: 370px; width: 432px; height: 178px; }
+.box.api .via { display: flex; align-items: center; gap: 14px; margin-top: auto; padding-top: 14px; border-top: 1px solid var(--rule); }
+.box.store { left: 584px; top: 604px; width: 432px; height: 356px; }
+.box.store pre { margin: 6px 0 0; font: 400 16px/1.6 var(--mono); color: var(--ink-2); }
+.box.agent { left: 1080px; top: 370px; width: 696px; height: 590px; padding: 26px 32px 26px 72px; border: 2px solid var(--partner); box-shadow: 8px 8px 0 var(--partner); }
+.box.agent .who b { font-size: 30px; }
+.loop { list-style: none; margin: 18px 0 0; padding: 0; display: grid; }
+.loop li { display: grid; grid-template-columns: 40px 1fr auto; align-items: center; gap: 16px; height: 90px; border-top: 1px solid var(--rule); }
+.loop .n { font: 400 15px/1 var(--mono); color: var(--g2); }
+.loop li > span:nth-child(2) { display: flex; flex-direction: column; gap: 4px; }
+.loop b { font-size: 25px; }
+.loop small { font-size: 17px; }
+.loop img { width: 30px; height: 30px; }
+.loop img.word { height: 20px; }
+.on .loop li { animation: fadeup .7s var(--ease) calc(1.2s + var(--i) * .1s) both, step 7.5s steps(1, end) calc(2.4s + var(--i) * 1.5s) infinite; }
+@keyframes step { 0% { color: var(--partner); background: color-mix(in srgb, var(--partner) 7%, transparent); } 20%, 100% { color: inherit; background: transparent; } }
+.on .loop li b { color: inherit; }
+.back { position: absolute; left: 22px; top: 128px; width: 40px; height: 470px; overflow: visible; }
+.back path { fill: none; stroke: var(--partner); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 /* 3 · demo */
 .s-demo { padding: 64px 96px 72px; }
@@ -188,11 +198,9 @@ body.pointer { cursor: default; }
 
 @media (prefers-reduced-motion: reduce) {
   .slide, .slide.on, .slide.out { transition: none; transform: none; }
-  .on .m > span, .on .fade, .on .num + .num::before, .on .card, .on .card *, .on .partner, .on .wires > path { animation-duration: .01s; animation-delay: 0s; animation-iteration-count: 1; }
+  .on .m > span, .on .fade, .on .num + .num::before, .on .card, .on .card *, .on .wires > path, .on .loop li { animation-duration: .01s; animation-delay: 0s; animation-iteration-count: 1; }
 }
 
-/* theme explorations add their own decoration; without a theme it stays hidden */
-.deco { display: none; }
 .theme-tag { position: absolute; left: 50%; top: 28px; z-index: 60; transform: translate(-50%, -8px); padding: 10px 18px; font: 500 16px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; background: var(--ink); color: #fff; opacity: 0; pointer-events: none; transition: opacity .3s var(--ease), transform .3s var(--ease); }
 .theme-tag.is-on { opacity: 1; transform: translate(-50%, 0); }
 
@@ -202,7 +210,7 @@ body.pointer { cursor: default; }
   opacity: 0; pointer-events: none; transition: opacity .3s var(--ease), transform .3s var(--ease); }
 body.moving .picker, .picker:hover { opacity: 1; pointer-events: auto; transform: translate(-50%, 0); }
 .picker button { display: inline-flex; align-items: center; gap: 10px; height: 40px; padding: 0 14px 0 10px; border: 0; border-radius: 10px; background: none;
-  font: 500 16px/1 "Pretendard", var(--sans); color: #333; cursor: pointer; transition: background-color .2s var(--ease); }
+  font: 500 16px/1 var(--sans); color: #333; cursor: pointer; transition: background-color .2s var(--ease); }
 .picker button:hover { background: rgb(0 0 0 / .05); }
 .picker button[aria-pressed="true"] { background: #111; color: #fff; }
 .picker i { width: 18px; height: 18px; border-radius: 50%; background: linear-gradient(135deg, var(--a) 50%, var(--b) 50%); box-shadow: 0 0 0 2px #fff; }
@@ -214,14 +222,6 @@ body.moving .picker, .picker:hover { opacity: 1; pointer-events: auto; transform
 /* classic: the lifted card's shadow turns a light orange */
 :is([data-theme="classic"], [data-theme="orange"]) .on .card { animation-name: deal, lift-shade; }
 @keyframes lift-shade { 0%, 11%, 100% { transform: none; box-shadow: var(--card-shadow); } 2.5%, 8.5% { transform: translateY(-12px); box-shadow: 8px 18px 0 var(--shade); } }
-
-/* tenders: placed per theme, pop in with the slide, then bob */
-.tender { position: absolute; z-index: -1; display: none; pointer-events: none; transform: translate(-50%, -50%) rotate(var(--r)) scaleX(var(--f)); opacity: 0; }
-[data-theme="soft"] .tender.t-soft { display: block; }
-.on .tender { animation: t-pop .8s cubic-bezier(.34, 1.56, .64, 1) var(--d) forwards, t-bob 3.2s ease-in-out calc(var(--d) + .8s + var(--b)) infinite alternate; }
-@keyframes t-pop { from { opacity: 0; translate: 0 30px; scale: .7; } to { opacity: 1; translate: 0 0; scale: 1; } }
-@keyframes t-bob { from { opacity: 1; translate: 0 0; } to { opacity: 1; translate: 0 -14px; } }
-[data-theme="soft"] .tender { filter: drop-shadow(0 22px 26px rgb(25 31 40 / .18)); }
 
 /* cover transitions draw on this layer */
 #cover { position: absolute; inset: 0; z-index: 55; width: 1920px; height: 1080px; pointer-events: none; display: none; }

@@ -7,16 +7,13 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 7' shape-rendering='crispEdges'%3E%3Cpath fill='%23000114' d='M0 0h7v2H4v5H3V2H0z'/%3E%3Cpath fill='%232f0ac2' d='M2 5h3v2H2z'/%3E%3C/svg%3E" />
   <link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="deck.css" />
-  <link rel="stylesheet" href="themes/soft.css" />
   <link rel="stylesheet" href="themes/orange.css" />
-  <link rel="stylesheet" href="themes/pastel.css" />
 </head>
 <body>
 <div id="stage">
 
   <!-- 1 · claim -->
   <section class="slide s-claim" data-name="claim" data-tr="curtain">
-    <div class="deco mesh" aria-hidden="true"><i class="b1"></i><i class="b2"></i><i class="b3"></i><i class="b4"></i><b></b></div>
     <header class="hdr"><span class="logo"><i class="mark"></i>Crispy Tenders</span><span class="label">Another One Bites · NS27 Arctic Express</span></header>
     <div class="claim">
       <h1 class="h1"><span class="m"><span>Win public contracts</span></span><span class="m" style="--i:1"><span>in <em>any country.</em></span></span></h1>
@@ -32,18 +29,10 @@
           <b>Paperwork, together</b><p>We draft the bid with you.</p></div>
       </div>
     </div>
-    <svg class="deco curves" viewBox="0 0 1920 1080" aria-hidden="true"><path d="M-120 330 C 380 120, 880 560, 1380 340 S 2080 120, 2120 430"/><path d="M-120 790 C 480 1010, 1000 560, 1520 770 S 2060 1000, 2120 880"/><path d="M260 1200 C -160 620, 380 70, 920 130 S 1720 430, 2080 60"/></svg>
-    <div class="deco comets" aria-hidden="true"><i style="offset-path: path('M-120 330 C 380 120, 880 560, 1380 340 S 2080 120, 2120 430'); --k:0"></i><i style="offset-path: path('M-120 790 C 480 1010, 1000 560, 1520 770 S 2060 1000, 2120 880'); --k:1"></i><i style="offset-path: path('M260 1200 C -160 620, 380 70, 920 130 S 1720 430, 2080 60'); --k:2"></i></div>
-    <div class="deco orb" aria-hidden="true"></div>
-    <ul class="deco chips" aria-hidden="true">
-      <li style="--k:0">🇪🇺 TED</li><li style="--k:1">🇩🇪 Bund</li><li style="--k:2">🇨🇭 simap</li><li style="--k:3">🇬🇧 Find a Tender</li>
-      <li style="--k:4">🇺🇸 SAM.gov</li><li style="--k:5">🇨🇦 CanadaBuys</li><li style="--k:6">🇫🇮 Hilma</li>
-    </ul>
   </section>
 
   <!-- 2 · numbers -->
   <section class="slide s-nums" data-name="numbers" data-tr="mosaic">
-    <div class="deco mesh" aria-hidden="true"><i class="b1"></i><i class="b2"></i><i class="b3"></i><i class="b4"></i><b></b></div>
     <header class="hdr"><span class="logo"><i class="mark"></i>Crispy Tenders</span><span class="label">The market</span></header>
     <h2 class="h2"><span class="m"><span>Huge money, high barriers.</span></span></h2>
     <div class="nums">
@@ -68,7 +57,6 @@
 
   <!-- 3 · live demo -->
   <section class="slide s-demo" data-name="demo" data-tr="wipe">
-    <div class="deco mesh" aria-hidden="true"><i class="b1"></i><i class="b2"></i><i class="b3"></i><i class="b4"></i><b></b></div>
     <header class="hdr"><span class="logo"><i class="mark"></i>Crispy Tenders</span><span class="label live"><i class="sq"></i>Live demo</span></header>
     <div class="demo-body">
       <div class="rail">
@@ -107,41 +95,50 @@
   <section class="slide s-stack" data-name="stack" data-tr="mosaic">
     <header class="hdr"><span class="logo"><i class="mark"></i>Crispy Tenders</span><span class="label">Architecture</span></header>
     <h2 class="h2"><span class="m"><span>How it's built.</span></span></h2>
-    <div class="stack" aria-label="Architecture diagram">
+    <div class="stack">
       <svg class="wires" viewBox="0 0 1920 1080" aria-hidden="true">
-        <defs>
-          <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z"/></marker>
-          <marker id="arr-acc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z"/></marker>
-        </defs>
-        <path pathLength="1" style="--d:.7s" d="M444 438 H492 V558 H534"/>
-        <path pathLength="1" style="--d:.7s" d="M444 678 H492 V558"/>
-        <path pathLength="1" style="--d:.7s" d="M444 558 H534" marker-end="url(#arr)"/>
-        <path pathLength="1" style="--d:.9s" d="M940 558 H1014" marker-end="url(#arr)"/>
-        <path pathLength="1" style="--d:1.1s" d="M1420 558 H1494" marker-end="url(#arr)"/>
-        <path class="acc" pathLength="1" style="--d:1.3s" d="M740 633 V708" marker-end="url(#arr-acc)"/>
-        <path class="acc" pathLength="1" style="--d:1.3s" d="M1220 633 V708" marker-end="url(#arr-acc)"/>
-        <path class="acc" pathLength="1" style="--d:1.6s" d="M1420 800 H1638 V639" marker-end="url(#arr-acc)"/>
+        <defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z"/></marker></defs>
+        <path pathLength="1" style="--d:.6s" d="M484 440 H532 V448 H584"/>
+        <path pathLength="1" style="--d:.6s" d="M484 568 H532 V448"/>
+        <path pathLength="1" style="--d:.6s" d="M484 696 H532 V448"/>
+        <path pathLength="1" style="--d:.6s" d="M532 448 H584" marker-end="url(#arr)"/>
+        <path pathLength="1" style="--d:.9s" d="M800 548 V598" marker-start="url(#arr)" marker-end="url(#arr)"/>
+        <path pathLength="1" style="--d:1.1s" d="M1016 448 H1074" marker-start="url(#arr)" marker-end="url(#arr)"/>
       </svg>
 
-      <div class="node fade" style="left:144px;top:390px;width:300px;--d:.3s"><b>Web app</b><small>Magic-link login</small></div>
-      <div class="node fade" style="left:144px;top:510px;width:300px;--d:.38s"><b>WhatsApp</b><small>Meta Cloud API</small></div>
-      <div class="node fade" style="left:144px;top:630px;width:300px;--d:.46s"><b>Your own agent</b><small>Our API · MCP</small></div>
-      <div class="node core fade" style="left:540px;top:483px;width:400px;--d:.6s"><b>Crispy Tenders API</b><small>Supabase: auth, Postgres, files</small></div>
-      <div class="node core fade" style="left:1020px;top:483px;width:400px;--d:.8s"><b>Org agent</b><small>One per company · Claude Agent SDK</small></div>
-      <div class="node core fade" style="left:1500px;top:483px;width:276px;--d:1s"><b>Tender portals</b><small>TED and national portals</small></div>
+      <p class="col-l fade" style="left:144px;--d:.2s">Channels</p>
+      <div class="node fade" style="top:384px;--d:.3s"><img src="logos/react.svg" alt=""><span><b>Web app</b><small>React · magic-link login</small></span></div>
+      <div class="node fade" style="top:512px;--d:.38s"><img src="logos/whatsapp.svg" alt=""><span><b>WhatsApp</b><small>Meta Cloud API bridge</small></span></div>
+      <div class="node fade" style="top:640px;--d:.46s"><i class="glyph">{ }</i><span><b>Your own agent</b><small>REST API · MCP</small></span></div>
 
-      <span class="wire-l fade" style="left:948px;top:528px;--d:1s">jobs</span>
-      <span class="wire-l fade" style="left:1428px;top:528px;--d:1.2s">submit</span>
-      <span class="wire-l acc fade" style="left:754px;top:660px;--d:1.4s">checkout · webhook</span>
-      <span class="wire-l acc fade" style="left:1234px;top:660px;--d:1.4s">search · fetch</span>
-      <span class="wire-l acc fade" style="left:1436px;top:816px;--d:1.7s">finds and reads notices</span>
+      <p class="col-l fade" style="left:584px;--d:.5s">Core</p>
+      <div class="box api fade" style="--d:.6s"><b>Crispy Tenders API</b><small>Node · auth · file API · paywall</small>
+        <span class="via"><small>Payments</small><img class="word" src="logos/creem.svg" alt="Creem"></span></div>
+      <div class="box store fade" style="--d:.8s"><span class="who"><img src="logos/supabase.svg" alt=""><b>Supabase</b></span>
+        <small>Auth · Postgres for ids and paths · Storage, one private folder per company</small>
+        <pre>profile.md
+search-terms.md
+buyers/&lt;slug&gt;.md
+documents/&lt;id&gt;/&lt;file&gt;
+tenders/&lt;id&gt;/tender.md
+tenders/&lt;id&gt;/source/
+tenders/&lt;id&gt;/drafts/
+tenders/&lt;id&gt;/deal.json</pre></div>
+      <span class="wire-l fade" style="left:1026px;top:420px;--d:1.2s">runs</span>
+      <span class="wire-l fade" style="left:1024px;top:464px;--d:1.2s">files</span>
 
-      <div class="partner" style="left:540px;top:716px;width:400px;--i:0"><span class="k">Partner</span>
-        <span class="tile"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M2.5 10 H21.5 M6 15 H10"/></svg></span>
-        <b>Creem</b><p>Checkout and subscriptions. Its webhook unlocks Apply after the free search.</p></div>
-      <div class="partner" style="left:1020px;top:716px;width:400px;--i:1"><span class="k">Partner</span>
-        <span class="tile"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 L21 21"/></svg></span>
-        <b>Keenable</b><p>The agent's eyes on the web: finds tenders and reads every notice.</p></div>
+      <p class="col-l fade" style="left:1080px;--d:.9s">Org agent · one per company</p>
+      <div class="box agent fade" style="--d:1s">
+        <span class="who"><img src="logos/claude.svg" alt=""><b>Claude Agent SDK</b><img class="sm" src="logos/docker.svg" alt="Docker"></span>
+        <ol class="loop">
+          <li style="--i:0"><span class="n">01</span><span><b>Search</b><small>TED and national portals</small></span><img class="word" src="logos/keenable.svg" alt="Keenable"></li>
+          <li style="--i:1"><span class="n">02</span><span><b>Score</b><small>Reads the notice and the buyer's past awards</small></span><img class="word" src="logos/keenable.svg" alt="Keenable"></li>
+          <li style="--i:2"><span class="n">03</span><span><b>Ping</b><small>A good match goes to WhatsApp</small></span><img src="logos/whatsapp.svg" alt="WhatsApp"></li>
+          <li style="--i:3"><span class="n">04</span><span><b>Draft</b><small>application.md and the drafts</small></span><img src="logos/supabase.svg" alt="Supabase"></li>
+          <li style="--i:4"><span class="n">05</span><span><b>Submit</b><small>Headless Chromium; asks login, 2FA, a final yes</small></span><img src="logos/playwright.svg" alt="Playwright"></li>
+        </ol>
+        <svg class="back" viewBox="0 0 40 470" aria-hidden="true"><path d="M30 440 H10 V30 H26"/><path class="tip" d="M20 22 L30 30 L20 38"/></svg>
+      </div>
     </div>
   </section>
 
@@ -149,8 +146,6 @@
   <nav class="picker" id="picker" aria-label="Theme">
     <button type="button" data-theme-id="classic"><i style="--a:#000114;--b:#2f0ac2"></i>Classic</button>
     <button type="button" data-theme-id="orange"><i style="--a:#000114;--b:#f25410"></i>Orange</button>
-    <button type="button" data-theme-id="pastel"><i style="--a:#d1c3fe;--b:#fad779"></i>Pastel</button>
-    <button type="button" data-theme-id="soft"><i style="--a:#191f28;--b:#ffb000"></i>Soft</button>
   </nav>
   <footer class="chrome"><span class="timer" id="timer" hidden>3:00</span><span class="count" id="count">01 / 03</span></footer>
 </div>
