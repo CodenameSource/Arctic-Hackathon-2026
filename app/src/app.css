@@ -232,4 +232,16 @@
 .ap-chat.is-wa .is-me { background: #d9fdd3; color: var(--ink); border-color: var(--ink); }
 .ap-side-wa { display: flex; align-items: center; gap: 8px; padding: 8px 10px; font-size: 13px; font-weight: 500; color: var(--ink); }
 .ap-side-wa:hover { background: rgb(37 211 102 / .14); }
+
+/* recognisable at a glance: flags, requirement bars, state glyphs, brand logos */
+.ap-flag { display: inline-block; width: 18px; height: 12px; flex: none; box-shadow: 0 0 0 1px rgb(0 1 20 / .12); vertical-align: -1px; }
+.ap-flags { display: inline-flex; gap: 2px; flex: none; margin-top: 3px; }
+.td-table small .ap-flag, .ap-card small .ap-flag { margin-right: 4px; }
+.ap-reqbar { display: flex; gap: 2px; }
+.ap-reqbar i { width: 10px; height: 10px; }
+.ap-state { display: inline-grid; place-items: center; width: 18px; height: 18px; flex: none; font: 700 12px/1 var(--ds-mono, monospace); font-style: normal; color: #fff; }
+.ap-step-art { display: flex; align-items: center; gap: 12px; height: 32px; margin-bottom: 14px; }
+.ap-step-art img { width: 28px; height: 28px; }
+/* several flags overlap like avatars, so the Nordics take one flag's room plus a bit */
+.ap-flags .ap-flag + .ap-flag { margin-left: -11px; box-shadow: 0 0 0 1px #fff; }
 .ap-hint { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 12px 16px; font-size: 14px; border: 1px solid var(--g1); }

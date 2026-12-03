@@ -1,20 +1,28 @@
+import claude from "../brands/claude.svg"
+import codex from "../brands/codex.svg"
+import openai from "../brands/openai.svg"
 import { useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { api, apiBase, loggedIn } from "../api"
-import { PixelField, Px, TextLink, Win } from "../ds"
+import { PixelField, Px, TextLink, WhatsAppLogo, Win } from "../ds"
 
 const PROMPT = `Set up my company on Crispy Tenders so it can find public tenders we can win.
 Follow ${apiBase()}/setup.md?via=start step by step.
 Show me each part before you send it.`
 const toLogin = () => document.getElementById("login")?.scrollIntoView({ behavior: "smooth" })
 
+const AGENTS = [["Claude", claude], ["ChatGPT", openai], ["Codex", codex]] as const
+
 const STEPS = [
-  ["01", "Paste the prompt", "Into Claude, ChatGPT, Codex or any agent that knows your company."],
-  ["02", "Your agent sets you up", "It creates the account and fills your profile from your files. You approve each part."],
-  ["03", "We find what you can win", "Tenders worldwide, what each one requires, and the paperwork. Alerts on WhatsApp."],
+  ["01", "Paste the prompt", "Into Claude, ChatGPT, Codex or any agent that knows your company.",
+    <span className="ap-step-art">{AGENTS.map(([name, src]) => <img key={name} src={src} alt={name} title={name} />)}</span>],
+  ["02", "Your agent sets you up", "It creates the account and fills your profile from your files. You approve each part.",
+    <span className="ap-step-art"><Px icon="doc" size={28} /></span>],
+  ["03", "We find what you can win", "Tenders worldwide, what each one requires, and the paperwork. Chat with your agent on WhatsApp.",
+    <span className="ap-step-art"><Px icon="globe" size={30} /><WhatsAppLogo size={30} /></span>],
 ] as const
 
 export default function Start() {
@@ -60,8 +68,9 @@ export default function Start() {
         <section className="ap-field-band" aria-hidden><PixelField /></section>
 
         <section className="ap-steps">
-          {STEPS.map(([n, title, text]) => (
+          {STEPS.map(([n, title, text, art]) => (
             <div key={n}>
+              {art}
               <span className="td-label">{n}</span>
               <h3>{title}</h3>
               <p>{text}</p>

@@ -3,7 +3,7 @@ import { MoreHorizontal } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
-import { Meter, Px, Sq, TextLink } from "../ds"
+import { Flag, Meter, Px, Sq, TextLink } from "../ds"
 import { useStore } from "../store"
 import { deadline, go, isClosed, money, STAGES } from "../tenders"
 
@@ -58,7 +58,7 @@ export default function Deals() {
                               </DropdownMenuContent>
                             </DropdownMenu>
                           </div>
-                          <small>{t.buyer}</small>
+                          <small className="inline-flex items-center gap-1.5"><Flag code={t.country} />{t.buyer}</small>
                           {d.note && <small className="ap-note">{d.note}</small>}
                           <div className="mt-3 flex items-center justify-between font-mono text-[12px]">
                             <span>{money(t)}</span>
@@ -69,7 +69,8 @@ export default function Deals() {
                                 <small className="ap-note">{d.drafts ? `${d.drafts} draft${d.drafts > 1 ? "s" : ""} ready` : "No drafts yet"}</small>
                                 <Button className="td-btn is-small is-go mt-3 w-full" onClick={() => void move(d.id, "submitted").then(() => toast.success(`Marked as submitted to ${t.buyer}`), () => {})}>Mark as submitted</Button>
                               </>
-                              : <div className="mt-2 flex items-center gap-2"><Meter value={d.stage === "won" ? 100 : d.stage === "lost" ? 0 : t.chance} max={100} segments={20} /><span className="font-mono text-[11px]">{d.stage === "won" ? 100 : d.stage === "lost" ? 0 : t.chance}%</span></div>}
+                              : d.stage === "won" || d.stage === "lost" ? null
+                              : <div className="mt-2 flex items-center gap-2"><Meter value={t.chance} max={100} segments={20} /><span className="font-mono text-[11px] whitespace-nowrap">{t.chance}% to win</span></div>}
                         </div>
                       )
                     })}

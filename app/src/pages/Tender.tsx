@@ -5,8 +5,9 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Buyer } from "../components/Buyer"
 import { type Req } from "../data"
-import { Fit, Meter, Px, Sq, Starburst, TextLink, Win } from "../ds"
+import { Fit, Flag, Meter, Px, Starburst, TextLink, Win } from "../ds"
 import { api, ApiError } from "../api"
 import { useStore } from "../store"
 import { counts, dateLong, deadline, go, isClosed, money, STATE } from "../tenders"
@@ -65,7 +66,7 @@ export default function TenderPage({ id }: { id: string }) {
       <section className="ap-head is-tender">
         <div>
           <a href="#/" className="ap-back">← Tenders</a>
-          <span className="td-label">{t.buyer} · {t.country} · {t.type}</span>
+          <span className="td-label inline-flex items-center gap-1.5">{t.buyer} · <Flag code={t.country} />{t.country} · {t.type}</span>
           <h1 className="ap-h1">{t.title}</h1>
         </div>
       </section>
@@ -75,8 +76,8 @@ export default function TenderPage({ id }: { id: string }) {
           <div><dt>Value</dt><dd>{money(t)}{t.valueNote && <small>{t.valueNote}</small>}</dd></div>
           <div><dt>Deadline</dt><dd>{deadline(t)}<small>{dateLong(t.deadline)}{t.deadlineNote ? ` · ${t.deadlineNote}` : ""}</small></dd></div>
           <div><dt>Fit</dt><dd><Fit value={t.fit} /><small>{t.fit} of 5</small></dd></div>
-          <div><dt>Chance</dt><dd>{closed ? "—" : `${t.chance}%`}<small>If you close the open items</small></dd></div>
-          <div><dt>Effort to qualify</dt><dd>{closed ? "—" : t.effort}<small>{open.length ? `${open.length} open item${open.length > 1 ? "s" : ""}` : "Nothing open"}</small></dd></div>
+          <div><dt>Chance to win</dt><dd>{closed ? "—" : `${t.chance}%`}<small>{t.odds?.basis ?? "If you close the open items"}</small></dd></div>
+          <div><dt>Work to qualify</dt><dd>{closed ? "—" : t.effort}<small>{open.length ? `${open.length} open item${open.length > 1 ? "s" : ""}` : "Nothing open"}</small></dd></div>
         </dl>
       </section>
 
@@ -92,7 +93,7 @@ export default function TenderPage({ id }: { id: string }) {
               const st = ok ? STATE.met : STATE[r.state]
               return (
                 <li key={r.name}>
-                  <Sq color={st.color} />
+                  <i className="ap-state" style={{ background: st.color }} aria-label={st.label}>{st.glyph}</i>
                   <div>
                     <b>{r.name}</b>
                     <small>{r.note}</small>
@@ -130,6 +131,8 @@ export default function TenderPage({ id }: { id: string }) {
           <Win title="why-it-fits.md">
             <ul className="td-bullets">{t.why.map((w) => <li key={w}>{w}</li>)}</ul>
           </Win>
+
+          <Buyer key={t.id} t={t} />
 
           {t.people?.length ? (
             <Win title="people">

@@ -51,7 +51,7 @@ The agent runs in the background and keeps the CEO in the loop.
 - Every applied tender is an open deal: a card on a Kanban board showing
   - status and progress
   - deadline
-  - likelihood of winning
+  - likelihood of winning, rated from the buyer's past awards (`buyers/<slug>.md`)
   - contract value
 - Lost deals stay visible.
 
