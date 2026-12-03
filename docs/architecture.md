@@ -38,8 +38,14 @@ Tendora's product app serves Settings at `/#/settings`. Its Vite development and
 
 The server verifies `creem-signature` over the raw body before reading the event. `checkout.completed` links the server's checkout request to the subscription, and subscription events update its status using the provider's timestamps. The checkout request and subscription are stored in memory under a server-issued, anonymous HttpOnly browser session. Use the same browser and leave the server running during the demo. Account-linked persistence and subscription-based access checks belong with the future app backend.
 
-1. In a CREEM **test** store, create a recurring product and get its `prod_…` ID and `creem_test_…` API key. Forward test events with the [CREEM CLI](https://docs.creem.io/code/cli#local-webhooks) using `creem listen --forward-to http://localhost:5173/webhooks/creem`, or register a public HTTPS URL for `/webhooks/creem` in **Developers → Webhooks**. Copy that endpoint's signing secret. Forward `checkout.completed` and the `subscription.*` lifecycle events.
-2. Copy the repository's `.env.example` to `.env.local` at the repository root and set these server-only variables. Run `npm ci` and `npm run dev` from `app`. Use the same app origin in the browser as `CREEM_APP_URL`.
+### Keep an existing sandbox
+
+If the test store was created using CREEM's sandbox API, sign in with the account that should manage it at [Claim a sandbox](https://www.creem.io/claim) and submit its claim token before it expires. The existing recurring product, test key, and webhook endpoints carry over. Select **Test mode** in the dashboard and check that the recurring product matches the ID configured in Tendora. Keep the claim token and credentials in private local storage. [CREEM sandbox guide](https://docs.creem.io/ai/for-agents/sandbox)
+
+### Run the local checkout
+
+1. Use a recurring product and its `prod_…` ID from a CREEM **test** store, along with that store's `creem_test_…` API key. Forward `checkout.completed` and the `subscription.*` lifecycle events. To create a temporary endpoint, run `creem listen --environment test --forward-to http://localhost:5173/webhooks/creem`. To reuse a saved CLI-mode endpoint and its signing secret across restarts, add `--webhook <id>` with the endpoint ID. Use the same test key for the CLI and the app. A public HTTPS endpoint registered in **Developers → Webhooks** can also receive deliveries. [CREEM CLI guide](https://docs.creem.io/code/cli#local-webhooks)
+2. Copy the repository's `.env.example` to `.env.local` at the repository root. Set `CREEM_WEBHOOK_SECRET` to the signing secret from the selected endpoint. Run `npm ci` and `npm run dev` from `app`. Use the same app origin in the browser as `CREEM_APP_URL`.
 
    ```dotenv
    CREEM_API_KEY=creem_test_...
