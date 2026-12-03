@@ -1,6 +1,7 @@
 // The org agent's file tools: an in-process MCP server over the file API, bound to one org.
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
+import { cleanPath } from "./files.ts";
 import type { FileApi } from "./files.ts";
 
 type Result = { content: { type: "text"; text: string }[]; isError?: boolean };
@@ -24,8 +25,13 @@ export function withId(md: string, id: string): string {
   return md.replace(`---\n${fm}\n---`, `---\nid: ${id}\n${rest}\n---`);
 }
 
-// The deal room holds the company's own documents: the agent reads them, never replaces them.
-const READ_ONLY = /^documents\//;
+/** Why the agent may not write this path, or null. The deal room holds the company's own documents; deal.json is the app's and the API's. */
+export function readOnly(path: string): string | null {
+  const p = cleanPath(path);
+  if (p.startsWith("documents/")) return "documents/ is the company's deal room: read only for the agent";
+  if (/^tenders\/[^/]+\/deal\.json$/.test(p)) return "deal.json is the platform's record of the bid: read only for the agent";
+  return null;
+}
 
 export function tendoraTools(files: FileApi) {
   return createSdkMcpServer({
@@ -40,10 +46,11 @@ export function tendoraTools(files: FileApi) {
         { path: z.string() },
         ({ path }) => safe(() => files.read(path)),
         { annotations: { readOnlyHint: true } }),
-      tool("write_file", "Create or replace a whole text file of the organisation. Read it first if it exists: the write replaces it. Not for documents/.",
+      tool("write_file", "Create or replace a whole text file of the organisation. Read it first if it exists: the write replaces it. Not for documents/ or tenders/<id>/deal.json.",
         { path: z.string(), content: z.string() },
         ({ path, content }) => safe(async () => {
-          if (READ_ONLY.test(path)) throw new Error("documents/ is the company's deal room: read only for the agent");
+          const why = readOnly(path);
+          if (why) throw new Error(why);
           await files.write(path, content);
           return `wrote ${path}`;
         })),

@@ -19,13 +19,18 @@ const json = <T extends z.ZodType>(schema: T) =>
     if (!r.success) return c.json({ error: r.error.issues.map((i) => `${i.path.join(".") || "body"}: ${i.message}`).join("; ") }, 400);
   });
 
-/** The org must exist and have a profile: one cheap read through the file API before spending on the agent. */
-async function requireOrg(id: string): Promise<void> {
-  try { await fileApi(id).read("profile.md"); } catch (e) {
-    if (e instanceof FileApiError && e.status === 404) throw new HTTPException(404, { message: `unknown org ${id}, or no profile.md yet` });
+/** A tender id: one path segment (the API's uuids). */
+const tender = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, "not a tender id");
+
+/** The file must exist: one cheap read through the file API before spending on the agent. */
+async function requireFile(org: string, path: string, missing: string): Promise<void> {
+  try { await fileApi(org).read(path); } catch (e) {
+    if (e instanceof FileApiError && e.status === 404) throw new HTTPException(404, { message: missing });
     throw e;
   }
 }
+/** The org must exist and have a profile. */
+const requireOrg = (id: string) => requireFile(id, "profile.md", `unknown org ${id}, or no profile.md yet`);
 
 export const app = new Hono();
 
@@ -41,11 +46,14 @@ app.post("/agent/chat", json(z.object({ org, session: z.string().min(1).max(128)
   return c.json({ reply: await chat(org, session, text) });
 });
 
-// A tender search in the background; poll GET /agent/runs/:id.
-app.post("/agent/runs", json(z.object({ org, job: z.literal("search").default("search") })), async (c) => {
-  const { org } = c.req.valid("json");
+// A tender search, or the application for one tender, in the background; poll GET /agent/runs/:id.
+const runBody = z.object({ org, job: z.enum(["search", "apply"]).default("search"), tender: tender.optional() })
+  .refine((b) => b.job !== "apply" || b.tender, { path: ["tender"], message: "required when job is apply" });
+app.post("/agent/runs", json(runBody), async (c) => {
+  const { org, job, tender } = c.req.valid("json");
   await requireOrg(org);
-  return c.json(startRun(org), 202);
+  if (job === "apply") await requireFile(org, `tenders/${tender}/tender.md`, `unknown tender ${tender}`);
+  return c.json(startRun(org, job, job === "apply" ? tender : undefined), 202);
 });
 
 app.get("/agent/runs/:id", (c) => {
