@@ -32,10 +32,11 @@ const today = () => { const n = new Date(); return Date.UTC(n.getUTCFullYear(), 
 export const daysLeft = (t: Tender) => Math.round((Date.parse(`${t.deadline}T00:00:00Z`) - today()) / DAY)
 export const isClosed = (t: Tender) => daysLeft(t) < 0
 
-export const counts = (t: Tender) => t.reqs.reduce((a, r) => ({ ...a, [r.state]: a[r.state] + 1 }), { met: 0, likely: 0, hard: 0 } as Record<ReqState, number>)
+export const counts = (t: Tender) => t.reqs.reduce((a, r) => ({ ...a, [r.state]: a[r.state] + 1 }), { met: 0, likely: 0, hard: 0, unknown: 0 } as Record<ReqState, number>)
 
 export const STATE: Record<ReqState, { label: string; color: string }> = {
   met: { label: "Met", color: "#34c759" }, likely: { label: "Likely", color: "#ff9f0a" }, hard: { label: "Hard", color: "#ff3b30" },
+  unknown: { label: "Unknown", color: "#a1a1a1" },
 }
 export const STAGES: { id: Stage; name: string; color: string }[] = [
   { id: "preparing", name: "Preparing", color: "#6244f2" }, { id: "submitted", name: "Submitted", color: "#ff9f0a" },
@@ -46,14 +47,15 @@ export function status(t: Tender): { label: string; color: string } {
   if (isClosed(t)) return { label: "Closed", color: "#a1a1a1" }
   const c = counts(t)
   if (c.hard) return { label: `${c.hard} hard`, color: STATE.hard.color }
-  if (c.likely) return { label: `${c.likely} open`, color: STATE.likely.color }
+  if (c.likely || c.unknown) return { label: `${c.likely + c.unknown} open`, color: STATE.likely.color }
   return { label: "Qualified", color: STATE.met.color }
 }
 
-const SYM = { EUR: "€", USD: "$", CHF: "CHF ", GBP: "£", DKK: "DKK " } as const
+// Any other ISO code renders as its code, e.g. "SEK 2.4M".
+const SYM: Record<string, string> = { EUR: "€", USD: "$", GBP: "£" }
 export function money(t: Pick<Tender, "value" | "currency">) {
   if (t.value == null) return "—"
-  const v = t.value, s = SYM[t.currency]
+  const v = t.value, s = SYM[t.currency] ?? `${t.currency} `
   return v >= 1e9 ? `${s}${+(v / 1e9).toFixed(1)}bn` : v >= 1e6 ? `${s}${+(v / 1e6).toFixed(1)}M` : `${s}${Math.round(v / 1e3)}k`
 }
 export function deadline(t: Tender) {

@@ -1,12 +1,12 @@
 /* Types for what the agent writes (agent/prompts.ts: tenders/<id>/tender.md) and the app's deal.json, plus the markets we watch. */
-export type ReqState = "met" | "likely" | "hard"
+export type ReqState = "met" | "likely" | "hard" | "unknown"
 export type Req = { name: string; state: ReqState; note: string; effort?: string; action?: { label: string; auto: boolean } }
 export type Person = { role: string; org: string; how: string }
 export type Tender = {
   id: string; title: string; buyer: string; country: string; market: MarketId; type: string
-  value: number | null; currency: "EUR" | "USD" | "CHF" | "GBP" | "DKK"; valueNote?: string
+  value: number | null; currency: string /* ISO 4217, as in the notice */; valueNote?: string
   deadline: string; deadlineNote?: string; fit: number; chance: number; effort: string
-  source: { name: string; url: string }; why: string[]; reqs: Req[]; people: Person[]; found?: string
+  source: { name: string; url: string }; why: string[]; reqs: Req[]; people?: Person[]; found?: string
 }
 export type Stage = "preparing" | "submitted" | "won" | "lost"
 /** tenders/<id>/deal.json; one per tender, so the deal id is the tender id. */
