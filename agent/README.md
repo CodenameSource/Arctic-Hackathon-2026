@@ -8,7 +8,20 @@ node check.ts                        # self-check, no network
 export ANTHROPIC_API_KEY=… KEENABLE_API_KEY=… TENDORA_API_URL=…/v1 INTERNAL_API_KEY=…
 node cli.ts search <org-id>          # find tenders → tenders/<id>/tender.md of that org
 node cli.ts chat <org-id> "Any tender closing this month?"
+node server.ts                       # HTTP on :8788
 ```
+
+## API
+All routes except `/healthz` need `Authorization: Bearer $AGENT_API_KEY`. Without a key the server only listens on localhost.
+
+| Route | |
+|---|---|
+| `POST /agent/chat` `{org, session, text}` → `{reply}` | one chat turn, the WhatsApp bridge contract (#17). `session` (the sender's phone) keeps its own thread; turns of one thread run one at a time |
+| `POST /agent/runs` `{org, job: "search"}` → `202 {id, status: "running"}` | tender search in the background, one run per org at a time |
+| `GET /agent/runs/:id` | `status` (running, done, failed), `summary`, `files` written, `costUsd`, `turns`, `errors` |
+| `GET /healthz` | `{ok: true}` |
+
+Thread ids live in `AGENT_STATE_DIR/sessions.json`, transcripts in the SDK's own store (`~/.claude`). Runs are in memory. Logs are JSON lines on stdout.
 
 ## What the agent can touch
 | | |
@@ -37,8 +50,10 @@ Layout from [docs/storage.md](../docs/storage.md#org-folder):
 | `AGENT_MODEL` | default `claude-opus-5-5` |
 | `AGENT_EFFORT` | overrides the per-job effort (search `high`, chat `low`) |
 | `AGENT_MAX_BUDGET_USD` | stop a run above this spend; default `5` |
+| `AGENT_API_KEY` | bearer key for the HTTP API |
+| `PORT`, `HOST` | default `8788`, `0.0.0.0` with a key (else `127.0.0.1`) |
 
-A search on a full profile takes ~40 turns, ~2 min and ~$2 to $2.50 on Opus 5.5.
+A search on a full profile takes ~40 turns, ~2 min and ~$2 to $2.50 on Opus 5.5; a chat turn 4 to 15 s and $0.05 to $0.15.
 
 ## Try it on the local stack
 ```sh
