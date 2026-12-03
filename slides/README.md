@@ -31,13 +31,11 @@ The scripted demo runs on a real workspace: before presenting, open http://local
 
 Move the mouse to show the theme picker at the bottom, or press D. `?theme=` picks one in the URL, and the last choice is remembered.
 
-- **Classic**: the app's own palette, kept light, with pixel-art tenders in the empty space of each slide (`tenders/`).
-- **Yangnyeom**: Korean fried-chicken signage. Cream, gochujang red, crispy gold, Black Han Sans headlines, a crinkle-cut "Crispy!" sticker, halftone dots.
-- **Seoul poster**: Korean indie graphic design. Paper white, signal orange, heavy tight Pretendard, hairline grid, crop marks.
+- **Classic**: the app's own palette, kept light. The tenders from `tenders/` are redrawn as coarse lilac blocks on one grid and baked into each slide's background, so they read as texture rather than objects.
 - **Pastel (Creem style)**: modelled on the Creem sponsor slides. Cream paper with drifting pastel blobs, a lavender title slide with white curves and comets, Gasoek One and Geist type, cards with a coloured 3D edge, and cover transitions between slides (curtain, mosaic, wipe; set per slide with `data-tr`). Our own code and open fonts, nothing copied from their deck.
 - **Soft (Toss style)**: the clean Korean product look. Rounded cards, bold friendly type, a golden gradient, floating chips for the portals we watch, and tenders with a soft shadow.
 
-The Korean directions use the crispy tender mark in `logo/tender-t.svg`: a T made of two breaded tenders with crumbs. Themes live in `themes/`, one file each. Fonts: Pretendard, Black Han Sans, Gasoek One and Geist, all under the SIL Open Font License (licences in `fonts/`).
+Every direction uses the app's pixel T mark. Themes live in `themes/`, one file each. Fonts: Pretendard, Gasoek One and Geist, all under the SIL Open Font License (licences in `fonts/`).
 
 ## The demo slide
 

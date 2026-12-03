@@ -2,7 +2,6 @@
    of white space, thin rules instead of boxes, and soft fades. */
 @font-face { font-family: "Inter Variable"; font-weight: 100 900; font-display: block; src: url("fonts/inter-latin-wght-normal.woff2") format("woff2"); }
 @font-face { font-family: "Pretendard"; font-weight: 45 920; font-display: block; src: url("fonts/PretendardVariable.woff2") format("woff2"); }
-@font-face { font-family: "Black Han Sans"; font-weight: 400; font-display: block; src: url("fonts/BlackHanSans-Regular.ttf") format("truetype"); }
 @font-face { font-family: "Gasoek One"; font-weight: 400; font-display: block; src: url("fonts/GasoekOne-Regular.ttf") format("truetype"); }
 @font-face { font-family: "Geist"; font-weight: 100 900; font-display: block; src: url("fonts/Geist-Variable.woff2") format("woff2"); }
 @font-face { font-family: "Geist Mono"; font-weight: 100 900; font-display: block; src: url("fonts/GeistMono-Variable.woff2") format("woff2"); }
@@ -83,16 +82,6 @@ body.pointer { cursor: default; }
 @keyframes draw { from { stroke-dashoffset: 60; } to { stroke-dashoffset: 0; } }
 @keyframes sweep { to { transform: rotate(360deg); } }
 @keyframes blip { 0%, 30% { opacity: 0; } 34% { opacity: 1; } 80%, 100% { opacity: 0; } }
-
-/* a chomper that eats a row of tenders, used by the soft direction */
-.pac .chomper { position: absolute; left: 0; top: 50%; width: 104px; height: 104px; margin-top: -52px; will-change: transform; }
-.pac .chomper::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: linear-gradient(140deg, #ffd23f, #ff8a00);
-  animation: chomp .26s ease-in-out infinite alternate; }
-.pac .chomper::after { content: ""; position: absolute; left: 50px; top: 20px; width: 12px; height: 12px; border-radius: 50%; background: #191f28;
-  box-shadow: -14px 34px 0 2px rgb(255 120 120 / .55); }
-@keyframes chomp { from { clip-path: polygon(100% 78%, 48% 50%, 100% 22%, 100% 0, 0 0, 0 100%, 100% 100%); } to { clip-path: polygon(100% 52%, 48% 50%, 100% 48%, 100% 0, 0 0, 0 100%, 100% 100%); } }
-.pac .bite { position: absolute; top: 50%; transform: translate(-50%, -50%) rotate(var(--r)); transition: transform .5s var(--spring), opacity .3s; }
-.pac .bite.is-eaten { transform: translate(-30%, -50%) rotate(var(--r)) scale(0); opacity: 0; transition: transform .16s ease-in, opacity .16s ease-in; }
 
 /* 2 · numbers: three columns split by thin rules that draw down */
 .s-nums .h2 { margin-top: 96px; }
@@ -190,13 +179,12 @@ body.moving .picker, .picker:hover { opacity: 1; pointer-events: auto; transform
 .picker button[aria-pressed="true"] { background: #111; color: #fff; }
 .picker i { width: 18px; height: 18px; border-radius: 50%; background: linear-gradient(135deg, var(--a) 50%, var(--b) 50%); box-shadow: 0 0 0 2px #fff; }
 
-/* the crispy tender mark, used by the Korean directions */
-[data-theme="yangnyeom"] .mark, [data-theme="seoul"] .mark, [data-theme="soft"] .mark {
-  width: 40px; height: 40px; margin: -6px 0; background: url("logo/tender-t.svg") center/contain no-repeat; -webkit-mask: none; mask: none; }
+/* classic: the pixel tenders are part of the slide's background */
+[data-theme="classic"] .slide { background: var(--pixels, none) 0 0 / 100% 100% no-repeat; }
 
 /* tenders: placed per theme, pop in with the slide, then bob */
 .tender { position: absolute; z-index: -1; display: none; pointer-events: none; transform: translate(-50%, -50%) rotate(var(--r)) scaleX(var(--f)); opacity: 0; }
-[data-theme="classic"] .tender.t-classic, [data-theme="soft"] .tender.t-soft { display: block; }
+[data-theme="soft"] .tender.t-soft { display: block; }
 .on .tender { animation: t-pop .8s cubic-bezier(.34, 1.56, .64, 1) var(--d) forwards, t-bob 3.2s ease-in-out calc(var(--d) + .8s + var(--b)) infinite alternate; }
 @keyframes t-pop { from { opacity: 0; translate: 0 30px; scale: .7; } to { opacity: 1; translate: 0 0; scale: 1; } }
 @keyframes t-bob { from { opacity: 1; translate: 0 0; } to { opacity: 1; translate: 0 -14px; } }
