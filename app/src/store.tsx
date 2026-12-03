@@ -1,15 +1,12 @@
 /* App state from the API: the org and its onboarding status, tenders (tender.md) and deals (deal.json). Tiny hash router. */
 import { createContext, useCallback, useContext, useEffect, useState } from "react"
 import { toast } from "sonner"
-import { api, loggedIn } from "./api"
+import { api, ApiError, loggedIn } from "./api"
 import type { Deal, Stage, Tender } from "./data"
 import { parseTender } from "./tenders"
 
 export function useRoute() {
-  const read = () => {
-    if (window.location.hash) return window.location.hash.slice(1) || "/"
-    return new URLSearchParams(window.location.search).get("checkout") === "returned" ? "/settings" : "/"
-  }
+  const read = () => window.location.hash.slice(1) || "/"
   const [path, setPath] = useState(read)
   useEffect(() => {
     const on = () => { setPath(read()); window.scrollTo(0, 0) }
@@ -25,6 +22,8 @@ export type Onboarding = {
   complete: boolean; claimed: boolean; progress: { done: number; required: number }
   sections: Section[]; documents: { id: string; kind: string; name: string }[]; next: { call: string; say: string } | null
   whatsapp: string | null
+  /** paywall: the first search found tenders and there is no paid plan. checkout: null when CREEM isn't configured. */
+  billing: { status: string; paid: boolean; paywall: boolean; price: string | null; checkout: string | null }
 }
 type Row = { id: string; md: string; deal: Omit<Deal, "id" | "tenderId" | "drafts"> | null; files: string[] }
 
@@ -32,6 +31,9 @@ type Store = {
   ready: boolean; error: string | null
   me: Onboarding | null; tenders: Tender[]; deals: Deal[]
   reload: () => Promise<void>
+  paywall: boolean; setPaywall: (open: boolean) => void
+  /** Before a paid action: true (and the plan dialog opens) if the org needs the plan first. */
+  gate: () => boolean
   apply: (tenderId: string, contact: string) => Promise<void>
   move: (dealId: string, stage: Stage) => Promise<void>
   remove: (dealId: string) => Promise<Deal | undefined>
@@ -49,6 +51,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [deals, setDeals] = useState<Deal[]>([])
   const [ready, setReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [paywall, setPaywall] = useState(() => new URLSearchParams(window.location.search).has("checkout"))
 
   const reload = useCallback(async () => {
     if (!loggedIn()) return setReady(true)
@@ -76,13 +79,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return () => { window.clearInterval(t); window.removeEventListener("focus", on) }
   }, [reload])
 
+  useEffect(() => {
+    const on = () => { setPaywall(true); void reload() }
+    window.addEventListener("paywall", on)
+    return () => window.removeEventListener("paywall", on)
+  }, [reload])
+  const gate = useCallback(() => { if (!me?.billing.paywall) return false; setPaywall(true); return true }, [me])
+
   /** Optimistic: show it now, write it, roll back with a toast if the write fails. */
   const change = useCallback(async (next: (ds: Deal[]) => Deal[], write: () => Promise<unknown>) => {
     let before: Deal[] = []
     setDeals((ds) => { before = ds; return next(ds) })
     try { await write() } catch (e) {
       setDeals(before)
-      toast.error(e instanceof Error ? e.message : "Could not save. Try again.")
+      if (!(e instanceof ApiError && e.status === 402)) toast.error(e instanceof Error ? e.message : "Could not save. Try again.")
       throw e
     }
   }, [])
@@ -102,7 +112,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [deals, change])
   const restore = useCallback(async (deal: Deal) => { await change((ds) => [deal, ...ds], () => putDeal(deal)) }, [change])
 
-  return <Ctx.Provider value={{ ready, error, me, tenders, deals, reload, apply, move, remove, restore }}>{children}</Ctx.Provider>
+  return <Ctx.Provider value={{ ready, error, me, tenders, deals, reload, paywall, setPaywall, gate, apply, move, remove, restore }}>{children}</Ctx.Provider>
 }
 export const useStore = () => {
   const s = useContext(Ctx)

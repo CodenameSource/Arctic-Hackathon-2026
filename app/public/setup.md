@@ -75,6 +75,8 @@ curl -s -X POST -H "Authorization: Bearer $(cat ~/.config/tendora/key)" https://
 Give your user `message_for_user`: they open the link on their phone and press send. The link is valid 15 minutes; `DELETE /v1/whatsapp` unlinks.
 Check: the status shows their number under `whatsapp`.
 
+**8. After the first search.** The first search is free. Applying, the agent chat and WhatsApp then need a subscription: those calls answer `402 payment_required`. Call `POST /v1/billing/checkout`, give your user `message_for_user` (it has the checkout link), and retry once `GET /v1/onboarding` shows `billing.paid: true`.
+
 Then tell your user in two lines: what you set up, and that the first matching tenders arrive by email and on [tendora.app](https://tendora.app) (login with a link sent to their email).
 
 ## Sections
@@ -104,3 +106,5 @@ Shape: `{"error":{"code","message","next","retryable","retry_after"}}`. Do what 
 | `invalid_code`, `code_expired` | wrong code, or a new one was emailed: ask your user again |
 | `rate_limited` | wait `retry_after` seconds |
 | `whatsapp_unavailable` | WhatsApp isn't set up on this server: skip step 7 |
+| `payment_required` | the first search is done: step 8 |
+| `billing_unavailable` | payments aren't set up on this server: tell your user |

@@ -14,10 +14,11 @@
 //   GET  /v1/tenders                    every tender: tender.md, deal.json, file paths (the app's Tenders and Deals)
 //   GET|POST /v1/keys, DELETE /v1/keys/{id}   the org's API keys
 //   POST /v1/agent/chat {text}          a chat turn with the org agent (#22), for the app
+//   POST /v1/billing/checkout           a CREEM checkout link for the org's plan; POST /webhooks/creem sets orgs.plan_status
 //   POST /v1/login, /v1/session/refresh  browser login: magic link → Supabase access token as the bearer
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { SECTIONS, parse, revision, setSection, status } from "./onboarding.ts";
@@ -105,7 +106,7 @@ async function internalOrg(given: string, id: string): Promise<Org> {
   if (!UUID.test(id)) throw bad("invalid_request", "X-Org-Id must be the org's id.");
   const [org] = await db.select("orgs", `id=eq.${id}&select=*`);
   if (!org) throw new ApiError(404, "not_found", `No org ${id}.`);
-  return org;
+  return { ...org, internal: true };
 }
 
 // Humans in the browser: a Supabase access token from the magic link. The org is the one signed up with that email.
@@ -202,6 +203,65 @@ async function firstSearch(org: Org) {
   throw new Error("agent unreachable");
 }
 
+// ── billing (CREEM, #10) ── One plan, its price from the CREEM product. orgs.plan_status is set only by the signed webhook.
+const PAID = new Set(["active", "trialing", "scheduled_cancel"]);
+const STATUSES = new Set([...PAID, "paused", "canceled", "past_due", "unpaid", "expired"]);
+const billingOn = () => !!(env.CREEM_API_KEY && env.CREEM_PRODUCT_ID && env.CREEM_WEBHOOK_SECRET && env.APP_URL);
+const creem = (path: string, init: RequestInit = {}) =>
+  fetch(`https://${env.CREEM_API_KEY?.startsWith("creem_test_") ? "test-api" : "api"}.creem.io/v1${path}`, {
+    ...init, headers: { "x-api-key": env.CREEM_API_KEY ?? "", "content-type": "application/json" }, signal: AbortSignal.timeout(10_000),
+  });
+
+/** THE paywall rule. The first search is free; once it has found a tender, Apply (deal.json), the agent chat and WhatsApp need the plan. */
+async function paywall(org: Org): Promise<boolean> {
+  return !PAID.has(org.plan_status) && (await db.select("tenders", `org_id=eq.${org.id}&select=id&limit=1`)).length > 0;
+}
+async function requirePaid(org: Org) {
+  if (org.internal) return; // our org agent: it acts on gated requests (chat, WhatsApp) or runs the free search
+  if (await paywall(org)) throw new ApiError(402, "payment_required",
+    "The first search is free. Applying, the agent chat and WhatsApp need a Crispy Tenders subscription.",
+    "POST /v1/billing/checkout and give your user the checkout_url. When GET /v1/onboarding shows billing.paid: true, retry this call.");
+}
+
+let price: Promise<string | null> | undefined;
+/** "€49 / month", read once per process from the CREEM product. */
+function planPrice(): Promise<string | null> {
+  if (!billingOn()) return Promise.resolve(null);
+  return price ??= creem(`/products?product_id=${db.q(env.CREEM_PRODUCT_ID!)}`).then(async (r) => {
+    if (!r.ok) throw new Error(`product ${r.status}`);
+    const p = await r.json();
+    const amount = new Intl.NumberFormat("en-GB", { style: "currency", currency: p.currency, minimumFractionDigits: p.price % 100 ? 2 : 0 }).format(p.price / 100);
+    const per = ({ "every-month": "month", "every-three-months": "3 months", "every-six-months": "6 months", "every-year": "year" } as Record<string, string>)[p.billing_period];
+    return per ? `${amount} / ${per}` : amount;
+  }).catch((e) => { price = undefined; log({ creem: String(e) }); return null; });
+}
+
+async function billing(org: Org) {
+  return { status: org.plan_status ?? "none", paid: PAID.has(org.plan_status), paywall: await paywall(org), price: await planPrice(), checkout: billingOn() ? "POST /v1/billing/checkout" : null };
+}
+
+/** checkout.completed and subscription.* events → the org's plan. The org comes from the subscription id we stored, else from the
+ *  checkout's request_id (the org id). Stale events (older updated_at) and other products are ignored. */
+async function applyCreem(e: any): Promise<object> {
+  const completed = e?.eventType === "checkout.completed";
+  if (!completed && !String(e?.eventType).startsWith("subscription.")) return { ignored: "event type" };
+  const sub = completed ? e.object?.subscription : e.object;
+  const product = completed ? e.object?.product : sub?.product;
+  if (typeof sub?.id !== "string" || !STATUSES.has(sub.status) || (product?.id ?? product) !== env.CREEM_PRODUCT_ID) return { ignored: "not our plan" };
+  const at = Date.parse(sub.updated_at) || Number(e.created_at);
+  if (!at) return { ignored: "no time" };
+  const [known] = await db.select("orgs", `creem_subscription_id=eq.${db.q(sub.id)}&select=id`);
+  const id = known?.id ?? (completed ? e.object.request_id : sub.metadata?.org_id);
+  if (!UUID.test(String(id))) return { ignored: "no org" };
+  const customer = completed ? e.object.customer : sub.customer;
+  // A new subscription replaces the org's old one only through its checkout.
+  const filter = `id=eq.${id}&or=(plan_updated_at.is.null,plan_updated_at.lt."${iso(at)}")${known || completed ? "" : "&creem_subscription_id=is.null"}`;
+  const [row] = await db.update("orgs", filter, {
+    plan_status: sub.status, creem_subscription_id: sub.id, creem_customer_id: customer?.id ?? customer, plan_updated_at: iso(at),
+  });
+  return { org: id, status: sub.status, applied: !!row };
+}
+
 export async function route(req: IncomingMessage): Promise<Reply> {
   const url = new URL(req.url ?? "/", "http://x");
   const p = url.pathname, m = req.method, ip = req.socket.remoteAddress ?? "";
@@ -286,6 +346,16 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     return [200, { access_token: s.access_token, refresh_token: s.refresh_token, expires_at: s.expires_at }];
   }
 
+  if (m === "POST" && p === "/webhooks/creem") {
+    const raw = await body(req, 256_000), sig = String(req.headers["creem-signature"] ?? ""), secret = env.CREEM_WEBHOOK_SECRET ?? "";
+    if (!secret || !/^[a-f\d]{64}$/i.test(sig) || !timingSafeEqual(Buffer.from(sig, "hex"), createHmac("sha256", secret).update(raw).digest()))
+      throw new ApiError(401, "invalid_signature", "creem-signature does not match the body.");
+    let event;
+    try { event = JSON.parse(raw.toString("utf8")); } catch { throw bad("invalid_request", "Body must be JSON."); }
+    log({ creem: event?.eventType, event: event?.id, ...(await applyCreem(event)) });
+    return [200, { received: true }];
+  }
+
   // The WhatsApp bridge (whatsapp/server.ts) asks which org a phone belongs to; "link <code>" from a phone links it.
   if (m === "POST" && p === "/internal/whatsapp") {
     if (!env.INTERNAL_API_KEY || sha(req.headers.authorization ?? "") !== sha(`Bearer ${env.INTERNAL_API_KEY}`)) throw unauthorized("Internal key required.");
@@ -302,8 +372,9 @@ export async function route(req: IncomingMessage): Promise<Reply> {
       log({ org: org.id, whatsapp: "linked" });
       return [200, { org: org.id, name: org.name, linked: true }];
     }
-    const [org] = await db.select("orgs", `whatsapp=eq.${phone}&select=id,name`);
+    const [org] = await db.select("orgs", `whatsapp=eq.${phone}&select=id,name,plan_status`);
     if (!org) throw new ApiError(404, "not_linked", "This number isn't linked to a company.", "Create a WhatsApp link in Crispy Tenders Settings, or ask your agent for one.");
+    if (await paywall(org)) throw new ApiError(402, "payment_required", "Your free search is done. Subscribe in Crispy Tenders (Settings → Plan) to keep chatting with your agent here.");
     return [200, { org: org.id, name: org.name, linked: false }];
   }
 
@@ -311,7 +382,8 @@ export async function route(req: IncomingMessage): Promise<Reply> {
 
   if (m === "GET" && p === "/v1/onboarding") {
     const { id, name, email, website } = org;
-    return [200, { org: { id, name, email, website }, ...(await orgStatus(org)) }];
+    const [s, plan] = await Promise.all([orgStatus(org), billing(org)]);
+    return [200, { org: { id, name, email, website }, ...s, billing: plan }];
   }
 
   // Every tender of the org in one call: tender.md as written by the agent, deal.json once applied, and the files next to them.
@@ -337,6 +409,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
   }
   // The org agent (#22) for the app: one chat turn in the org's "app" thread. Unset AGENT_API_URL: 503, the app says so.
   if (m === "POST" && p === "/v1/agent/chat") {
+    await requirePaid(org);
     const text = String((await json(req)).text ?? "").trim();
     if (!text || text.length > 8000) throw bad("invalid_request", "text is required (up to 8,000 characters).");
     if (!env.AGENT_API_URL) throw new ApiError(503, "agent_offline", "The agent is not connected yet.", "Set AGENT_API_URL on the API.", true, 60);
@@ -351,6 +424,28 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     return [200, { reply: String(out.reply ?? "") }];
   }
 
+  if (m === "POST" && p === "/v1/billing/checkout") {
+    if (!billingOn()) throw new ApiError(503, "billing_unavailable", "Payments aren't set up on this server yet.", "Tell your user. Browsing tenders stays free.", true, 3600);
+    if (PAID.has(org.plan_status)) throw new ApiError(409, "already_subscribed", "This account already has an active plan.", "Retry the call that answered 402.");
+    const r = await creem("/checkouts", {
+      method: "POST",
+      body: JSON.stringify({
+        product_id: env.CREEM_PRODUCT_ID, request_id: org.id, metadata: { org_id: org.id }, customer: { email: org.email },
+        success_url: new URL("/?checkout=returned", env.APP_URL).href,
+      }),
+    }).catch((e) => e as Error);
+    const out = r instanceof Error ? {} : await r.json().catch(() => ({}));
+    log({ org: org.id, checkout: out.id ?? (r instanceof Error ? String(r) : r.status) });
+    if (typeof out.checkout_url !== "string" || !out.checkout_url.startsWith("https://"))
+      throw new ApiError(502, "checkout_failed", "CREEM didn't open a checkout.", "Retry in a minute.", true, 60);
+    const cost = await planPrice();
+    return [201, {
+      checkout_url: out.checkout_url,
+      message_for_user: `Subscribe to Crispy Tenders${cost ? ` (${cost})` : ""} to apply, get help with requirements and chat on WhatsApp: ${out.checkout_url}`,
+      next: { call: "GET /v1/onboarding", say: "When your user has paid, billing.paid is true. Then retry the call that answered 402." },
+    }];
+  }
+
   const keyId = p.match(/^\/v1\/keys\/([0-9a-f-]{36})$/);
   if (m === "DELETE" && keyId) {
     const [k] = await db.update("api_keys", `id=eq.${keyId[1]}&org_id=eq.${org.id}&revoked_at=is.null`, { revoked_at: iso(Date.now()) });
@@ -360,6 +455,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
   }
 
   if (m === "POST" && p === "/v1/whatsapp") {
+    await requirePaid(org);
     if (!/^\d{6,20}$/.test(env.WHATSAPP_NUMBER ?? "")) throw new ApiError(503, "whatsapp_unavailable", "WhatsApp isn't set up on this server yet.", null, true, 3600);
     const code = randomBytes(6).toString("base64url"), expires = iso(Date.now() + WA_TTL);
     await db.update("orgs", `id=eq.${org.id}`, { whatsapp_code_hash: sha(code), whatsapp_code_expires_at: expires });
@@ -451,6 +547,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     }
 
     if (m === "PUT") {
+      if (/^tenders\/[^/]+\/deal\.json$/.test(path)) await requirePaid(org); // deal.json = applied
       if (path.startsWith("documents/")) throw new ApiError(409, "use_documents", "Documents need a row and a kind.", "POST /v1/documents with the file and its kind.");
       const data = await body(req, MAX_FILE);
       const write = () => db.writeFile(org.id, path, data, FILE_TYPES[ext]);

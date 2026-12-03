@@ -232,3 +232,4 @@
 .ap-chat.is-wa .is-me { background: #d9fdd3; color: var(--ink); border-color: var(--ink); }
 .ap-side-wa { display: flex; align-items: center; gap: 8px; padding: 8px 10px; font-size: 13px; font-weight: 500; color: var(--ink); }
 .ap-side-wa:hover { background: rgb(37 211 102 / .14); }
+.ap-hint { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 12px 16px; font-size: 14px; border: 1px solid var(--g1); }

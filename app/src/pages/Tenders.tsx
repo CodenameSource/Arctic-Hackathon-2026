@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react"
 import { MARKETS } from "../data"
-import { Fit, Px, Sq, Win, WorldMap } from "../ds"
+import { Fit, Px, Sq, TextLink, Win, WorldMap } from "../ds"
 import { cn } from "@/lib/utils"
 import { useStore } from "../store"
 import { daysLeft, deadline, go, isClosed, money, status } from "../tenders"
@@ -13,7 +13,7 @@ const VIEWS = [
 type View = (typeof VIEWS)[number]["id"]
 
 export default function Tenders() {
-  const { deals, tenders: TENDERS, me } = useStore()
+  const { deals, tenders: TENDERS, me, setPaywall } = useStore()
   const [view, setView] = useState<View>("all")
   const [market, setMarket] = useState<string | null>(null)
 
@@ -47,6 +47,15 @@ export default function Tenders() {
           <div><dt>Markets</dt><dd>{pins.filter((p) => p.matches).length}</dd></div>
         </dl>
       </section>
+
+      {me?.billing.paywall && (
+        <section className="ap-section !pt-8">
+          <p className="ap-hint">
+            <span>Your first search is free. To apply with your agent, subscribe{me.billing.price ? ` for ${me.billing.price}` : ""}.</span>
+            <TextLink onClick={() => setPaywall(true)}>See the plan</TextLink>
+          </p>
+        </section>
+      )}
 
       <section className="ap-map-row">
         <Win title="markets.map" status={market ? `Showing ${MARKETS.find((m) => m.id === market)?.name} · click again to clear` : undefined} bodyClassName="ap-map-body">
