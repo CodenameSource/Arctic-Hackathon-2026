@@ -15,6 +15,7 @@
 //   GET|POST /v1/keys, DELETE /v1/keys/{id}   the org's API keys
 //   POST /v1/tenders/{id}/apply {contact?}   deal.json (stage preparing) + the org agent's apply job (#44)
 //   POST /v1/tenders/{id}/submit        once approved: the org agent's submit job, on the buyer's portal with a browser
+//   POST /v1/tenders/{id}/qualifications   start the org agent's source-backed qualification assessment
 //   POST /v1/agent/chat {text}          a chat turn with the org agent (#22), for the app
 //   POST /v1/billing/checkout           a CREEM checkout link for the org's plan; POST /webhooks/creem sets orgs.plan_status
 //   GET  /v1/agent/runs/{runId}         one of the org's agent runs: status, files written, open question, progress log
@@ -27,6 +28,7 @@ import { readFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { SECTIONS, parse, revision, setSection, status } from "./onboarding.ts";
 import * as db from "./db.ts";
+import { qualificationPath, qualificationReport, readQualification, reportQualification, saveQualification } from "./qualification.ts";
 
 const env = process.env;
 const SETUP = join(import.meta.dirname, "..", "app", "public", "setup.md");
@@ -564,6 +566,9 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     try { path = decodeURIComponent(p.slice("/v1/files/".length)); } catch { throw bad("invalid_path", "Path is not valid URL encoding."); }
     const ext = checkPath(path, true);
 
+    if ((m === "PUT" || m === "DELETE") && /^tenders\/[^/]+\/qualifications\//.test(path))
+      throw new ApiError(409, "qualification_read_only", "Saved qualification assessments are read-only through the file API.");
+
     if (m === "GET") {
       if (TEXT.has(ext)) {
         const text = await db.readFile(org.id, path);
@@ -601,6 +606,39 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     await db.writeFile(org.id, path, `# ${title}\n`);
     log({ org: org.id, tender: id });
     return [201, { id, path }];
+  }
+
+  const qualification = p.match(/^\/v1\/tenders\/([^/]+)\/qualifications(?:\/([^/]+)(\/meter)?)?$/);
+  if (qualification) {
+    const tender = tenderId(qualification[1]), id = qualification[2];
+    if (m === "POST" && !id) {
+      if (await db.readFile(org.id, `tenders/${tender}/tender.md`) === undefined) throw noTender(tender);
+      const result = await startRun(org, "qualification", tender);
+      if (!result.run) throw new ApiError(503, "agent_unavailable", "The qualification agent is unavailable.", "Retry in a minute.", true, 60);
+      return [202, result];
+    }
+
+    if (id && UUID.test(id)) {
+      const path = qualificationPath(tender, id);
+      if (m === "PUT" && !qualification[3]) {
+        if (!org.internal) throw new ApiError(403, "agent_only", "Only the organisation's agent can save a completed assessment.");
+        const report = qualificationReport(await json(req));
+        if (!report) throw bad("invalid_qualification", "A completed report with one or more HTTP or HTTPS source URLs is required.");
+        if (await db.readFile(org.id, `tenders/${tender}/tender.md`) === undefined) throw noTender(tender);
+        const { assessment, created } = await saveQualification(org, path, id, report);
+        const metering = await reportQualification(org, assessment);
+        log({ org: org.id, qualification: id, metering });
+        return [created ? 201 : 200, { path, metering }];
+      }
+
+      if (m === "POST" && qualification[3]) {
+        const assessment = await readQualification(org.id, path);
+        if (!assessment) throw noFile(path);
+        const metering = await reportQualification(org, assessment);
+        log({ org: org.id, qualification: id, metering });
+        return [200, { path, metering }];
+      }
+    }
   }
 
   // Apply: the deal starts (stage preparing) and the org agent drafts the application in the background (docs/flow.md).
@@ -667,7 +705,7 @@ function dealOf(raw: string, path: string): Record<string, unknown> {
 }
 
 /** Starts an org agent job on a tender. An agent that is unset (`offline`) or does not take it (`failed`) does not fail the call. */
-async function startRun(org: Org, job: "apply" | "submit", tender: string) {
+async function startRun(org: Org, job: "apply" | "submit" | "qualification", tender: string) {
   if (!env.AGENT_API_URL) {
     log({ org: org.id, [job]: tender, agent: "skipped: AGENT_API_URL not set" });
     return { run: null, agent: "offline" as const };

@@ -50,6 +50,16 @@ The app opens one dialog on a paid action, sends the user to CREEM, and on the r
 
 [CREEM checkout API](https://docs.creem.io/api-reference/endpoint/create-checkout) · [CREEM webhooks](https://docs.creem.io/code/webhooks)
 
+### Qualification usage in test mode
+
+`POST /v1/tenders/{id}/qualifications` starts a dedicated qualification assessment for the caller's tender. The agent checks the organisation profile against public tender sources it successfully fetched with Keenable. Poll `GET /v1/agent/runs/{runId}` and read the saved report through its returned file path. Search and Apply do not start an assessment.
+
+One saved report is one `qualification.completed` COUNT unit. Each report is saved once at `tenders/<id>/qualifications/<runId>.json`. Its completion time and event ID stay stable when the same assessment is replayed. The API sends CREEM the event ID, completion time and the organisation's existing CREEM customer ID. Reports and sources stay in Tendora.
+
+Use an unpriced COUNT meter for `qualification.completed` and a scoped `CREEM_QUALIFICATION_TEST_API_KEY` with Events write. Use a synthetic org mapped to a customer in that test store. The save still succeeds with an unavailable meter, a missing key or no mapped customer. The run's `metering` value is `reported` when CREEM accepts the event without warnings, `pending` when delivery could not be confirmed, `disabled` without a key, or `unmapped` without a customer. Retry a saved report through `POST /v1/tenders/{id}/qualifications/{runId}/meter`. There is no automatic delivery queue in this pilot. Check the meter's consumed units to verify aggregation.
+
+A future included allowance belongs in Tendora's execution gate before an assessment starts. The CREEM meter records completed usage.
+
 ## Agent loop
 1. Profile changes → derive search terms → set Keenable Monitors.
 2. Monitor hit or scheduled run → search Keenable + TED → score fit → store tender.
