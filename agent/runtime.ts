@@ -79,18 +79,20 @@ export async function runAgent({ org, prompt, resume, onMessage, signal }: RunIn
   const abortController = new AbortController();
   signal?.addEventListener("abort", () => abortController.abort());
   let sessionId = resume ?? "";
+  const apiErrors: string[] = []; // e.g. authentication_failed: the SDK still ends with a "success" result whose text is the error
   for await (const m of query({ prompt, options: { ...options(org, resume), abortController } })) {
     onMessage?.(m);
     if (m.type === "system" && m.subtype === "init") sessionId = m.session_id;
+    if (m.type === "assistant" && m.error) apiErrors.push(m.error);
     if (m.type === "result") {
-      const ok = m.subtype === "success";
+      const ok = m.subtype === "success" && !m.is_error && !apiErrors.length;
       return {
         ok,
         text: ok ? m.result : "",
         sessionId: m.session_id,
         costUsd: m.total_cost_usd,
         turns: m.num_turns,
-        errors: ok ? [] : [m.subtype, ...m.errors],
+        errors: ok ? [] : [m.subtype, ...apiErrors, ...(m.subtype === "success" ? [m.result] : m.errors)],
       };
     }
   }
