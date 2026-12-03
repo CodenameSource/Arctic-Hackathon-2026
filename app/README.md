@@ -1,6 +1,6 @@
 # Tendora app (UI)
 
-The platform screens on the design system (`../design`). UI only: example data, no backend yet.
+The platform screens on the design system (`../design`). The app uses example data and its local server supports [CREEM test-mode billing](../docs/architecture.md#creem-test-mode).
 
 ```sh
 cd app

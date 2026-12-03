@@ -36,12 +36,12 @@ WhatsApp chat ─ provider ─┤
 
 ## CREEM test mode
 
-Tendora's Vite prototype serves `/settings`, `POST /api/billing/checkout`, `GET /api/billing/status`, and `POST /webhooks/creem` from the same process in `npm run dev` and `npm run preview`. Checkout uses CREEM's test API with a server-selected recurring product. Settings reads the status from the app. A successful redirect only brings the browser back to Settings.
+Tendora's product app serves Settings at `/#/settings`. Its Vite development and preview servers mount `POST /api/billing/checkout`, `GET /api/billing/status`, and `POST /webhooks/creem` from the repository's `server/` directory. Checkout uses CREEM's test API with a server-selected recurring product. Settings reads the status from the server. A successful redirect only brings the browser back to Settings.
 
-The app verifies `creem-signature` over the raw body before reading the event. `checkout.completed` links the server's checkout request to the subscription, and subscription events update its status using the provider's timestamps. The checkout request and subscription are stored in memory under an anonymous, HttpOnly browser session. Use the same browser and leave the server running during the demo. Account-linked persistence and subscription-based access checks belong with the future app backend.
+The server verifies `creem-signature` over the raw body before reading the event. `checkout.completed` links the server's checkout request to the subscription, and subscription events update its status using the provider's timestamps. The checkout request and subscription are stored in memory under a server-issued, anonymous HttpOnly browser session. Use the same browser and leave the server running during the demo. Account-linked persistence and subscription-based access checks belong with the future app backend.
 
 1. In a CREEM **test** store, create a recurring product and get its `prod_…` ID and `creem_test_…` API key. Forward test events with the [CREEM CLI](https://docs.creem.io/code/cli#local-webhooks) using `creem listen --forward-to http://localhost:5173/webhooks/creem`, or register a public HTTPS URL for `/webhooks/creem` in **Developers → Webhooks**. Copy that endpoint's signing secret. Forward `checkout.completed` and the `subscription.*` lifecycle events.
-2. Set these server-only variables in `design/.env.local`, then run `npm ci` and `npm run dev` from `design`. Use the same app origin in the browser as `CREEM_APP_URL`.
+2. Copy the repository's `.env.example` to `.env.local` at the repository root and set these server-only variables. Run `npm ci` and `npm run dev` from `app`. Use the same app origin in the browser as `CREEM_APP_URL`.
 
    ```dotenv
    CREEM_API_KEY=creem_test_...
@@ -50,9 +50,9 @@ The app verifies `creem-signature` over the raw body before reading the event. `
    CREEM_APP_URL=http://localhost:5173
    ```
 
-3. Open `http://localhost:5173/settings`, start checkout, and complete it with a [CREEM test card](https://docs.creem.io/getting-started/test-mode). Confirm that Settings changes to **Active** after webhook delivery. A browser without the checkout session shows **No subscription**.
+3. Open `http://localhost:5173/#/settings`, start checkout, and complete it with a [CREEM test card](https://docs.creem.io/getting-started/test-mode). Confirm that Settings changes to **Active** after webhook delivery. A browser without the checkout session shows **No subscription**.
 
-Run the local HTTP fixture with `node --test server/creem.test.ts` from `design`. It stubs the checkout API and exercises the webhook endpoint with representative signed payloads.
+Run the local HTTP fixture with `node --test server/creem.test.mts` from the repository root. It stubs the checkout API and exercises the webhook endpoint with representative signed payloads.
 
 [CREEM checkout API](https://docs.creem.io/api-reference/endpoint/create-checkout) · [CREEM webhook guide](https://docs.creem.io/code/webhooks)
 

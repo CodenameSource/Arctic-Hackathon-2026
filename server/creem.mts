@@ -1,6 +1,5 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto"
 import type { IncomingMessage, ServerResponse } from "node:http"
-import type { Connect, Plugin } from "vite"
 
 const CHECKOUT_API = "https://test-api.creem.io/v1/checkouts"
 const COOKIE = "tendora_billing"
@@ -41,13 +40,13 @@ function appUrl(value: string) {
   }
 }
 
-export function createCreemMiddleware(env: Record<string, string | undefined>, fetchCheckout = fetch): Connect.NextHandleFunction {
+export function createCreemMiddleware(env: Record<string, string | undefined>, fetchCheckout = fetch) {
   const apiKey = env.CREEM_API_KEY ?? ""
   const productId = env.CREEM_PRODUCT_ID ?? ""
   const secret = env.CREEM_WEBHOOK_SECRET
   const origin = appUrl(env.CREEM_APP_URL ?? "")?.origin
   const enabled = apiKey.startsWith("creem_test_") && productId.startsWith("prod_") && Boolean(secret && origin)
-  const sessions = new Map<string, Attempt>()
+  const sessions = new Map<string, Attempt | null>()
   const requests = new Map<string, Attempt>()
   const subscriptions = new Map<string, Attempt>()
 
@@ -59,7 +58,7 @@ export function createCreemMiddleware(env: Record<string, string | undefined>, f
         product_id: productId,
         request_id: requestId,
         metadata: { tendora_request_id: requestId },
-        success_url: new URL("/settings?checkout=returned", origin).href,
+        success_url: new URL("/?checkout=returned", origin).href,
       }),
       redirect: "error",
       signal: AbortSignal.timeout(10_000),
@@ -140,7 +139,7 @@ export function createCreemMiddleware(env: Record<string, string | undefined>, f
     json(res, 200, { received: true })
   }
 
-  return (req, res, next) => {
+  return (req: IncomingMessage, res: ServerResponse, next: () => void) => {
     const pathname = req.url?.split("?", 1)[0]
     if (pathname !== "/api/billing/status" && pathname !== "/api/billing/checkout" && pathname !== "/webhooks/creem") {
       return next()
@@ -158,14 +157,18 @@ export function createCreemMiddleware(env: Record<string, string | undefined>, f
       const sessionId = req.headers.cookie?.match(new RegExp(`(?:^|;\\s*)${COOKIE}=([a-f0-9-]{36})(?:;|$)`))?.[1]
       const attempt = sessionId ? sessions.get(sessionId) : undefined
       if (method === "GET") {
-        if (enabled && !sessionId) {
+        if (enabled && attempt === undefined) {
+          const newSession = randomUUID()
+          sessions.set(newSession, null)
           const secure = origin?.startsWith("https:") ? "; Secure" : ""
-          res.setHeader("Set-Cookie", `${COOKIE}=${randomUUID()}; Path=/api/billing; HttpOnly; SameSite=Lax${secure}`)
+          res.setHeader("Set-Cookie", `${COOKIE}=${newSession}; Path=/api/billing; HttpOnly; SameSite=Lax${secure}`)
         }
         return json(res, 200, { enabled, status: attempt?.subscription?.status ?? (attempt?.checkout ? "pending" : "none") })
       }
       if (!enabled) return json(res, 503, { error: "Test billing is unavailable." })
-      if (req.headers.origin !== origin || !sessionId) return json(res, 403, { error: "Reopen Settings and try again." })
+      if (req.headers.origin !== origin || !sessionId || attempt === undefined) {
+        return json(res, 403, { error: "Reopen Settings and try again." })
+      }
       if (attempt?.subscription) return json(res, 409, { error: "This browser already has a test subscription." })
 
       const current = attempt ?? { requestId: randomUUID() }
@@ -180,17 +183,5 @@ export function createCreemMiddleware(env: Record<string, string | undefined>, f
         json(res, 502, { error: "CREEM checkout could not be opened. Try again." })
       }
     }
-  }
-}
-
-export function creemBilling(env: Record<string, string>): Plugin {
-  return {
-    name: "tendora-creem-billing",
-    configureServer(server) {
-      server.middlewares.use(createCreemMiddleware(env))
-    },
-    configurePreviewServer(server) {
-      server.middlewares.use(createCreemMiddleware(env))
-    },
   }
 }

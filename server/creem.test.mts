@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import { test } from "node:test"
-import { createCreemMiddleware } from "./creem.ts"
+import { createCreemMiddleware } from "./creem.mts"
 
 const env = {
   CREEM_API_KEY: "creem_test_fixture",
@@ -29,7 +29,7 @@ test("isolates checkout attempts and applies only verified, matching subscriptio
     assert.equal(new Headers(init?.headers).get("x-api-key"), env.CREEM_API_KEY)
     const request = JSON.parse(String(init?.body))
     assert.equal(request.product_id, env.CREEM_PRODUCT_ID)
-    assert.equal(request.success_url, `${env.CREEM_APP_URL}/settings?checkout=returned`)
+    assert.equal(request.success_url, `${env.CREEM_APP_URL}/?checkout=returned`)
     assert.equal(request.metadata.tendora_request_id, request.request_id)
     requestIds.push(request.request_id)
     return Response.json({ mode: "test", checkout_url: checkoutUrl })
@@ -43,6 +43,7 @@ test("isolates checkout attempts and applies only verified, matching subscriptio
   assert.match(setCookie, /HttpOnly; SameSite=Lax/)
   const cookie = setCookie.split(";", 1)[0]
   assert.equal((await start(cookie, "https://other.example")).status, 403)
+  assert.equal((await start("tendora_billing=00000000-0000-0000-0000-000000000000")).status, 403)
   const checkouts = await Promise.all([start(cookie), start(cookie)])
   for (const checkout of checkouts) assert.deepEqual(await checkout.json(), { checkoutUrl })
   assert.equal(requestIds.length, 1)

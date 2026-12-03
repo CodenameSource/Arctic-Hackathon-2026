@@ -22,7 +22,6 @@ import { Toaster } from "@/components/ui/sonner"
 import { Switch } from "@/components/ui/switch"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
-import BillingSettings from "./BillingSettings"
 import "./tendora.css"
 
 /* ---------- primitives ---------- */
@@ -248,46 +247,7 @@ const hl = (line: string) => line.replace(/<(k|s|p|n|f|c)>(.*?)<\/\1>/g, '<span 
 
 /* ---------- page ---------- */
 
-function TendoraNav({ settings = false }: { settings?: boolean }) {
-  return (
-    <header className="td-nav">
-      <div className={cn("td-container td-nav-inner", !settings && "has-design-links")}>
-        <a href={settings ? "/" : "#top"} className="td-logo"><Px icon="mark" size={22} /><span>Tendora</span></a>
-        {!settings && (
-          <nav className="td-nav-links" aria-label="Design system">
-            <a href="#foundations">Foundations</a><a href="#components">Components</a><a href="#patterns">Patterns</a>
-          </nav>
-        )}
-        <div className="td-nav-right ml-auto">
-          {!settings && <a className="td-btn is-primary td-patterns-shortcut inline-flex items-center" href="#patterns">See patterns</a>}
-          <a className="td-btn is-outline inline-flex items-center" href="/settings" aria-current={settings ? "page" : undefined}>Settings</a>
-        </div>
-      </div>
-    </header>
-  )
-}
-
 export default function Tendora() {
-  if (window.location.pathname === "/settings" || window.location.pathname === "/settings/") {
-    return (
-      <div className="td">
-        <TendoraNav settings />
-        <main className="td-frame">
-          <section className="td-settings" aria-labelledby="settings-title">
-            <h1 className="td-h2 mb-6" id="settings-title">Settings</h1>
-            <Win title="Subscription" className="max-w-xl">
-              <BillingSettings />
-            </Win>
-          </section>
-        </main>
-      </div>
-    )
-  }
-
-  return <DesignSystem />
-}
-
-function DesignSystem() {
   const [view, setView] = useState<View>("all")
   const [selected, setSelected] = useState("t1")
   const [deals, setDeals] = useState<Deal[]>(SEED_DEALS)
@@ -340,7 +300,17 @@ function DesignSystem() {
     <TooltipProvider delay={200}>
       <Toaster position="bottom-right" />
       <div className="td">
-        <TendoraNav />
+        <header className="td-nav">
+          <div className="td-container td-nav-inner">
+            <a href="#top" className="td-logo"><Px icon="mark" size={22} /><span>Tendora</span></a>
+            <nav className="td-nav-links">
+              <a href="#foundations">Foundations</a><a href="#components">Components</a><a href="#patterns">Patterns</a>
+            </nav>
+            <div className="td-nav-right">
+              <Button className="td-btn is-primary" render={<a href="#patterns" />}>See patterns</Button>
+            </div>
+          </div>
+        </header>
 
         <main id="top" className="td-frame">
           <section className="td-intro">

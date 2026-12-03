@@ -57,12 +57,6 @@
 .td-nav-links a, .td-nav-links button { color: var(--ink-2); transition: color .2s steps(2, end); cursor: pointer; background: none; border: 0; font: inherit; }
 .td-nav-links a:hover, .td-nav-links button:hover { color: var(--electric); }
 .td-nav-right { display: flex; align-items: center; gap: 20px; }
-@media (width < 820px) {
-  .td-nav-inner.has-design-links { flex-wrap: wrap; height: auto; gap: 12px; padding-block: 14px; }
-  .td-nav-inner.has-design-links .td-nav-links { order: 1; width: 100%; gap: 20px; }
-  .td-nav-right .td-patterns-shortcut { display: none; }
-}
-.td-settings { padding: 48px 0 64px; }
 
 /* page frame: dashed guides half a gutter outside the content, like tdeum's sections */
 .td-frame { position: relative; isolation: isolate; }

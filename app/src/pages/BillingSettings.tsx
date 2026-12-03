@@ -71,8 +71,7 @@ export default function BillingSettings() {
   return (
     <div className="grid gap-4">
       <div>
-        <p className="td-muted">Manage your test subscription through CREEM.</p>
-        <p className="mt-2 text-sm" role="status">Status <strong className="ml-1">{status}</strong></p>
+        <p className="text-sm" role="status">Subscription <strong className="ml-1">{status}</strong></p>
         {returned && billing?.status === "pending" && !statusUnavailable && (
           <p className="td-muted mt-2">Waiting for confirmation from CREEM. This page updates automatically.</p>
         )}
