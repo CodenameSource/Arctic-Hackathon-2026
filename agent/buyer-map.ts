@@ -23,6 +23,7 @@ export const buyerMapSchema = z.object({
     source,
     linkedin: url.nullable(),
     photo: url.nullable(),
+    photoSource: source.optional(),
     contact: source.extend({
       kind: z.enum(["office", "direct"]),
       phone: z.string().regex(/^\+?[\d ().-]{7,30}$/).nullable(),
@@ -86,3 +87,40 @@ export type BuyerMap = Omit<ResearchedMap, "people"> & { people: BuyerPerson[] }
 export type StoredBuyerMap = BuyerMap & { origin?: "demo" | "keenable" };
 export type BuyerSource = BuyerMap["authority"]["source"];
 export type Outreach = Record<string, { startedAt: string; sentAt?: string; paused: boolean }>;
+
+export function isOrganizationContact(person: BuyerPerson): boolean {
+  return person.name.toLowerCase() === person.organization.toLowerCase() ||
+    (person.kind === "clarification" && /\b(?:vergabestelle|procurement (?:office|department|team))\b/i.test(person.name));
+}
+
+const isNamedBuyerContact = (person: BuyerPerson) => person.kind !== "partner" && !isOrganizationContact(person);
+
+export function hasNamedBuyerContact(map: BuyerMap): boolean {
+  return map.people.some(isNamedBuyerContact);
+}
+
+/** Rebuild the buyer side from verified evidence and keep the new supplier leads. */
+export function withBuyerEvidence(map: BuyerMap, evidence: BuyerMap): BuyerMap {
+  const buyerPeople = evidence.people.filter(isNamedBuyerContact);
+  const buyerIds = new Set(buyerPeople.map(({ id }) => id));
+  const people = [...buyerPeople, ...map.people.filter(({ id, kind }) => kind === "partner" && !buyerIds.has(id))].slice(0, 6);
+  const ids = new Set(people.map(({ id }) => id));
+  const projects = new Map<string, BuyerMap["projects"][number]>();
+  for (const project of [...evidence.projects, ...map.projects]) {
+    const members = project.people.filter((id) => ids.has(id));
+    const key = `${project.source.url} ${project.name.toLowerCase()}`;
+    if (members.length && !projects.has(key)) projects.set(key, { ...project, people: members });
+  }
+  const { award } = evidence;
+  return buyerMapSchema.parse({
+    ...map,
+    award: award.status === "named" && (award.personId === null || !buyerIds.has(award.personId))
+      ? { ...award, status: award.role ? "role_only" : "undisclosed", personId: null } : award,
+    reviewBody: evidence.reviewBody ?? map.reviewBody,
+    questions: evidence.questions?.deadline ? evidence.questions : map.questions ?? evidence.questions,
+    people,
+    projects: [...projects.values()].slice(0, 3),
+    partners: map.partners.map((lead) => lead.personId && (!ids.has(lead.personId) || buyerIds.has(lead.personId))
+      ? { ...lead, personId: null } : lead),
+  });
+}
