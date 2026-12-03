@@ -65,5 +65,5 @@ Run the local HTTP fixture with `node --test server/creem.test.mts` from the rep
 ## Open
 - [ ] App stack
 - [x] WhatsApp provider: Meta Cloud API test number
-- [ ] VM provider for org agents (boat?)
+- [ ] VM provider for org agents (boat?). The agent ships as one Docker image for all orgs: [`agent/`](../agent/README.md#run-in-the-vm)
 - [ ] MCP next to the API
