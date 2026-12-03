@@ -14,9 +14,11 @@
 //   GET  /v1/tenders                    every tender: tender.md, deal.json, file paths (the app's Tenders and Deals)
 //   GET|POST /v1/keys, DELETE /v1/keys/{id}   the org's API keys
 //   POST /v1/tenders/{id}/apply {contact?}   deal.json (stage preparing) + the org agent's apply job (#44)
+//   POST /v1/tenders/{id}/submit        once approved: the org agent's submit job, on the buyer's portal with a browser
 //   POST /v1/agent/chat {text}          a chat turn with the org agent (#22), for the app
 //   POST /v1/billing/checkout           a CREEM checkout link for the org's plan; POST /webhooks/creem sets orgs.plan_status
-//   GET  /v1/agent/runs/{runId}         one of the org's agent runs: status, files written
+//   GET  /v1/agent/runs/{runId}         one of the org's agent runs: status, files written, open question, progress log
+//   POST /v1/agent/runs/{runId}/answer {question, text}   answer the run's open question (login, 2FA code, confirm)
 //   POST /v1/login, /v1/session/refresh  browser login: magic link → Supabase access token as the bearer
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -187,6 +189,7 @@ async function onComplete(org: Org) {
   ]);
 }
 
+const agentOffline = () => new ApiError(503, "agent_offline", "The agent is not connected yet.", "Set AGENT_API_URL on the API.", true, 60);
 const agentHeaders = () => ({ "content-type": "application/json", ...(env.AGENT_API_KEY ? { authorization: `Bearer ${env.AGENT_API_KEY}` } : {}) });
 
 /** Hand the search to the org agent, which runs it in the background and retries it there. A few tries if it is down; throws if it never answers. */
@@ -416,7 +419,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     await requirePaid(org);
     const text = String((await json(req)).text ?? "").trim();
     if (!text || text.length > 8000) throw bad("invalid_request", "text is required (up to 8,000 characters).");
-    if (!env.AGENT_API_URL) throw new ApiError(503, "agent_offline", "The agent is not connected yet.", "Set AGENT_API_URL on the API.", true, 60);
+    if (!env.AGENT_API_URL) throw agentOffline();
     const r = await fetch(`${env.AGENT_API_URL}/agent/chat`, {
       method: "POST", signal: AbortSignal.timeout(300_000), headers: agentHeaders(),
       body: JSON.stringify({ org: org.id, session: "app", text }),
@@ -449,16 +452,28 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     }];
   }
 
-  // A run of the org agent (the apply job's progress). Runs carry their org: the caller sees only its own, without `org`.
+  // A run of the org agent (apply or submit job): status, files, open `question`, progress `log`, all passed through but `org`.
   const runId = p.match(/^\/v1\/agent\/runs\/([\w-]{1,100})$/);
-  if (m === "GET" && runId) {
-    if (!env.AGENT_API_URL) throw new ApiError(503, "agent_offline", "The agent is not connected yet.", "Set AGENT_API_URL on the API.", true, 60);
-    const r = await fetch(`${env.AGENT_API_URL}/agent/runs/${runId[1]}`, { headers: agentHeaders(), signal: AbortSignal.timeout(15_000) }).catch((e) => e as Error);
-    if (r instanceof Error) throw new ApiError(502, "agent_failed", "The agent did not answer.", "Retry in a minute.", true, 60);
-    const { org: owner, ...run } = await r.json().catch(() => ({}));
-    if (r.status === 404 || (r.ok && owner !== org.id)) throw new ApiError(404, "not_found", `No run ${runId[1]}.`, "Runs last until the agent restarts: apply again for a new one.");
+  if (m === "GET" && runId) return [200, await agentRun(org, runId[1])];
+
+  // The user answers a submit run's open question. `text` may be a portal password or a 2FA code: never logged, never stored,
+  // only forwarded (LOG_REQUESTS logs method and URL, not bodies). The run must be the caller's org's before anything is sent.
+  const answer = p.match(/^\/v1\/agent\/runs\/([\w-]{1,100})\/answer$/);
+  if (m === "POST" && answer) {
+    const b = await json(req);
+    const question = typeof b.question === "string" ? b.question : "", text = typeof b.text === "string" ? b.text : "";
+    if (!/^[^\x00-\x1f\x7f]{1,100}$/.test(question)) throw bad("invalid_request", "question is the id of the run's open question.", "GET the run for its question.");
+    if (!text || text.length > 2000) throw bad("invalid_request", "text is required (up to 2,000 characters).");
+    await agentRun(org, answer[1]);
+    const r = await fetch(`${env.AGENT_API_URL}/agent/runs/${answer[1]}/answer`, {
+      method: "POST", headers: agentHeaders(), signal: AbortSignal.timeout(15_000), body: JSON.stringify({ question, text }),
+    }).catch(() => null);
+    log({ org: org.id, answer: answer[1], question, agent: r?.status ?? "unreachable" });
+    if (!r) throw new ApiError(502, "agent_failed", "The agent did not answer.", "Retry in a minute.", true, 60);
+    if (r.status === 404) throw noRun(answer[1]);
+    if (r.status === 409) throw new ApiError(409, "not_open", "That question is no longer open.", "GET the run for its open question.", true);
     if (!r.ok) throw new ApiError(502, "agent_failed", `Agent answered ${r.status}.`, "Retry in a minute.", true, 60);
-    return [200, run];
+    return [200, { ok: true }];
   }
 
   const keyId = p.match(/^\/v1\/keys\/([0-9a-f-]{36})$/);
@@ -593,37 +608,18 @@ export async function route(req: IncomingMessage): Promise<Reply> {
   const apply = p.match(/^\/v1\/tenders\/([^/]+)\/apply$/);
   if (m === "POST" && apply) {
     await requirePaid(org); // applying is what the plan pays for (docs/flow.md)
-    let id: string;
-    try { id = decodeURIComponent(apply[1]); } catch { throw bad("invalid_path", "Tender id is not valid URL encoding."); }
-    if (id.includes("/")) throw bad("invalid_path", `Bad tender id: ${id}`, "Use an id from GET /v1/tenders.");
-    const dir = `tenders/${id}`, dealPath = `${dir}/deal.json`;
-    checkPath(dir);
+    const id = tenderId(apply[1]), dir = `tenders/${id}`, dealPath = `${dir}/deal.json`;
     const contact = String((await json(req)).contact ?? "").trim();
     if (contact.length > 200 || /[\r\n]/.test(contact)) throw bad("invalid_request", "contact is one line, up to 200 characters.");
     const [md, existing] = await Promise.all([db.readFile(org.id, `${dir}/tender.md`), db.readFile(org.id, dealPath)]);
-    if (md === undefined) throw new ApiError(404, "not_found", `No tender ${id}.`, "GET /v1/tenders to list them.");
-    const dealOf = (raw: string): Record<string, unknown> => {
-      try { const d = JSON.parse(raw); if (d && typeof d === "object" && !Array.isArray(d)) return d; } catch {}
-      throw new ApiError(409, "invalid_deal", `${dealPath} is not a JSON object.`, "Fix or delete it, then apply again.");
-    };
-    if (existing !== undefined) dealOf(existing);
-
-    let run: { id: string } | null = null, agent: "started" | "offline" | "failed" = "offline";
-    if (env.AGENT_API_URL) {
-      const r = await fetch(`${env.AGENT_API_URL}/agent/runs`, {
-        method: "POST", headers: agentHeaders(), signal: AbortSignal.timeout(15_000),
-        body: JSON.stringify({ org: org.id, job: "apply", tender: id }),
-      }).catch((e) => e as Error);
-      const out: Record<string, unknown> = r instanceof Error ? {} : await r.json().catch(() => ({}));
-      if (!(r instanceof Error) && r.ok && typeof out.id === "string") run = { id: out.id };
-      agent = run ? "started" : "failed";
-      log({ org: org.id, apply: id, agent: r instanceof Error ? String(r) : r.status, run: run?.id ?? out.error });
-    } else log({ org: org.id, apply: id, agent: "skipped: AGENT_API_URL not set" });
+    if (md === undefined) throw noTender(id);
+    if (existing !== undefined) dealOf(existing, dealPath);
+    const { run, agent } = await startRun(org, "apply", id);
 
     // An existing deal is kept as is; only the run id moves on.
     const deal = await serial(`${org.id}/${dealPath}`, async () => {
       const raw = await db.readFile(org.id, dealPath), now = iso(Date.now());
-      const deal: Record<string, unknown> = raw === undefined ? { stage: "preparing", ...(contact ? { contact } : {}), applied_at: now, updated_at: now } : dealOf(raw);
+      const deal: Record<string, unknown> = raw === undefined ? { stage: "preparing", ...(contact ? { contact } : {}), applied_at: now, updated_at: now } : dealOf(raw, dealPath);
       if (raw !== undefined && !run) return deal;
       if (run) deal.run = run.id;
       await db.writeFile(org.id, dealPath, JSON.stringify(deal), FILE_TYPES[".json"]);
@@ -632,10 +628,71 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     return [202, { deal, run, agent }];
   }
 
+  // Submit: once the user approved the application, the org agent submits it on the buyer's portal with a headless browser.
+  // It asks the user for the login, 2FA codes and a final confirmation through its run (GET and answer above).
+  const submit = p.match(/^\/v1\/tenders\/([^/]+)\/submit$/);
+  if (m === "POST" && submit) {
+    await requirePaid(org);
+    const id = tenderId(submit[1]), dir = `tenders/${id}`, dealPath = `${dir}/deal.json`;
+    const [md, raw] = await Promise.all([db.readFile(org.id, `${dir}/tender.md`), db.readFile(org.id, dealPath)]);
+    if (md === undefined) throw noTender(id);
+    if (raw === undefined || !dealOf(raw, dealPath).approved_at)
+      throw new ApiError(409, "not_approved", "The application is not approved yet.", "Review and approve every draft on the application page, then submit.");
+    const { run, agent } = await startRun(org, "submit", id);
+    if (run) await serial(`${org.id}/${dealPath}`, async () => {
+      const raw = await db.readFile(org.id, dealPath);
+      if (raw !== undefined) await db.writeFile(org.id, dealPath, JSON.stringify({ ...dealOf(raw, dealPath), submit_run: run.id }), FILE_TYPES[".json"]);
+    });
+    return [202, { run, agent }];
+  }
+
   throw new ApiError(404, "not_found", `${m} ${p} does not exist.`, "See /setup.md for the calls.");
 }
 
 const noFile = (path: string) => new ApiError(404, "not_found", `No file ${path}.`, "GET /v1/files to list what exists.");
+const noTender = (id: string) => new ApiError(404, "not_found", `No tender ${id}.`, "GET /v1/tenders to list them.");
+const noRun = (id: string) => new ApiError(404, "not_found", `No run ${id}.`, "Runs last until the agent restarts: start a new one.");
+
+/** The tender id from a /v1/tenders/{id}/… path, safe as a folder name. */
+function tenderId(raw: string): string {
+  let id: string;
+  try { id = decodeURIComponent(raw); } catch { throw bad("invalid_path", "Tender id is not valid URL encoding."); }
+  if (id.includes("/")) throw bad("invalid_path", `Bad tender id: ${id}`, "Use an id from GET /v1/tenders.");
+  checkPath(`tenders/${id}`);
+  return id;
+}
+
+function dealOf(raw: string, path: string): Record<string, unknown> {
+  try { const d = JSON.parse(raw); if (d && typeof d === "object" && !Array.isArray(d)) return d; } catch {}
+  throw new ApiError(409, "invalid_deal", `${path} is not a JSON object.`, "Fix or delete it, then try again.");
+}
+
+/** Starts an org agent job on a tender. An agent that is unset (`offline`) or does not take it (`failed`) does not fail the call. */
+async function startRun(org: Org, job: "apply" | "submit", tender: string) {
+  if (!env.AGENT_API_URL) {
+    log({ org: org.id, [job]: tender, agent: "skipped: AGENT_API_URL not set" });
+    return { run: null, agent: "offline" as const };
+  }
+  const r = await fetch(`${env.AGENT_API_URL}/agent/runs`, {
+    method: "POST", headers: agentHeaders(), signal: AbortSignal.timeout(15_000),
+    body: JSON.stringify({ org: org.id, job, tender }),
+  }).catch((e) => e as Error);
+  const out: Record<string, unknown> = r instanceof Error ? {} : await r.json().catch(() => ({}));
+  const run = !(r instanceof Error) && r.ok && typeof out.id === "string" ? { id: out.id } : null;
+  log({ org: org.id, [job]: tender, agent: r instanceof Error ? String(r) : r.status, run: run?.id ?? out.error });
+  return { run, agent: run ? "started" as const : "failed" as const };
+}
+
+/** One of the org agent's runs, without `org`; 404 unless it is the caller's org's. */
+async function agentRun(org: Org, id: string): Promise<Record<string, unknown>> {
+  if (!env.AGENT_API_URL) throw agentOffline();
+  const r = await fetch(`${env.AGENT_API_URL}/agent/runs/${id}`, { headers: agentHeaders(), signal: AbortSignal.timeout(15_000) }).catch((e) => e as Error);
+  if (r instanceof Error) throw new ApiError(502, "agent_failed", "The agent did not answer.", "Retry in a minute.", true, 60);
+  const { org: owner, ...run } = await r.json().catch(() => ({}));
+  if (r.status === 404 || (r.ok && owner !== org.id)) throw noRun(id);
+  if (!r.ok) throw new ApiError(502, "agent_failed", `Agent answered ${r.status}.`, "Retry in a minute.", true, 60);
+  return run;
+}
 
 /** Relative to the org folder: no `..`, `.` or empty segments, no dot files, no control characters. Returns the extension. */
 function checkPath(path: string, file = false): string {
