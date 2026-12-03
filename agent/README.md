@@ -62,3 +62,23 @@ INTERNAL_API_KEY=<32+ chars> SUPABASE_URL=… SUPABASE_SECRET_KEY=… node api/s
 export TENDORA_API_URL=http://127.0.0.1:8789/v1 INTERNAL_API_KEY=<same>
 node agent/cli.ts search <org_id>                 # an orgs row with profile.md, e.g. from onboarding (api/)
 ```
+
+## Run in the VM
+One container per VM serves every org. Org data stays behind the file API (`api/`); the container only keeps runtime state.
+
+```sh
+docker build -t tendora-agent agent/
+# agent.env: ANTHROPIC_API_KEY, KEENABLE_API_KEY, TENDORA_API_URL, INTERNAL_API_KEY, AGENT_API_KEY
+# tendora-agent-state: chat thread ids; tendora-claude: chat transcripts. Both keep threads alive across a new image
+docker run -d --name agent --restart unless-stopped \
+  --env-file agent.env \
+  -p 127.0.0.1:8788:8788 \
+  -v tendora-agent-state:/data/state \
+  -v tendora-claude:/home/node/.claude \
+  tendora-agent
+curl localhost:8788/healthz
+```
+
+- Same VM as the WhatsApp bridge: `AGENT_URL=http://127.0.0.1:8788/agent/chat` there. The file API starts the first search on `AGENT_API_URL=http://127.0.0.1:8788`. The agent needs no public URL; reach it from the tailnet with `tailscale serve --bg 8788` if the API runs elsewhere.
+- `TENDORA_API_URL` must be reachable from inside the container: for an API on the same machine, `http://host.docker.internal:8789/v1`.
+- `agent.env` is ignored by git.
