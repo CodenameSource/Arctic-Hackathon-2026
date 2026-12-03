@@ -1,6 +1,6 @@
 # API: agent-first onboarding
 
-The endpoints from [docs/onboarding.md](../docs/onboarding.md) that the CEO's agent calls while following [`app/public/setup.md`](../app/public/setup.md). Node ≥ 24, no dependencies, no build step. Data goes to Supabase (#27) over REST with the secret key: tables `orgs`, `api_keys`, `documents`, files in the `org-files` bucket under `<org id>/`.
+The endpoints from [docs/onboarding.md](../docs/onboarding.md) that the CEO's agent calls while following [`app/public/setup.md`](../app/public/setup.md). Plus the file API from [docs/storage.md](../docs/storage.md) (`/v1/files`, `POST /v1/tenders`), which the org agents use. Node ≥ 24, no dependencies, no build step. Data goes to Supabase (#27) over REST with the secret key: tables `orgs`, `api_keys`, `documents`, files in the `org-files` bucket under `<org id>/`.
 
 ```sh
 supabase start                       # local stack, applies supabase/migrations
@@ -15,7 +15,7 @@ SUPABASE_URL=… SUPABASE_SECRET_KEY=… node api/server.ts   # :8789; GET /setu
 | `AGENT_API_URL`, `AGENT_API_KEY` | org agent server (#22); first search on complete. Unset: skipped, logged |
 | `APP_URL` | where the magic link lands |
 | `WHATSAPP_NUMBER` | our WhatsApp number, digits (`15552044034`); unset: `POST /v1/whatsapp` answers `whatsapp_unavailable` |
-| `INTERNAL_API_KEY` | the WhatsApp bridge's key for `POST /internal/whatsapp` |
+| `INTERNAL_API_KEY` | org agents and the WhatsApp bridge (`POST /internal/whatsapp`): this key + `X-Org-Id` act as that org. At least 32 characters; unset: disabled |
 | `PORT`, `HOST`, `SIGNUPS_PER_HOUR`, `LOG_REQUESTS` | 8789, 127.0.0.1, 5, off |
 
 **Not yet**
