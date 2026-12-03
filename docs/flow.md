@@ -3,8 +3,8 @@
 Three parts. The API covers all of them, so any agent can do what a human can.
 
 1. **Onboarding**: the customer's own agent sets up the company profile.
-2. **Search and requirements**: our cloud agent finds tenders and works out what it takes to win them.
-3. **Apply and track**: applications move across a Kanban board.
+2. **Search and requirements**: our cloud agent finds tenders and works out what each one takes.
+3. **Apply and track**: our agent applies where it can; applied tenders become open deals on a Kanban board.
 
 ## 1. Onboarding (agent-first)
 
@@ -24,7 +24,7 @@ Three parts. The API covers all of them, so any agent can do what a human can.
 The agent runs in the background and keeps the CEO in the loop.
 
 **Interface**
-- API, possibly also MCP, that guides the agent step by step: what to fill next.
+- API that guides the agent step by step: what to fill next.
 - Status endpoint: onboarding progress and what is still missing.
 
 **Authentication**
@@ -33,24 +33,33 @@ The agent runs in the background and keeps the CEO in the loop.
 
 ## 2. Search and requirements (platform)
 
-- The profile and the derived search terms are visible in the hosted platform.
+- The platform shows the company profile and the search terms derived from it.
 - Every organisation gets its own agent, running in the cloud on an agent SDK/harness, with access to Keenable.
 
-**Search**: finds tenders and RFPs worldwide that the organisation should apply to.
+**Search**: watches tender markets and sources worldwide. Lists the tenders the organisation should apply to, each with deadline, fit and status.
+
+**Alerts**: new matches and deadlines go to WhatsApp, so the CEO can decide from the phone. Deep work happens on the platform.
 
 **Requirements**, per tender:
 - lists every requirement
-- rates how easy or hard each one is to meet or obtain
-- helps apply and get missing certificates
+- marks each one as already met, or rates how hard and how likely it is to get
+- a button on each missing one: we help get it (certificate, document)
 
 ## 3. Apply and track
 
-Every application is a card on a Kanban board showing:
-- status and progress
-- deadline
-- likelihood of winning
-- contract value
+- **Apply** button: our agent submits the application where it can.
+- Every applied tender is an open deal: a card on a Kanban board showing
+  - status and progress
+  - deadline
+  - likelihood of winning
+  - contract value
+- Lost deals stay visible.
+
+## Settings
+- Subscription, paid via CREEM
+- WhatsApp number for alerts
 
 ## Open
 - [ ] MCP in addition to the API?
+- [ ] Where our agents can apply on the customer's behalf
 - [ ] Kanban columns
