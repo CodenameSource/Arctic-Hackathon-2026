@@ -261,20 +261,49 @@ assert.ok(a.body.deal.applied_at && a.body.deal.updated_at);
 assert.deepEqual((await call("GET", `/v1/files/tenders/${t2.id}/deal.json`, { key: k })).body, a.body.deal);
 assert.equal((await call("GET", "/v1/agent/runs/r1", { key: k })).body.error.code, "agent_offline");
 
-// a stub org agent: starts apply runs, and knows a run of another org
+// submit: only once the user approved the application; agent offline doesn't fail the call
+const submit = (id: string, key = k) => call("POST", `/v1/tenders/${id}/submit`, { key });
+const answer = (id: string, json: object, key = k) => call("POST", `/v1/agent/runs/${id}/answer`, { key, json });
+const na = await submit(tender.id);
+assert.deepEqual([na.status, na.body.error.code], [409, "not_approved"]);
+const t3 = (await call("POST", "/v1/tenders", { key: k, json: { title: "Not applied" } })).body;
+assert.equal((await submit(t3.id)).body.error.code, "not_approved", "no deal yet");
+assert.equal((await submit("nope")).status, 404);
+assert.equal((await submit(tender.id, other)).status, 404, "another org's tender");
+assert.equal((await submit(tender.id, "")).status, 401);
+const approved = { stage: "preparing", approved_at: "2026-12-03T12:00:00Z" };
+assert.equal((await putFile(`tenders/${tender.id}/deal.json`, JSON.stringify(approved))).status, 200);
+assert.deepEqual((await submit(tender.id)).body, { run: null, agent: "offline" });
+assert.equal((await answer("s1", { question: "q1", text: "x" })).body.error.code, "agent_offline");
+
+// a stub org agent: starts apply and submit runs, takes answers, and knows a run of another org
 const [otherOrg] = await db.select("orgs", `email=eq.${encodeURIComponent(`ceo+${run}@other.example`)}&select=id`);
-const started: any[] = [];
+const started: any[] = [], answers: any[] = [];
+const question = { id: "q1", text: "Your password for the portal?", kind: "login", secret: true };
 const stub = createServer(async (req, res) => {
   let b = ""; for await (const c of req) b += c;
-  const runs: Record<string, object> = { r1: { id: "r1", org: org.id, job: "apply", tender: t2.id, status: "running", files: [] }, r2: { id: "r2", org: otherOrg.id, job: "search", status: "done", files: [] } };
-  if (req.method === "POST" && req.url === "/agent/runs") { started.push(JSON.parse(b)); return void res.writeHead(202).end(JSON.stringify({ id: "r1", status: "running" })); }
-  const r = runs[req.url!.split("/").pop()!];
+  const runs: Record<string, object> = {
+    r1: { id: "r1", org: org.id, job: "apply", tender: t2.id, status: "running", files: [] },
+    r2: { id: "r2", org: otherOrg.id, job: "submit", status: "waiting", question, files: [] },
+    s1: { id: "s1", org: org.id, job: "submit", tender: tender.id, status: "waiting", question, log: ["Opened the portal"], files: [] },
+  };
+  if (req.method === "POST" && req.url === "/agent/runs") {
+    started.push(JSON.parse(b));
+    return void res.writeHead(202).end(JSON.stringify({ id: JSON.parse(b).job === "submit" ? "s1" : "r1", status: "running" }));
+  }
+  const [, , , id, action] = req.url!.split("/"), r = runs[id];
+  if (req.method === "POST" && action === "answer" && r) {
+    const a = JSON.parse(b);
+    if (a.question !== "q1") return void res.writeHead(409).end(JSON.stringify({ error: "not the open question" }));
+    answers.push({ id, ...a });
+    return void res.writeHead(200).end(JSON.stringify({ ok: true }));
+  }
   res.writeHead(r ? 200 : 404).end(JSON.stringify(r ?? { error: "unknown run" }));
 }).listen(0, "127.0.0.1");
 await new Promise((r) => stub.once("listening", r));
 process.env.AGENT_API_URL = `http://127.0.0.1:${(stub.address() as { port: number }).port}`;
 a = await apply(tender.id);
-assert.deepEqual([a.body.run, a.body.agent, a.body.deal], [{ id: "r1" }, "started", { stage: "preparing", run: "r1" }]);
+assert.deepEqual([a.body.run, a.body.agent, a.body.deal], [{ id: "r1" }, "started", { ...approved, run: "r1" }]);
 assert.deepEqual(started, [{ org: org.id, job: "apply", tender: tender.id }]);
 const r1 = await call("GET", "/v1/agent/runs/r1", { key: k });
 assert.deepEqual([r1.status, r1.body], [200, { id: "r1", job: "apply", tender: t2.id, status: "running", files: [] }], "without org");
@@ -282,9 +311,41 @@ assert.equal((await call("GET", "/v1/agent/runs/r1", { key: other })).status, 40
 assert.equal((await call("GET", "/v1/agent/runs/r2", { key: k })).status, 404, "another org's run");
 assert.equal((await call("GET", "/v1/agent/runs/r9", { key: k })).status, 404);
 assert.equal((await call("GET", "/v1/agent/runs/r1")).status, 401);
+
+// submit starts the agent's submit job and keeps its id in deal.json `submit_run`
+assert.deepEqual((await submit(tender.id)).body, { run: { id: "s1" }, agent: "started" });
+assert.deepEqual(started[1], { org: org.id, job: "submit", tender: tender.id });
+assert.deepEqual((await call("GET", `/v1/files/tenders/${tender.id}/deal.json`, { key: k })).body, { ...approved, run: "r1", submit_run: "s1" });
+const s1 = await call("GET", "/v1/agent/runs/s1", { key: k });
+assert.deepEqual([s1.body.status, s1.body.question, s1.body.log, s1.body.org], ["waiting", question, ["Opened the portal"], undefined], "question and log passed through");
+
+// answer: forwarded for the caller's own runs only; the text (maybe a password) never reaches the log
+const secret = `hunter2-${run}`, lines: string[] = [], print = console.log;
+process.env.LOG_REQUESTS = "1";
+console.log = (...x: unknown[]) => void lines.push(x.join(" "));
+const ok = await answer("s1", { question: "q1", text: secret });
+await new Promise((r) => setTimeout(r, 50)); // LOG_REQUESTS logs on finish
+console.log = print;
+delete process.env.LOG_REQUESTS;
+assert.deepEqual([ok.status, ok.body], [200, { ok: true }]);
+assert.deepEqual(answers, [{ id: "s1", question: "q1", text: secret }]);
+assert.ok(lines.some((l) => l.includes("/v1/agent/runs/s1/answer")), "the request is logged");
+assert.ok(!lines.some((l) => l.includes(secret)), "its body is not");
+assert.equal((await answer("s1", { question: "q0", text: "x" })).body.error.code, "not_open");
+assert.equal((await answer("r2", { question: "q1", text: "x" })).status, 404, "another org's run");
+assert.equal((await answer("s1", { question: "q1", text: "x" }, other)).status, 404, "another org's run");
+assert.equal((await answer("r9", { question: "q1", text: "x" })).status, 404);
+assert.equal((await answer("s1", { question: "q1", text: "x" }, "")).status, 401);
+assert.equal((await answer("s1", { question: "q1", text: "x".repeat(2001) })).body.error.code, "invalid_request");
+assert.equal((await answer("s1", { question: "q1", text: "" })).body.error.code, "invalid_request");
+assert.equal((await answer("s1", { text: "x" })).body.error.code, "invalid_request");
+assert.equal(answers.length, 1, "nothing else forwarded");
+
 stub.close(); stub.closeAllConnections();
 a = await apply(t2.id);
 assert.deepEqual([a.status, a.body.agent, a.body.run, a.body.deal.contact], [202, "failed", null, "Jana Roth, jana@nordwind.example"], "agent down");
+assert.deepEqual((await submit(tender.id)).body, { run: null, agent: "failed" }, "agent down");
+assert.equal((await answer("s1", { question: "q1", text: "x" })).body.error.code, "agent_failed");
 delete process.env.AGENT_API_URL;
 
 // WhatsApp: a one-time link; the phone that sends its code is linked; the bridge resolves phone → org

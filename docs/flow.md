@@ -4,7 +4,7 @@ Three parts. The API covers all of them, so any agent can do what a human can.
 
 1. **Onboarding**: the customer's own agent sets up the company profile.
 2. **Search and requirements**: our cloud agent finds tenders and works out what each one takes.
-3. **Apply and track**: our agent drafts the application, the user approves and submits it; applied tenders become open deals on a Kanban board.
+3. **Apply and track**: our agent drafts the application, the user approves it, and our agent submits it with the user in the loop; applied tenders become open deals on a Kanban board.
 
 ## 1. Onboarding (agent-first)
 
@@ -47,11 +47,13 @@ The agent runs in the background and keeps the CEO in the loop.
 
 ## 3. Apply and track
 
-Our agent prepares, the human submits: it has no buyer portal logins and no browser.
+Our agent prepares and, once the user approved, submits on the buyer's portal with the user in the loop.
 
 1. **Apply** (button, or the CEO's agent: `POST /v1/tenders/{id}/apply`): the deal starts (`deal.json`, stage preparing) and the org agent drafts in the background: `application.md` (how the buyer takes bids, every document needed, the steps) and the drafts in `drafts/`.
 2. **Review**: the user reads each draft on the application page, asks the agent for changes (a chat turn) or approves it. Documents only the company can provide (signature, certificates, guarantees) are marked as such.
-3. **Submit**: once every draft is approved, the page shows how and where to submit. The user submits on the buyer's portal (or by email) and confirms with the receipt reference: stage submitted.
+3. **Submit**: once every draft is approved (`approved_at`), the page shows how and where to submit.
+   - **The agent submits** (portal bids; `POST /v1/tenders/{id}/submit`): the org agent opens the buyer's portal in a headless browser and fills in the bid. The user stays in the loop from the app: the agent asks for the portal login and 2FA codes when it needs them, and for a final "submit now?" before it clicks submit (`POST /v1/agent/runs/{runId}/answer`). Logins are given live for that run only: nothing about them is stored or logged, and the model never sees a password. The agent writes `submission.md` (submitted, stopped or failed, with the receipt reference); a submitted one moves the deal to stage submitted.
+   - **Guided, by hand** (fallback: email or post bids, the user prefers it, or the agent's run stopped or failed): the user submits on the portal (or by email) following the steps and confirms with the receipt reference: stage submitted.
 
 - Every applied tender is an open deal: a card on a Kanban board showing
   - status and progress
@@ -68,5 +70,5 @@ Our agent prepares, the human submits: it has no buyer portal logins and no brow
 
 ## Open
 - [ ] MCP in addition to the API?
-- [x] Where our agents can apply on the customer's behalf: nowhere for now. Our agent prepares, the human submits on the portal
+- [x] Where our agents can apply on the customer's behalf: on buyer portals, once the user approved, with the user giving the login live and confirming the final submit. Email and post bids stay guided, by hand
 - [ ] Kanban columns
