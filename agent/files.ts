@@ -22,7 +22,7 @@ export function fileApi(org: string, base = process.env.TENDORA_API_URL ?? "", k
   const url = (p: string) => `${base.replace(/\/$/, "")}${p}`;
   const encode = (path: string) => cleanPath(path).split("/").map(encodeURIComponent).join("/");
 
-  async function call(method: string, path: string, init: { body?: string; type?: string } = {}): Promise<Response> {
+  async function call(method: string, path: string, init: { body?: string | Uint8Array; type?: string } = {}): Promise<Response> {
     const res = await fetch(url(path), {
       method,
       headers: { ...headers, ...(init.type ? { "content-type": init.type } : {}) },
@@ -43,8 +43,13 @@ export function fileApi(org: string, base = process.env.TENDORA_API_URL ?? "", k
     async read(path: string): Promise<string> {
       return (await call("GET", `/files/${encode(path)}`)).text();
     },
-    async write(path: string, content: string): Promise<void> {
-      await call("PUT", `/files/${encode(path)}`, { body: content, type: path.endsWith(".json") ? "application/json" : "text/markdown" });
+    /** Any file as bytes. Binary files come through the API's redirect to a signed URL (fetch drops the key on the way). */
+    async download(path: string): Promise<Buffer> {
+      return Buffer.from(await (await call("GET", `/files/${encode(path)}`)).arrayBuffer());
+    },
+    async write(path: string, content: string | Uint8Array): Promise<void> {
+      const type = typeof content !== "string" ? "application/octet-stream" : path.endsWith(".json") ? "application/json" : "text/markdown";
+      await call("PUT", `/files/${encode(path)}`, { body: content, type });
     },
     /** POST /tenders creates the id, the row and tenders/<id>/tender.md; we then write its content. */
     async createTender(title: string, content: (id: string) => string): Promise<{ id: string; path: string }> {

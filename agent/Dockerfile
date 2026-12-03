@@ -2,7 +2,11 @@
 FROM node:24-slim
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+# Headless Chromium for submit runs: Playwright's headless shell only (no full Chrome) and its system libraries.
+# About +860 MB (1.05 to 1.91 GB on arm64): the shell ~290 MB, libraries and fonts the rest.
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN npm ci --omit=dev && npx playwright-core install --with-deps --only-shell chromium \
+  && rm -rf /var/lib/apt/lists/* && npm cache clean --force
 COPY *.ts ./
 # Org data is behind our API. Only runtime state lives here: chat thread ids and the SDK's transcripts, on volumes.
 RUN mkdir -p /data/state /home/node/.claude && chown -R node:node /data /home/node/.claude

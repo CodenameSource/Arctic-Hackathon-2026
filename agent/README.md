@@ -4,7 +4,8 @@ One agent per organisation, on the [Claude Agent SDK](https://code.claude.com/do
 
 ```sh
 cd agent && npm install
-node check.ts                        # self-check, no network
+npx playwright-core install --only-shell chromium   # headless Chromium for submit runs
+node check.ts                        # self-check, no network (its browser part is skipped without Chromium)
 export ANTHROPIC_API_KEY=… KEENABLE_API_KEY=… TENDORA_API_URL=…/v1 INTERNAL_API_KEY=…
 node cli.ts search <org-id>          # find tenders → tenders/<id>/tender.md of that org
 node cli.ts apply <org-id> <tender>  # draft the application → tenders/<tender>/application.md and drafts/
@@ -20,16 +21,35 @@ node server.ts                       # HTTP on :8788
 | `POST /agent/chat` `{org, session, text}` → `{reply}` | one chat turn, the WhatsApp bridge contract (#17). `session` (the sender's phone) keeps its own thread; turns of one thread run one at a time |
 | `POST /agent/runs` `{org, job: "search"}` → `202 {id, status: "running"}` | tender search in the background, one run per org at a time. A run that fails before the agent spends anything (tools did not load, file API down) is retried after 1, 5 and 15 min |
 | `POST /agent/runs` `{org, job: "apply", tender}` → `202 {id, status: "running"}` | drafts the application for one tender in the background: `application.md` and `drafts/`. A rerun revises them. 404 if `tenders/<tender>/tender.md` does not exist. Same queue and retries as search |
-| `GET /agent/runs/:id` | `job`, `tender` (apply), `status` (running, done, failed), `summary`, `files` written, `costUsd`, `turns`, `errors`, `retries` |
+| `POST /agent/runs` `{org, job: "submit", tender}` → `202 {id, status: "running"}` | submits the approved application on the buyer's portal with a headless browser, asking the user as it goes ([below](#submit-runs)). 409 unless `tenders/<tender>/deal.json` has `approved_at` and `application.md` exists, or while a submit run of that tender is going. Same queue, no retries |
+| `GET /agent/runs/:id` | `job`, `tender` (apply, submit), `status` (running, waiting, done, failed), `summary`, `files` written, `costUsd`, `turns`, `errors`, `retries`. Submit runs also: `question` `{id, text, kind, secret}` while waiting, `log` (progress lines) |
+| `POST /agent/runs/:id/answer` `{question, text}` → `{ok: true}` | the user's answer to the open question (`text` up to 2,000 characters). 404 unknown run, 409 if `question` is not the open one. Never logged or echoed |
 | `GET /healthz` | `{ok: true}` |
 
 Thread ids live in `AGENT_STATE_DIR/sessions.json`, transcripts in the SDK's own store (`~/.claude`). Runs are in memory. Logs are JSON lines on stdout.
+
+## Submit runs
+Once the user approved the application, the agent can send it on the buyer's portal itself; the user follows the run in the app and answers its questions. Guided manual submission stays the fallback.
+
+1. Reads `application.md`, `deal.json` and `tender.md`, opens `where`, and posts short progress lines to the run's `log`.
+2. Logs in by asking: `ask_user` kind `login` for the username, kind `login` with `secret` for the password, kind `code` with `secret` for a 2FA code, kind `info` for a magic link or SSO the user approves elsewhere. The run is `waiting` while a question is open.
+3. Fills the forms only from the files; anything they do not answer is a kind `info` question. Uploads the approved drafts and documents in the order of `docs`.
+4. Before the click that sends the bid, asks kind `confirm` with a summary. Only `yes` (any case; the app's buttons send `yes` or `no`) allows the final click; anything else stops the run.
+5. Writes `tenders/<id>/submission.md` (`status` submitted, stopped or failed, `reference`, `submitted_at`, `portal`) in every outcome, and saves the receipt as `tenders/<id>/submission/receipt.png`. If the agent ends without it (no answer, budget, a crash), the job writes a `failed` one.
+
+Security:
+- A secret answer (password, code) stays in the agent process, in a map of that run, cleared when the run ends. The model gets a handle (`secret:1`) and `type_secret` types the value; only that tool reads it. Every tool result, progress line, summary and error is scrubbed of the values before the model or the run sees them (the page's accessibility tree would show a typed password). Submit runs keep no SDK transcript on disk (`persistSession: false`).
+- `click` with `final: true` is refused unless the last `confirm` question of this run was answered `yes`; one yes allows one final click. Page dialogs are dismissed, except during the final click.
+- A question unanswered for 15 minutes ends the run as failed (`no answer`).
+- One headless Chromium per run, a fresh context, closed at the end with the run's temp folder of downloaded files. `navigate` takes http and https only. `upload` only takes files of `tenders/<tender>/` and `documents/`.
+- The agent API is internal (bearer key); the public API checks the run's org before it shows or answers a run.
 
 ## What the agent can touch
 | | |
 |---|---|
 | Org files | `tendora` tools ([`tools.ts`](tools.ts)): `list_files`, `read_file`, `write_file` (not `documents/` or `tenders/<id>/deal.json`), `list_tenders`, `create_tender`. Each call goes to the file API with `INTERNAL_API_KEY` and `X-Org-Id: <org id>`, bound when the run starts, so the API keeps it in that org's folder. A new tender is `POST /v1/tenders` first; its id names the folder |
 | Web | Keenable `search_web_pages`, `fetch_page_content` |
+| Browser and user | submit runs only, `portal` tools ([`submit.ts`](submit.ts)), Playwright on headless Chromium: `navigate`, `snapshot` (URL, title, accessibility tree with refs), `click`, `type`, `type_secret`, `select`, `upload` (org files, downloaded for the run), `screenshot` (form fields blanked, to `tenders/<id>/submission/`), `ask_user`, `progress`. Up to 150 turns |
 | Everything else | denied: no built-in tools at all (no Bash, no disk, no built-in web), no host settings, `CLAUDE.md`, MCP servers or claude.ai connectors (`settingSources: []`, `strictMcpConfig`, `disableClaudeAiConnectors`). If any allowed tool fails to load (Keenable down, rate-limited or refusing the key), the run stops at $0 with `tools did not load (keenable: <status>)` instead of answering without the web. Claude Code caches a 401 from Keenable as `needs-auth` in its config dir (`~/.claude/mcp-needs-auth-cache.json`) and would skip Keenable from then on, so the agent forgets that entry before each run |
 
 ## Org files
@@ -44,6 +64,8 @@ Layout from [docs/storage.md](../docs/storage.md#org-folder):
 | `tenders/<id>/tender.md` | one per tender, id from `POST /v1/tenders`. YAML front matter in the shape of the app's `Tender` (`id title buyer country market type value currency deadline fit chance odds effort source why reqs people found`; `currency` is the notice's ISO 4217 code, `reqs[].state` is met, likely, hard or unknown, `odds` is what `chance` rests on: the buyer's past awards, bidders, SME wins, incumbent, left out when none were found), then Summary and Risks and gaps. Format in [`prompts.ts`](prompts.ts) |
 | `tenders/<id>/application.md` | written by the apply job: how and where to submit (`method where language`), every document the bid needs (`docs[]`: `file`, `state` drafted or needs-you, `note`), `steps`, then Notes. Format in [`prompts.ts`](prompts.ts) |
 | `tenders/<id>/drafts/` | the drafts the apply job wrote (markdown, in the bid's language), for the user to review and approve |
+| `tenders/<id>/submission.md` | written by the submit job: `status` (submitted, stopped, failed), `reference`, `submitted_at`, `portal`, then what happened and what the user must still do. Format in [`prompts.ts`](prompts.ts) |
+| `tenders/<id>/submission/` | screenshots of the submit run, e.g. `receipt.png` |
 | `tenders/<id>/deal.json` | the app's and the API's (stage, approvals, submission): read only |
 
 ## Env
@@ -54,7 +76,7 @@ Layout from [docs/storage.md](../docs/storage.md#org-folder):
 | `TENDORA_API_URL`, `INTERNAL_API_KEY` | the file API's `/v1` base and the internal key for org agents (same value as in `api/`) |
 | `AGENT_STATE_DIR` | runtime state (SDK working dirs), never org data; default `~/.tendora-agent` |
 | `AGENT_MODEL` | default `claude-haiku-5-5` ([why](../docs/agent-model-eval.md)) |
-| `AGENT_EFFORT` | overrides the per-job effort (search and apply `high`, chat `low`) |
+| `AGENT_EFFORT` | overrides the per-job effort (search, apply and submit `high`, chat `low`) |
 | `AGENT_MAX_BUDGET_USD` | stop a run above this spend; default `5` |
 | `AGENT_RETRY_MINUTES` | waits before retrying a run that failed at $0; default `1,5,15` |
 | `AGENT_API_KEY` | bearer key for the HTTP API |
@@ -88,4 +110,5 @@ curl localhost:8788/healthz
 
 - Same VM as the WhatsApp bridge: `AGENT_URL=http://127.0.0.1:8788/agent/chat` there. The file API starts the first search on `AGENT_API_URL=http://127.0.0.1:8788`. The agent needs no public URL; reach it from the tailnet with `tailscale serve --bg 8788` if the API runs elsewhere.
 - `TENDORA_API_URL` must be reachable from inside the container: for an API on the same machine, `http://host.docker.internal:8789/v1`.
+- The image carries headless Chromium for submit runs, about +860 MB.
 - `agent.env` is ignored by git.

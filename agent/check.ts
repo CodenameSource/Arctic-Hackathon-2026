@@ -1,14 +1,18 @@
 // Self-check, no Claude and no real API: node agent/check.ts
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { cleanPath, fileApi } from "./files.ts";
-import { ALLOWED_TOOLS, checkOrg, forgetNeedsAuth, options } from "./runtime.ts";
+import { ALLOWED_TOOLS, PORTAL_TOOLS, checkOrg, forgetNeedsAuth, options } from "./runtime.ts";
+import { Submit, YES } from "./submit.ts";
+import type { RunView } from "./submit.ts";
 import { badFrontMatter, frontMatter, readOnly, withId } from "./tools.ts";
-import { BUYER_FORMAT, TENDER_FORMAT, applyPrompt, searchPrompt, systemPrompt } from "./prompts.ts";
+import { BUYER_FORMAT, SUBMISSION_FORMAT, TENDER_FORMAT, applyPrompt, searchPrompt, submitPrompt, systemPrompt } from "./prompts.ts";
 
 // paths
 assert.equal(cleanPath("profile.md"), "profile.md");
@@ -28,6 +32,13 @@ assert.deepEqual(o.settingSources, []);
 assert.equal(o.strictMcpConfig, true);
 assert.deepEqual(o.settings, { disableClaudeAiConnectors: true });
 assert.ok(ALLOWED_TOOLS.every((t) => /^mcp__(tendora__|keenable__(search_web_pages|fetch_page_content)$)/.test(t)));
+assert.ok(!(o.allowedTools ?? []).some((t) => t.startsWith("mcp__portal__")) && !("portal" in (o.mcpServers ?? {})), "no browser outside submit runs");
+// a submit run adds the browser and ask_user, nothing else, and keeps no transcript on disk
+const portal = new Submit({ status: "running" }, fileApi(uuid, "http://x", "k"), "t1", new AbortController()).tools();
+const os = options(uuid, fileApi(uuid, "http://x", "k"), undefined, "high", portal);
+assert.deepEqual([os.tools, os.permissionMode, os.strictMcpConfig, os.persistSession], [[], "dontAsk", true, false]);
+assert.deepEqual(os.allowedTools, [...ALLOWED_TOOLS, ...PORTAL_TOOLS]);
+assert.deepEqual(Object.keys(os.mcpServers ?? {}), ["tendora", "keenable", "portal"]);
 
 // front matter
 const md = "---\nid: wrong\ntitle: X\nfit: 4\n---\n\n## Summary\nhi";
@@ -61,14 +72,22 @@ assert.match(badFrontMatter("---\ntitle: X\n")!, /closing ---/);
 assert.match(badFrontMatter("---\nsteps:\n  - Register\n  - Upload in this order: a, b\n---\n")!, /steps .*double quotes/);
 assert.equal(badFrontMatter("---\nsteps:\n  - Register\n  - \"Upload in this order: a, b\"\n---\n"), null);
 
+// prompts: the submit job logs in by asking, confirms before the final click, reports in every outcome
+const sp = submitPrompt("2026-12-03", "t1");
+for (const s of ["tenders/t1/application.md", "tenders/t1/deal.json", "kind login", "secret true", "type_secret", "kind confirm", "final: true", "Never invent", "tenders/t1/submission.md", "In every outcome"]) assert.ok(sp.includes(s), s);
+assert.match(SUBMISSION_FORMAT, /\nstatus: submitted .*\nreference: .*\nsubmitted_at: .*\nportal: /);
+assert.ok(!/\u2014/.test(sp), "no em dash");
+
 // file API client against a stub: headers, encoding, tender creation
 const seen: string[] = [];
 const store = new Map<string, string>();
+let listDown = false; // the file API's list fails: a run then ends before the agent starts
 const stub = createServer(async (req, res) => {
   let body = "";
   for await (const c of req) body += c;
   seen.push(`${req.method} ${req.url} ${req.headers["x-org-id"]} ${req.headers.authorization}`);
   const path = decodeURIComponent(req.url!.replace(/^\/files\/?/, "").split("?")[0]);
+  if (listDown && req.url!.startsWith("/files?")) return res.writeHead(503).end("down");
   if (req.method === "POST" && req.url === "/tenders") return res.end(JSON.stringify({ id: "t9", path: "tenders/t9/tender.md" }));
   if (req.method === "PUT") return store.set(path, body), res.writeHead(204).end();
   if (req.method === "GET" && req.url!.startsWith("/files?")) return res.end(JSON.stringify([...store.keys()].map((p) => ({ path: p }))));
@@ -90,16 +109,128 @@ assert.ok(seen.includes(`PUT /files/tenders/a%20b/tender.md ${uuid} Bearer k`));
 process.env.TENDORA_API_URL = base;
 process.env.INTERNAL_API_KEY = "k";
 const { app } = await import("./server.ts");
+const { getRun } = await import("./jobs.ts");
 const post = async (body: object) => {
   const r = await app.request("/agent/runs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   return [r.status, (await r.json()).error];
 };
-assert.deepEqual(await post({ org: uuid, job: "apply" }), [400, "tender: required when job is apply"]);
+assert.deepEqual(await post({ org: uuid, job: "apply" }), [400, "tender: required when job is apply or submit"]);
 assert.equal((await post({ org: uuid, job: "apply", tender: "../x" }))[0], 400);
 assert.equal((await post({ org: uuid, job: "bid", tender: "t9" }))[0], 400);
 assert.deepEqual(await post({ org: uuid, job: "apply", tender: "t9" }), [404, `unknown org ${uuid}, or no profile.md yet`]);
 await files.write("profile.md", "# Example Oy");
 assert.deepEqual(await post({ org: uuid, job: "apply", tender: "nope" }), [404, "unknown tender nope"]);
+
+// submit runs: a tender whose application the user approved (deal.json approved_at) and application.md, else 409
+assert.deepEqual(await post({ org: uuid, job: "submit" }), [400, "tender: required when job is apply or submit"]);
+assert.deepEqual(await post({ org: uuid, job: "submit", tender: "t9" }), [409, "tender t9: the application is not approved (deal.json has no approved_at)"]);
+await files.write("tenders/t9/deal.json", JSON.stringify({ stage: "preparing", approved: [{ file: "drafts/cover-letter.md", at: "2026-12-03T10:00:00Z" }] }));
+assert.equal((await post({ org: uuid, job: "submit", tender: "t9" }))[0], 409);
+await files.write("tenders/t9/deal.json", JSON.stringify({ stage: "preparing", approved_at: "2026-12-03T10:00:00Z" }));
+assert.deepEqual(await post({ org: uuid, job: "submit", tender: "t9" }), [409, "tender t9: no application.md"]);
+// Both there: the run starts. The file API's list is down, so it fails before the agent (no Claude call) and still leaves a submission.md.
+await files.write("tenders/t9/application.md", "---\nmethod: portal\nwhere: https://portal.example/t9\n---\n");
+listDown = true;
+const started = await app.request("/agent/runs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ org: uuid, job: "submit", tender: "t9" }) });
+assert.equal(started.status, 202);
+const runId = (await started.json()).id;
+const answerTo = async (id: string, body: object) => (await app.request(`/agent/runs/${id}/answer`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).status;
+assert.equal(await answerTo("nope", { question: "q", text: "x" }), 404);
+assert.equal(await answerTo(runId, { question: "not-the-open-one", text: "x" }), 409);
+assert.equal(await answerTo(runId, { question: "q", text: "x".repeat(2001) }), 400);
+for (let i = 0; getRun(runId)!.status === "running" && i < 100; i++) await sleep(10);
+listDown = false;
+assert.equal(getRun(runId)!.status, "failed");
+assert.match(store.get("tenders/t9/submission.md")!, /^---\nstatus: failed\nreference: null\nsubmitted_at: null\nportal: https:\/\/portal\.example\/t9\n---\nThe agent stopped/);
+
+// secrets: the model only sees a handle, type_secret is the only reader, nothing public or logged holds the value
+const SECRET = 'hunter2 "pa$$"';
+const leaks = (s: string) => s.includes("hunter2");
+const view: RunView = { status: "running" };
+const sub = new Submit(view, files, "t9", new AbortController());
+assert.deepEqual(sub.toolDefs().map((t) => `mcp__portal__${t.name}`).sort(), [...PORTAL_TOOLS].sort());
+/** Calls a portal tool the way the SDK does, and returns what the model would see. */
+const caller = (s: Submit) => async (name: string, args: object) => {
+  const r = await s.toolDefs().find((t) => t.name === name)!.handler(args as never, {});
+  return { text: (r.content[0] as { text: string }).text, error: !!r.isError };
+};
+const call = caller(sub);
+const asked = call("ask_user", { text: "Password for the portal?", kind: "login", secret: true });
+assert.equal(view.status, "waiting");
+assert.equal(view.question?.secret, true);
+assert.equal(sub.answer("wrong", SECRET), false);
+assert.equal(sub.answer(view.question!.id, SECRET), true);
+assert.deepEqual(await asked, { text: "secret:1: pass it to type_secret", error: false });
+assert.deepEqual([view.status, view.question], ["running", undefined]);
+await call("progress", { line: `typed ${SECRET}` });
+assert.deepEqual(view.log, ["typed [secret:1]"]);
+assert.equal(sub.redact(`a ${SECRET} b ${JSON.stringify(SECRET)}`), 'a [secret:1] b "[secret:1]"');
+assert.ok(!leaks(JSON.stringify(view)) && !leaks(JSON.stringify(sub)) && !leaks(Object.values(sub).join()), "nothing public holds the value");
+// the final click needs a yes to a confirm question in this run; only a clear yes counts
+assert.match((await call("click", { ref: "e1", final: true })).text, /^refused/);
+const confirm = call("ask_user", { text: "Send 2 documents to portal.example?", kind: "confirm", secret: true });
+assert.equal(view.question?.secret, false, "a confirm is never secret");
+sub.answer(view.question!.id, "no, wait");
+assert.match((await confirm).text, /^not yes/);
+assert.match((await call("click", { ref: "e1", final: true })).text, /^refused/);
+assert.ok(YES.test("yes") && YES.test("Yes ") && ![" kyllä", "ok", "y", "yes!", "yes but change the price", "no"].some((a) => YES.test(a)));
+assert.match((await call("upload", { ref: "e1", files: ["profile.md"] })).text, /only files of tenders\/t9\/ and documents\//);
+await sub.close();
+assert.match((await call("type_secret", { ref: "e1", handle: "secret:1" })).text, /^unknown handle/, "secrets are dropped at the end");
+// no answer in time ends the run
+const abort = new AbortController();
+const slow = new Submit({ status: "running" }, files, "t9", abort, 20);
+assert.deepEqual(await caller(slow)("ask_user", { text: "Code?", kind: "code", secret: true }), { text: "no answer", error: true });
+assert.deepEqual([slow.failure, abort.signal.aborted], ["no answer", true]);
+
+// the browser, offline: a local form, filled, a file attached and sent after a yes. Skipped without Chromium.
+{
+  const got: string[] = [];
+  const site = createServer(async (req, res) => {
+    let body = "";
+    for await (const c of req) body += c;
+    if (req.method === "POST") return got.push(body), res.end("<title>Receipt</title><p>Reference ABC-123</p>");
+    res.end(`<title>Portal</title><form method="post" action="/send" enctype="multipart/form-data">
+      <label>User <input name="user"></label><label>Password <input name="pass" type="password"></label>
+      <label>Lot <select name="lot"><option>1</option><option>2</option></select></label>
+      <label>Cover letter <input name="doc" type="file"></label><button>Send bid</button></form>`);
+  }).listen(0, "127.0.0.1");
+  await once(site, "listening");
+  const v: RunView = { status: "running" };
+  const s = new Submit(v, files, "t9", new AbortController());
+  const go = caller(s);
+  const answerNext = (text: string) => setImmediate(() => s.answer(v.question!.id, text));
+  try {
+    let page = await go("navigate", { url: `http://127.0.0.1:${(site.address() as AddressInfo).port}/` });
+    if (page.error && /Executable doesn't exist|playwright-core install/.test(page.text)) console.log("skipped the browser check: no Chromium (npx playwright-core install --only-shell chromium)");
+    else {
+      assert.ok(!page.error, page.text);
+      assert.deepEqual((await go("navigate", { url: "file:///etc/passwd" })).text, "only http and https URLs");
+      const ref = (role: string, name: string) => page.text.match(new RegExp(`${role} "${name}"[^\\n]*\\[ref=(\\w+)\\]`))![1];
+      assert.equal((await go("type", { ref: ref("textbox", "User"), text: "alice" })).error, false);
+      answerNext(SECRET);
+      const handle = (await go("ask_user", { text: "Password?", kind: "login", secret: true })).text.split(":").slice(0, 2).join(":");
+      assert.equal((await go("type_secret", { ref: ref("textbox", "Password"), handle })).text, `typed ${handle} into ${ref("textbox", "Password")}`);
+      const snap = (await go("snapshot", {})).text;
+      assert.ok(snap.includes(`[${handle}]`) && !leaks(snap), "the snapshot shows the handle, not the value");
+      assert.equal((await go("select", { ref: ref("combobox", "Lot"), values: ["2"] })).error, false);
+      await files.write("tenders/t9/drafts/cover-letter.md", "Dear buyer");
+      assert.equal((await go("upload", { ref: ref("button", "Cover letter"), files: ["tenders/t9/drafts/cover-letter.md"] })).error, false);
+      assert.match((await go("click", { ref: ref("button", "Send bid"), final: true })).text, /^refused/);
+      answerNext("yes");
+      assert.match((await go("ask_user", { text: "Send?", kind: "confirm" })).text, /^yes/);
+      page = await go("click", { ref: ref("button", "Send bid"), final: true });
+      assert.match(page.text, /Reference ABC-123/);
+      assert.ok(got[0].includes(`name="pass"\r\n\r\n${SECRET}\r\n`) && got[0].includes("alice") && got[0].includes('filename="cover-letter.md"') && got[0].includes("Dear buyer"));
+      assert.match((await go("click", { ref: "e1", final: true })).text, /^refused/, "one yes, one final click");
+      assert.equal((await go("screenshot", { name: "receipt" })).text, "saved tenders/t9/submission/receipt.png");
+      assert.ok(store.has("tenders/t9/submission/receipt.png"));
+    }
+  } finally {
+    await s.close();
+    site.close();
+  }
+}
 stub.close();
 
 // A stale needs-auth for keenable goes; other servers' entries stay. No cache file is fine.
