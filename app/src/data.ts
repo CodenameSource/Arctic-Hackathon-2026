@@ -15,11 +15,13 @@ export type Stage = "preparing" | "submitted" | "won" | "lost"
 export type DealFile = {
   stage: Stage; note?: string; contact?: string; applied_at?: string; updated_at?: string
   approved?: { file: string; at: string }[]; approved_at?: string; submitted_at?: string; reference?: string; run?: string
+  submit_run?: string   // the org agent's last submit run (POST /v1/tenders/{id}/submit)
 }
 /** One per tender, so the deal id is the tender id. The rest is read from the tender's other files. */
 export type Deal = DealFile & {
   id: string; tenderId: string; drafts: number
   application: Application | null   // tenders/<id>/application.md, null until the agent writes it
+  submission: Submission | null     // tenders/<id>/submission.md, the end of the agent's submit run
   changed: Record<string, string>   // file under tenders/<id>/ → when it last changed
 }
 
@@ -28,6 +30,9 @@ export type DocState = "drafted" | "needs-you"
 export type AppDoc = { name: string; file: string | null; state: DocState; note?: string }
 export type Method = "portal" | "email" | "post" | "unknown"
 export type Application = { method: Method; where: string | null; language: string; docs: AppDoc[]; steps: string[]; notes: string }
+
+/** tenders/<id>/submission.md, written by the org agent at the end of a submit run. `notes`: what happened, what is left to do. */
+export type Submission = { status: "submitted" | "stopped" | "failed"; reference: string | null; submitted_at: string | null; portal: string | null; notes: string }
 
 export type MarketId = "eu" | "de" | "ch" | "uk" | "us" | "ca" | "nordics"
 export const MARKETS: { id: MarketId; name: string; source: string }[] = [
