@@ -23,13 +23,14 @@ node whatsapp/server.ts            # listens on :8787
 `POST AGENT_URL` `{ "org": "verda", "session": "4917612345678", "text": "Any new tenders?" }` → `{ "reply": "markdown" }`. `session` is the sender's phone, so each person keeps their own thread.
 
 ## Run on the team VM
-Meta needs a public HTTPS URL. Tailscale Funnel gives the VM one, no extra server:
+Meta needs a public HTTPS URL. No root on the VM, so a Cloudflare quick tunnel (no account) provides it:
 
 ```sh
-tailscale funnel --bg 8787    # → https://<vm>.<tailnet>.ts.net
+whatsapp/start.sh                       # tmux session "wa": bridge + tunnel
+grep -o 'https://.*trycloudflare.com' tunnel.log | head -1
 ```
 
-Callback URL in Meta: `https://<vm>.<tailnet>.ts.net/webhooks/whatsapp`, subscribe to `messages`. Funnel must be allowed for the VM in the tailnet policy (`nodeAttrs` → `funnel`).
+Callback URL in Meta: `<that URL>/webhooks/whatsapp`, subscribe to `messages`. The URL changes whenever the tunnel restarts; update Meta then. Needs `node` and `cloudflared` on PATH.
 
 ## Limits
 - Text only. Replies only within 24 h of the user's last message; proactive alerts need approved templates.
