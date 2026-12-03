@@ -31,5 +31,7 @@ export default defineConfig(async ({ mode }) => {
     } satisfies Plugin)],
     resolve: { alias: { "@": path.resolve(import.meta.dirname, "./src") } },
     server: { fs: { allow: [import.meta.dirname] } },
+    // Deployed behind a tunnel (`vite preview`, docs: ~/tendora/DEPLOY.md on the VM): accept the public host from APP_URL.
+    preview: { allowedHosts: env.APP_URL ? [new URL(env.APP_URL).hostname] : [] },
   }
 })
