@@ -22,7 +22,7 @@
 //   POST /v1/login, /v1/session/refresh  browser login: magic link → Supabase access token as the bearer
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { SECTIONS, parse, revision, setSection, status } from "./onboarding.ts";
@@ -30,7 +30,7 @@ import * as db from "./db.ts";
 
 const env = process.env;
 const SETUP = join(import.meta.dirname, "..", "app", "public", "setup.md");
-const DAY = 86_400_000, CODE_TTL = 10 * 60_000, CODE_TRIES = 5, WA_TTL = 15 * 60_000;
+const DAY = 86_400_000, WA_TTL = 15 * 60_000;
 const MAX_FILE = 20 * 1024 * 1024;
 const KINDS = ["certificate", "annual_report", "register_extract", "insurance", "reference_letter", "other"];
 const TYPES: Record<string, string> = {
@@ -58,11 +58,11 @@ const unauthorized = (msg = "Missing or unknown API key.") =>
   new ApiError(401, "unauthorized", msg, "Read /setup.md and start at step 1 (POST /v1/signup).");
 const bad = (code: string, msg: string, next: string | null = null) => new ApiError(400, code, msg, next);
 
-// ── email ── ponytail: no email provider yet; mail goes to the server log (and `outbox` for the check). Add Resend or SMTP here.
-export const outbox: { to: string; subject: string; text: string }[] = [];
-function mail(to: string, subject: string, text: string) {
-  outbox.push({ to, subject, text });
-  log({ mail: to, subject, text });
+// ── email ── Supabase Auth sends it: a login link (opening it claims the org, see userOrg) and, once the template shows {{ .Token }}, a 6-digit code.
+// Its built-in mail only reaches members of the Supabase org, 2 emails an hour, default templates; custom SMTP in the dashboard lifts all three.
+async function emailCode(org: Org): Promise<boolean> {
+  try { await db.sendMagicLink(org.email, env.APP_URL); log({ org: org.id, emailed: "code and link" }); return true; }
+  catch (e) { log({ org: org.id, emailFailed: String(e).slice(0, 300) }); return false; }
 }
 
 // ── rate limits ── ponytail: in memory, one process; behind a proxy key on X-Forwarded-For
@@ -129,7 +129,7 @@ async function userOrg(token: string): Promise<Org> {
   if (!org) throw new ApiError(403, "no_account", `No Crispy Tenders account for ${s.email}.`, "Let your agent sign up first: /setup.md.");
   if (!org.claimed_at) { // the magic link proved the email: same as the 6-digit code
     org.claimed_at = iso(Date.now());
-    await db.update("orgs", `id=eq.${org.id}`, { claimed_at: org.claimed_at, expires_at: null, code_hash: null, code_expires_at: null });
+    await db.update("orgs", `id=eq.${org.id}`, { claimed_at: org.claimed_at, expires_at: null });
     log({ claimed: org.id, via: "magic link" });
   }
   return org;
@@ -146,23 +146,10 @@ async function auth(req: IncomingMessage): Promise<Org> {
   return k.org;
 }
 
-async function issueCode(org: Org) {
-  const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
-  await db.update("orgs", `id=eq.${org.id}`, { code_hash: sha(code), code_expires_at: iso(Date.now() + CODE_TTL), code_tries: 0 });
-  mail(org.email, `Your Crispy Tenders code: ${code}`,
-    `Your agent is setting up ${org.name} on Crispy Tenders. Give it this code to confirm the account is yours: ${code}\nValid 10 minutes. Didn't ask for this? Ignore this email.`);
-}
-
-/** Throws unless `code` is the org's current code; an expired or exhausted code is replaced by a new one. */
+/** Throws unless `code` is the latest code Supabase emailed to the org's address (valid 1 hour, single use). */
 async function checkCode(org: Org, code: string) {
-  if (!org.code_hash || Date.parse(org.code_expires_at) < Date.now() || org.code_tries >= CODE_TRIES) {
-    await issueCode(org);
-    throw new ApiError(400, "code_expired", "The code expired or had too many tries. We emailed a new one.", "Ask your user for the new 6-digit code, then retry.", true);
-  }
-  if (org.code_hash !== sha(code)) {
-    await db.update("orgs", `id=eq.${org.id}`, { code_tries: org.code_tries + 1 });
-    throw new ApiError(400, "invalid_code", `Wrong code; ${CODE_TRIES - org.code_tries - 1} tries left.`, "Check the code with your user, then retry.", true);
-  }
+  if (!(await db.verifyCode(org.email, code)))
+    throw new ApiError(400, "invalid_code", "Wrong or expired code.", "Check the code from the latest email with your user. Older than an hour? POST /v1/signup again with the same email for a new one.", true);
 }
 
 async function orgStatus(org: Org) {
@@ -175,18 +162,16 @@ async function orgStatus(org: Org) {
   return { ...s, whatsapp: org.whatsapp ?? null };
 }
 
-/** First complete profile: the org agent's first search (#8 / #22) and a login link for the platform. Runs once per org. */
+/** First complete profile: the org agent's first search (#8 / #22). Runs once per org. */
 async function onComplete(org: Org) {
   const [first] = await db.update("orgs", `id=eq.${org.id}&search_started_at=is.null`, { search_started_at: iso(Date.now()) });
   if (!first) return;
-  await Promise.all([
-    firstSearch(org).catch(async (e) => {
-      // Nothing was searched: the next status read starts over (and sends another login link).
-      await db.update("orgs", `id=eq.${org.id}`, { search_started_at: null });
-      log({ org: org.id, search: "failed, retried on the next status read", error: String(e) });
-    }),
-    db.sendMagicLink(org.email, env.APP_URL).then(() => log({ org: org.id, magicLink: org.email })),
-  ]);
+  // No email here: the signup email already holds a login link, and the built-in mail allows 2 an hour.
+  await firstSearch(org).catch(async (e) => {
+    // Nothing was searched: the next status read starts over.
+    await db.update("orgs", `id=eq.${org.id}`, { search_started_at: null });
+    log({ org: org.id, search: "failed, retried on the next status read", error: String(e) });
+  });
 }
 
 const agentOffline = () => new ApiError(503, "agent_offline", "The agent is not connected yet.", "Set AGENT_API_URL on the API.", true, 60);
@@ -290,19 +275,21 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     if (website && (!/^https?:\/\/\S+$/.test(website) || website.length > 200)) throw bad("invalid_request", "website must be an http(s) URL.");
     const [taken] = await db.select("orgs", `email=eq.${db.q(email)}&select=*`);
     if (taken) {
-      await issueCode(taken);
-      throw new ApiError(409, "email_taken", `${email} already has an account. We emailed it a 6-digit code.`,
-        "Ask your user for the code, then POST /v1/signup/verify {\"code\"} without a key in the header: you get a new key.");
+      const sent = await emailCode(taken);
+      throw new ApiError(409, "email_taken", `${email} already has an account.${sent ? " We emailed it a login link." : ""}`,
+        "Ask your user to log in at the app with that email and create a key for you under Settings → API keys.");
     }
     const expires = iso(Date.now() + 7 * DAY);
     const org = await db.insert("orgs", { name: company, email, website: website || null, expires_at: expires });
     const key = newKey();
     await db.insert("api_keys", { org_id: org.id, key_hash: sha(key), prefix: key.slice(0, 12) });
-    await issueCode(org);
+    const sent = await emailCode(org);
     log({ signup: org.id });
     return [201, {
-      key, claimed: false, expires_at: expires,
-      message_for_user: `Crispy Tenders account created for ${company}. Crispy Tenders emailed a 6-digit code to ${email}: tell me the code when you have it, so the account becomes yours. Until then it works for 7 days.`,
+      key, claimed: false, expires_at: expires, emailed: sent,
+      message_for_user: sent
+        ? `Crispy Tenders account created for ${company}. Crispy Tenders emailed a login link to ${email}: open it to log in, and the account becomes yours. Until then it works for 7 days.`
+        : `Crispy Tenders account created for ${company}. Crispy Tenders couldn't email ${email} just now; the account works for 7 days, and logging in at the app with that email makes it yours.`,
       next: { call: "GET /v1/onboarding", say: "Save the key to a file (never print it), then read the status." },
     }];
   }
@@ -316,18 +303,19 @@ export async function route(req: IncomingMessage): Promise<Reply> {
       if (!org.claimed_at) {
         await checkCode(org, code);
         org.claimed_at = iso(Date.now());
-        await db.update("orgs", `id=eq.${org.id}`, { claimed_at: org.claimed_at, expires_at: null, code_hash: null, code_expires_at: null });
+        await db.update("orgs", `id=eq.${org.id}`, { claimed_at: org.claimed_at, expires_at: null });
         log({ claimed: org.id });
       }
       return [200, { claimed: true, next: (await orgStatus(org)).next }];
     }
-    // No key: lost key, or email_taken. The code alone identifies the org.
+    // No key: lost key, or email_taken. The email and its code identify the org.
     rateLimit("verify", ip, 10);
-    const [org, other] = await db.select("orgs", `code_hash=eq.${sha(code)}&select=*`);
-    if (!org || other) throw bad("invalid_code", "Unknown code.", "Check the code with your user. Older than 10 minutes? POST /v1/signup again with the same email for a new one.");
+    const email = String(b.email ?? "").trim().toLowerCase();
+    const [org] = EMAIL.test(email) ? await db.select("orgs", `email=eq.${db.q(email)}&select=*`) : [];
+    if (!org) throw bad("invalid_code", "Send the account's email with the code.", "POST /v1/signup/verify {\"email\", \"code\"}.");
     await checkCode(org, code);
     const now = iso(Date.now()), key = newKey();
-    await db.update("orgs", `id=eq.${org.id}`, { claimed_at: org.claimed_at ?? now, expires_at: null, code_hash: null, code_expires_at: null });
+    await db.update("orgs", `id=eq.${org.id}`, { claimed_at: org.claimed_at ?? now, expires_at: null });
     await db.update("api_keys", `org_id=eq.${org.id}&revoked_at=is.null`, { revoked_at: now });
     await db.insert("api_keys", { org_id: org.id, key_hash: sha(key), prefix: key.slice(0, 12) });
     log({ claimed: org.id, newKey: true });
@@ -340,7 +328,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     const email = String((await json(req)).email ?? "").trim().toLowerCase();
     if (!EMAIL.test(email) || email.length > 200) throw bad("invalid_request", "email must be an email address.");
     const [org] = await db.select("orgs", `email=eq.${db.q(email)}&select=id`);
-    if (org) await db.sendMagicLink(email, env.APP_URL);
+    if (org && !(await emailCode(org))) throw new ApiError(429, "email_unavailable", "We couldn't send the email just now.", "Wait a few minutes, then try again.", true, 300);
     log({ login: org?.id ?? "no account" });
     return [200, { sent: true }];
   }
