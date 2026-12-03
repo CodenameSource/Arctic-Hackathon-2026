@@ -13,7 +13,8 @@ import { tendoraTools } from "./tools.ts";
 const env = process.env;
 // Runtime state only (SDK working dirs, chat thread ids), never org data.
 export const STATE_DIR = resolve(env.AGENT_STATE_DIR ?? join(homedir(), ".tendora-agent"));
-const MODEL = env.AGENT_MODEL ?? "claude-opus-5-5";
+// Haiku 5.5 matched Opus 5.5 on tender searches at about a fourteenth of the cost (docs/agent-model-eval.md).
+const MODEL = env.AGENT_MODEL ?? "claude-haiku-5-5";
 const MAX_BUDGET_USD = Number(env.AGENT_MAX_BUDGET_USD ?? 5);
 // AGENT_EFFORT overrides the per-job effort the caller asks for; neither set means the model's default.
 const EFFORT = env.AGENT_EFFORT as EffortLevel | undefined;
