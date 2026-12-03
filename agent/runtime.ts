@@ -4,7 +4,7 @@ import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { query } from "@anthropic-ai/claude-agent-sdk";
-import type { CanUseTool, McpServerConfig, Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { McpServerConfig, Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { fileApi } from "./files.ts";
 import type { FileApi } from "./files.ts";
 import { systemPrompt } from "./prompts.ts";
@@ -34,12 +34,6 @@ export function checkOrg(org: string): string {
   return org;
 }
 
-/** Our tools and Keenable search/fetch run; anything else (built-ins, other Keenable tools) is denied. */
-export const guard: CanUseTool = async (tool, input) =>
-  ALLOWED_TOOLS.includes(tool)
-    ? { behavior: "allow", updatedInput: input }
-    : { behavior: "deny", message: `Tool ${tool} is not available to the org agent.` };
-
 function keenable(): McpServerConfig {
   // Keyless works (rate-limited per IP); a key lifts the limit.
   const headers: Record<string, string> = env.KEENABLE_API_KEY ? { "X-API-Key": env.KEENABLE_API_KEY } : {};
@@ -56,8 +50,8 @@ export function options(org: string, files: FileApi, resume?: string): Options {
     systemPrompt: systemPrompt(org),
     tools: [], // no built-ins: no Bash, no disk, no built-in web
     mcpServers: { tendora: tendoraTools(files), keenable: keenable() },
+    // Only these run; dontAsk denies anything else (other Keenable tools such as delete_monitor) without asking
     allowedTools: ALLOWED_TOOLS,
-    canUseTool: guard,
     permissionMode: "dontAsk",
     settingSources: [], // isolation: no host settings, CLAUDE.md or skills leak in
     maxTurns: 60,

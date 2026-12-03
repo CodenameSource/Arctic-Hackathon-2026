@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { cleanPath, fileApi } from "./files.ts";
-import { checkOrg, guard } from "./runtime.ts";
+import { ALLOWED_TOOLS, checkOrg, options } from "./runtime.ts";
 import { frontMatter, withId } from "./tools.ts";
 
 // paths
@@ -16,12 +16,12 @@ assert.equal(checkOrg("verda"), "verda");
 assert.equal(checkOrg("8f14e45f-ceea-467f-a0e6-0b3e5c8a1d2c"), "8f14e45f-ceea-467f-a0e6-0b3e5c8a1d2c");
 for (const bad of ["../x", "a/b", "", "-x", "a b"]) assert.throws(() => checkOrg(bad), bad);
 
-// tools allowed
-const opts = { signal: new AbortController().signal } as Parameters<typeof guard>[2];
-for (const ok of ["mcp__tendora__read_file", "mcp__tendora__create_tender", "mcp__keenable__search_web_pages"])
-  assert.equal((await guard(ok, {}, opts)).behavior, "allow", ok);
-for (const no of ["Bash", "Read", "Write", "WebFetch", "mcp__keenable__delete_monitor"])
-  assert.equal((await guard(no, {}, opts)).behavior, "deny", no);
+// tools: no built-ins, only our tools and Keenable search/fetch, nothing else auto-approved
+const o = options("acme", fileApi("acme", "http://x", "k"));
+assert.deepEqual(o.tools, []);
+assert.equal(o.permissionMode, "dontAsk");
+assert.deepEqual(o.settingSources, []);
+assert.ok(ALLOWED_TOOLS.every((t) => /^mcp__(tendora__|keenable__(search_web_pages|fetch_page_content)$)/.test(t)));
 
 // front matter
 const md = "---\nid: wrong\ntitle: X\nfit: 4\n---\n\n## Summary\nhi";
