@@ -1,0 +1,114 @@
+import { useMemo, useState } from "react"
+import { AGENT_LOG, COMPANY, MARKETS, TENDERS } from "../data"
+import { Fit, Px, Sq, Win, WorldMap } from "../ds"
+import { cn } from "@/lib/utils"
+import { useStore } from "../store"
+import { daysLeft, deadline, go, isClosed, money, status } from "../tenders"
+
+const VIEWS = [
+  { id: "all", name: "All matches", note: "Every open tender that fits" },
+  { id: "soon", name: "Closing soon", note: "Deadline within 30 days" },
+  { id: "fit", name: "Best fit", note: "Fit of 4 or 5" },
+] as const
+type View = (typeof VIEWS)[number]["id"]
+
+export default function Tenders() {
+  const { deals } = useStore()
+  const [view, setView] = useState<View>("all")
+  const [market, setMarket] = useState<string | null>(null)
+
+  const open = TENDERS.filter((t) => !isClosed(t))
+  const shown = useMemo(() => TENDERS
+    .filter((t) => !market || t.market === market)
+    .filter((t) => view === "all" ? true : view === "soon" ? !isClosed(t) && daysLeft(t) <= 30 : t.fit >= 4)
+    .sort((a, b) => Number(isClosed(a)) - Number(isClosed(b)) || daysLeft(a) - daysLeft(b)), [view, market])
+  const pins = MARKETS.map((m) => ({ id: m.id, name: m.name, matches: open.filter((t) => t.market === m.id).length }))
+  const applied = new Set(deals.filter((d) => d.stage !== "lost").map((d) => d.tenderId))
+  const soon = open.filter((t) => daysLeft(t) <= 30).length
+  const watched = MARKETS.reduce((a, m) => a + m.watched, 0)
+
+  return (
+    <>
+      <section className="ap-head">
+        <div>
+          <span className="td-label">Tenders · {COMPANY.name}</span>
+          <h1 className="ap-h1">{open.length} open tenders you can win</h1>
+        </div>
+        <dl className="ap-stats">
+          <div><dt>Closing in 30 days</dt><dd>{soon}</dd></div>
+          <div><dt>Applied</dt><dd>{deals.filter((d) => d.stage !== "lost").length}</dd></div>
+          <div><dt>Notices read</dt><dd>{watched.toLocaleString("en")}</dd></div>
+        </dl>
+      </section>
+
+      <section className="ap-map-row">
+        <Win title="markets.map" status={market ? `Showing ${MARKETS.find((m) => m.id === market)?.name} · click again to clear` : "Click a market to filter"} bodyClassName="ap-map-body">
+          <WorldMap pins={pins} active={market} onPick={setMarket} />
+          <ul className="ap-markets">
+            {MARKETS.map((m) => {
+              const n = pins.find((p) => p.id === m.id)!.matches
+              return (
+                <li key={m.id}>
+                  <button type="button" aria-pressed={market === m.id} onClick={() => setMarket(market === m.id ? null : m.id)}>
+                    <span><b>{m.name}</b><small>{m.source}</small></span>
+                    <span className={cn("font-mono", !n && "text-[#a1a1a1]")}>{n}</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </Win>
+        <Win title="agent.log" status="Runs every hour and on every new notice" bodyClassName="!p-0">
+          <ol className="ap-log">
+            {AGENT_LOG.map(([time, line]) => <li key={time + line}><time>{time}</time><span>{line}</span></li>)}
+            <li className="is-live"><time>now</time><span>Watching {MARKETS.length} markets<i className="ap-caret" /></span></li>
+          </ol>
+        </Win>
+      </section>
+
+      <section className="ap-section">
+        <Win title={`Tenders (${shown.length})`} status="Fit, effort and status come from your profile. Values as published.">
+          <div className="td-plans is-band" role="radiogroup" aria-label="View">
+            {VIEWS.map((v) => (
+              <button key={v.id} type="button" role="radio" aria-checked={view === v.id} className="td-plan" onClick={() => setView(v.id)}>
+                <span className="td-radio" aria-hidden /><span><b>{v.name}</b><small>{v.note}</small></span>
+              </button>
+            ))}
+          </div>
+          {shown.length === 0 ? (
+            <div className="td-empty">
+              <Px icon="globe" size={36} />
+              <b>No tenders in this view</b>
+              <button type="button" className="td-link" onClick={() => { setView("all"); setMarket(null) }}>Show all tenders<span aria-hidden className="td-arrow">→</span></button>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="td-table ap-tenders">
+                <thead><tr><th className="w-14" /><th>Tender</th><th>Fit</th><th>Value</th><th>Deadline</th><th>Status</th><th>Effort</th></tr></thead>
+                <tbody>
+                  {shown.map((t) => {
+                    const s = status(t), closed = isClosed(t), d = daysLeft(t)
+                    return (
+                      <tr key={t.id} className={cn("cursor-pointer", closed && "is-closed")} onClick={() => go(`/tenders/${t.id}`)}>
+                        <td><Px icon="doc" size={26} /></td>
+                        <td>
+                          <a href={`#/tenders/${t.id}`} onClick={(e) => e.stopPropagation()}><b>{t.title}</b></a>
+                          <small>{t.buyer} · {t.country} · {t.type}{applied.has(t.id) && <span className="td-tag is-ink">In deals</span>}</small>
+                        </td>
+                        <td><Fit value={t.fit} /></td>
+                        <td className="font-mono text-[14px] whitespace-nowrap">{money(t)}</td>
+                        <td className="whitespace-nowrap"><b className={cn("td-price", !closed && d <= 14 && "!text-[#ff3b30]")}>{deadline(t)}</b>{t.deadlineNote && !closed && <small>{t.deadlineNote}</small>}</td>
+                        <td className="whitespace-nowrap"><span className="inline-flex items-center gap-2 text-[13px]"><Sq color={s.color} />{s.label}</span></td>
+                        <td className="font-mono text-[13px] whitespace-nowrap">{closed ? "—" : t.effort}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Win>
+      </section>
+    </>
+  )
+}

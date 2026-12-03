@@ -1,0 +1,93 @@
+import { useState } from "react"
+import { toast } from "sonner"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { PixelField, Px, TextLink, Win } from "../ds"
+
+const PROMPT = `Set up my company on Tendora so it can find public tenders we can win.
+
+Read https://tendora.app/agents.md and follow it step by step:
+create our account, then fill in our profile from our website and documents.
+Ask me before you upload anything confidential.`
+
+const STEPS = [
+  ["01", "Paste the prompt", "Into Claude, ChatGPT, Codex or any agent that knows your company."],
+  ["02", "Your agent sets you up", "It creates the account and fills your profile from your files. You confirm what it sends."],
+  ["03", "We find what you can win", "Tenders worldwide, what each one requires, and the paperwork. Alerts on WhatsApp."],
+] as const
+
+export default function Start() {
+  const [email, setEmail] = useState("")
+  const [sent, setSent] = useState(false)
+  const copy = () => { navigator.clipboard?.writeText(PROMPT).catch(() => {}); toast.success("Prompt copied. Paste it into your agent.") }
+
+  return (
+    <div className="td">
+      <header className="td-nav">
+        <div className="td-container td-nav-inner">
+          <a href="#/start" className="td-logo"><Px icon="mark" size={22} /><span>Tendora</span></a>
+          <div className="td-nav-right ml-auto">
+            <a href="#login" className="td-link">Log in</a>
+          </div>
+        </div>
+      </header>
+
+      <main className="td-frame">
+        <section className="ap-hero">
+          <div className="ap-hero-copy">
+            <span className="td-label">Public tenders · worldwide</span>
+            <h1 className="td-h1">Win public contracts<br />in any country.</h1>
+            <p className="td-muted">We watch tender portals worldwide, tell you which ones you can win, what each one requires, and do the paperwork with you.</p>
+            <div className="flex flex-wrap items-center gap-4">
+              <Button className="td-btn is-primary" onClick={copy}>Copy prompt for your agent</Button>
+              <TextLink href="#login">Log in with email</TextLink>
+            </div>
+          </div>
+          <Win title="prompt.md" action={<button className="td-win-action" onClick={copy}>Copy</button>} status="Works with any agent that can browse and call an API">
+            <pre className="ap-prompt">{PROMPT}</pre>
+          </Win>
+        </section>
+
+        <section className="ap-field-band" aria-hidden><PixelField /></section>
+
+        <section className="ap-steps">
+          {STEPS.map(([n, title, text]) => (
+            <div key={n}>
+              <span className="td-label">{n}</span>
+              <h3>{title}</h3>
+              <p>{text}</p>
+            </div>
+          ))}
+        </section>
+
+        <section id="login" className="ap-login">
+          <Win title="login" status={sent ? "The link works once and expires in 15 minutes" : "No password. We email you a link."}>
+            {sent ? (
+              <div className="td-empty !py-6">
+                <Px icon="doc" size={36} />
+                <b>Check your inbox</b>
+                <p className="td-muted -mt-2 text-center !text-[14px]">We sent a login link to {email}.</p>
+                <TextLink onClick={() => setSent(false)}>Use another email</TextLink>
+              </div>
+            ) : (
+              <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); if (email.includes("@")) setSent(true) }}>
+                <div className="grid gap-2">
+                  <Label htmlFor="ap-email" className="td-field-label">Work email</Label>
+                  <Input id="ap-email" type="email" required placeholder="ceo@company.com" value={email} onChange={(e) => setEmail(e.target.value)} className="td-input" />
+                </div>
+                <Button type="submit" className="td-btn is-primary w-full">Send login link</Button>
+                <p className="td-muted !text-[13px]">Agents log in with an API key instead. <a className="underline" href="#/settings">Manage keys</a></p>
+              </form>
+            )}
+          </Win>
+        </section>
+      </main>
+
+      <footer className="td-container td-foot">
+        <span>Tendora</span>
+        <a href="#/" className="font-mono">Open the demo workspace →</a>
+      </footer>
+    </div>
+  )
+}
