@@ -1,0 +1,82 @@
+/* Yangnyeom: Korean fried-chicken shop signage. Cream paper, gochujang red, crispy gold, chunky display type,
+   a crinkle-cut sticker and halftone dots. */
+html[data-theme="yangnyeom"] {
+  --y-bg: #fff4dc; --y-ink: #2a1406; --y-red: #e3261b; --y-gold: #ffb703; --y-crust: #c9771a; --y-muted: #7a5a3f;
+  --y-display: "Black Han Sans", "Pretendard", sans-serif; --y-text: "Pretendard", var(--sans);
+}
+[data-theme="yangnyeom"] body, [data-theme="yangnyeom"] #stage, [data-theme="yangnyeom"] .slide { background: var(--y-bg); }
+[data-theme="yangnyeom"] .slide { color: var(--y-ink); font-family: var(--y-text); }
+
+/* type */
+[data-theme="yangnyeom"] .h1, [data-theme="yangnyeom"] .h2, [data-theme="yangnyeom"] .h3, [data-theme="yangnyeom"] .big, [data-theme="yangnyeom"] .mid {
+  font-family: var(--y-display); font-weight: 400; color: var(--y-ink); letter-spacing: -.01em; }
+[data-theme="yangnyeom"] .h1 { font-size: 150px; line-height: 1.02; }
+[data-theme="yangnyeom"] .h1 em { color: var(--y-red); text-shadow: 7px 7px 0 var(--y-gold); }
+[data-theme="yangnyeom"] .h2 { font-size: 100px; }
+[data-theme="yangnyeom"] .lede, [data-theme="yangnyeom"] .num p, [data-theme="yangnyeom"] .kicker { color: var(--y-muted); font-family: var(--y-text); }
+[data-theme="yangnyeom"] .kicker b { color: var(--y-ink); font-weight: 700; }
+[data-theme="yangnyeom"] .label, [data-theme="yangnyeom"] .chrome, [data-theme="yangnyeom"] .src { color: var(--y-crust); font-family: var(--y-text); font-weight: 700; letter-spacing: .04em; }
+
+/* brand */
+[data-theme="yangnyeom"] .logo { font-family: var(--y-display); font-weight: 400; font-size: 28px; letter-spacing: 0; color: var(--y-red); }
+
+[data-theme="yangnyeom"] .claim { gap: 40px; }
+
+/* crinkle-cut sticker: a gold disc with a scalloped edge, red type, a slow wobble */
+[data-theme="yangnyeom"] .deco.sticker { display: grid; place-items: center; align-content: center; position: absolute; right: 190px; bottom: 170px; width: 280px; height: 280px;
+  background: var(--y-gold); color: var(--y-red); transform: rotate(-12deg);
+  clip-path: polygon(50% 0%, 56% 6%, 63% 1%, 67% 8%, 75% 5%, 77% 13%, 85% 12%, 85% 20%, 93% 21%, 90% 29%, 97% 33%, 92% 40%, 99% 45%, 93% 50%, 99% 55%, 92% 60%, 97% 67%, 90% 71%, 93% 79%, 85% 80%, 85% 88%, 77% 87%, 75% 95%, 67% 92%, 63% 99%, 56% 94%, 50% 100%, 44% 94%, 37% 99%, 33% 92%, 25% 95%, 23% 87%, 15% 88%, 15% 80%, 7% 79%, 10% 71%, 3% 67%, 8% 60%, 1% 55%, 7% 50%, 1% 45%, 8% 40%, 3% 33%, 10% 29%, 7% 21%, 15% 20%, 15% 12%, 23% 13%, 25% 5%, 33% 8%, 37% 1%, 44% 6%);
+  box-shadow: inset 0 0 0 10px var(--y-crust); }
+[data-theme="yangnyeom"] .deco.sticker span { font: 400 66px/1 var(--y-display); }
+[data-theme="yangnyeom"] .deco.sticker small { margin-top: 6px; font: 800 22px/1 var(--y-text); letter-spacing: .2em; text-transform: uppercase; color: var(--y-ink); }
+[data-theme="yangnyeom"] .on .deco.sticker { animation: y-pop .7s cubic-bezier(.34, 1.56, .64, 1) .6s both, y-wobble 5s ease-in-out 1.4s infinite; }
+@keyframes y-pop { from { transform: rotate(-40deg) scale(0); } to { transform: rotate(-12deg) scale(1); } }
+@keyframes y-wobble { 50% { transform: rotate(-4deg) scale(1.03); } }
+
+/* halftone dots in the corner, like a printed menu */
+[data-theme="yangnyeom"] .deco.halftone { display: block; position: absolute; right: -40px; top: 150px; width: 620px; height: 520px; pointer-events: none;
+  background: radial-gradient(circle, var(--y-red) 34%, transparent 36%) 0 0/22px 22px;
+  -webkit-mask: radial-gradient(closest-side at 80% 20%, #000, transparent); mask: radial-gradient(closest-side at 80% 20%, #000, transparent); opacity: .55; }
+[data-theme="yangnyeom"] .s-nums .deco.halftone { left: -60px; right: auto; top: auto; bottom: -60px;
+  -webkit-mask: radial-gradient(closest-side at 20% 80%, #000, transparent); mask: radial-gradient(closest-side at 20% 80%, #000, transparent); opacity: .35; }
+
+/* numbers: a menu board with dashed rules */
+[data-theme="yangnyeom"] .num + .num::before { width: 0; border-left: 3px dashed var(--y-crust); background: none; opacity: .6; }
+[data-theme="yangnyeom"] .big { font-size: 128px; color: var(--y-red); }
+[data-theme="yangnyeom"] .mid { font-size: 66px; color: var(--y-red); }
+[data-theme="yangnyeom"] .kicker { padding: 22px 28px; background: var(--y-ink); color: var(--y-bg); border-radius: 18px; }
+[data-theme="yangnyeom"] .kicker b { color: var(--y-gold); font-weight: 400; font-family: var(--y-display); }
+
+/* demo */
+[data-theme="yangnyeom"] .steps li { color: var(--y-muted); }
+[data-theme="yangnyeom"] .steps .n { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--y-bg); box-shadow: inset 0 0 0 2px var(--y-crust); color: var(--y-crust); font: 400 15px/1 var(--y-display); }
+[data-theme="yangnyeom"] .steps b { font-family: var(--y-text); font-weight: 600; }
+[data-theme="yangnyeom"] .steps li.is-now { color: var(--y-red); }
+[data-theme="yangnyeom"] .steps li.is-now .n { background: var(--y-red); color: #fff; box-shadow: none; }
+[data-theme="yangnyeom"] .steps li.is-done { color: var(--y-ink); }
+[data-theme="yangnyeom"] .steps li.is-done .n { background: var(--y-gold); color: var(--y-ink); box-shadow: none; }
+[data-theme="yangnyeom"] .btn { font: 400 24px/1 var(--y-display); height: 64px; padding: 0 32px; border-radius: 999px; background: var(--y-red); box-shadow: 0 6px 0 var(--y-crust); }
+[data-theme="yangnyeom"] .btn:hover { background: #f03a2e; }
+[data-theme="yangnyeom"] .link { color: var(--y-muted); text-decoration-color: var(--y-gold); }
+[data-theme="yangnyeom"] .win { border: 3px solid var(--y-ink); border-radius: 22px; overflow: hidden; box-shadow: 10px 10px 0 var(--y-red); }
+[data-theme="yangnyeom"] .win-bar { background: var(--y-gold); border-bottom: 3px solid var(--y-ink); font-family: var(--y-text); font-weight: 700; }
+[data-theme="yangnyeom"] .lights i { border-radius: 50%; }
+[data-theme="yangnyeom"] .lights i:nth-child(1) { background: var(--y-red); }
+[data-theme="yangnyeom"] .lights i:nth-child(2) { background: var(--y-bg); }
+[data-theme="yangnyeom"] .lights i:nth-child(3) { background: var(--y-ink); }
+[data-theme="yangnyeom"] .s-demo.is-running .win-bar { background: var(--y-red); border-bottom-color: var(--y-ink); }
+
+[data-theme="yangnyeom"] .s-nums .h2 { font-size: 84px; }
+[data-theme="yangnyeom"] .h3 { font-size: 42px; line-height: 1.1; }
+
+/* step cards: menu tickets with a thick ink edge */
+html[data-theme="yangnyeom"] { --card-bg: #fffaf0; --card-edge: var(--y-ink); --card-border: 3px; --card-radius: 22px; --card-shadow: 0 7px 0 var(--y-ink);
+  --tile-radius: 16px; --tile-edge: var(--y-ink); --tile-1: var(--y-gold); --tile-2: #ffb4a8; --tile-3: #f3c98b; --tile-ink: var(--y-ink); }
+[data-theme="yangnyeom"] .card b { font: 400 32px/1.1 var(--y-display); letter-spacing: 0; color: var(--y-ink); }
+[data-theme="yangnyeom"] .card p { font-family: var(--y-text); font-weight: 500; color: var(--y-muted); }
+[data-theme="yangnyeom"] .card .k { font: 400 22px/1 var(--y-display); color: var(--y-red); }
+[data-theme="yangnyeom"] .card svg { stroke-width: 2.3; }
+[data-theme="yangnyeom"] .s-claim .h1 { font-size: 128px; }
+[data-theme="yangnyeom"] .s-claim .deco.sticker { right: 170px; top: 290px; bottom: auto; width: 210px; height: 210px; }
+[data-theme="yangnyeom"] .s-claim .deco.sticker span { font-size: 50px; }
+[data-theme="yangnyeom"] .s-claim .deco.sticker small { font-size: 18px; }

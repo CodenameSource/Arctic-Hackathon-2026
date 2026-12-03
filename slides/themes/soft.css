@@ -1,0 +1,93 @@
+/* Soft (Toss style): the clean Korean product look. White, rounded cards, bold friendly type, a crispy-gold accent,
+   a soft orb and floating chips. */
+html[data-theme="soft"] {
+  --f-ink: #191f28; --f-sub: #4e5968; --f-muted: #8b95a1; --f-surface: #f2f4f6; --f-gold: #ffb000; --f-orange: #ff6a00;
+  --f-font: "Pretendard", var(--sans);
+}
+[data-theme="soft"] body, [data-theme="soft"] #stage, [data-theme="soft"] .slide { background: #fff; }
+[data-theme="soft"] .slide { color: var(--f-ink); font-family: var(--f-font); }
+
+[data-theme="soft"] .h1, [data-theme="soft"] .h2, [data-theme="soft"] .h3, [data-theme="soft"] .big, [data-theme="soft"] .mid {
+  font-family: var(--f-font); font-weight: 700; color: var(--f-ink); letter-spacing: -.045em; }
+[data-theme="soft"] .h1 { font-size: 148px; line-height: 1.06; }
+[data-theme="soft"] .h1 em { background: linear-gradient(100deg, var(--f-gold), var(--f-orange)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+[data-theme="soft"] .h2 { font-size: 92px; }
+[data-theme="soft"] .lede, [data-theme="soft"] .num p, [data-theme="soft"] .kicker { font-family: var(--f-font); color: var(--f-sub); }
+[data-theme="soft"] .lede { font-weight: 500; }
+[data-theme="soft"] .label, [data-theme="soft"] .chrome, [data-theme="soft"] .src { font-family: var(--f-font); color: var(--f-muted); letter-spacing: 0; text-transform: none; font-weight: 500; }
+
+[data-theme="soft"] .logo { font-family: var(--f-font); font-weight: 700; letter-spacing: -.03em; }
+[data-theme="soft"] .claim { gap: 40px; }
+
+/* a soft golden orb behind the top right */
+[data-theme="soft"] .deco.orb { display: block; position: absolute; right: -220px; top: -260px; width: 980px; height: 980px; border-radius: 50%; pointer-events: none; z-index: -1;
+  background: radial-gradient(closest-side, rgb(255 176 0 / .38), rgb(255 106 0 / .14) 55%, transparent); filter: blur(10px); }
+[data-theme="soft"] .on .deco.orb { animation: f-breathe 9s ease-in-out infinite alternate; }
+@keyframes f-breathe { to { transform: translate(-40px, 30px) scale(1.06); } }
+
+/* floating chips: the portals the agent watches */
+[data-theme="soft"] .deco.chips { display: block; position: absolute; right: 120px; top: 420px; width: 520px; height: 560px; margin: 0; padding: 0; list-style: none; pointer-events: none; }
+[data-theme="soft"] .deco.chips li { position: absolute; white-space: nowrap; padding: 18px 24px; font: 600 24px/1 var(--f-font); color: var(--f-ink); background: #fff; border-radius: 999px;
+  box-shadow: 0 2px 6px rgb(0 0 0 / .05), 0 18px 40px rgb(25 31 40 / .10); opacity: 0; }
+[data-theme="soft"] .deco.chips li:nth-child(1) { left: 140px; top: 0; }
+[data-theme="soft"] .deco.chips li:nth-child(2) { left: 330px; top: 80px; }
+[data-theme="soft"] .deco.chips li:nth-child(3) { left: 40px; top: 120px; }
+[data-theme="soft"] .deco.chips li:nth-child(4) { left: 230px; top: 210px; }
+[data-theme="soft"] .deco.chips li:nth-child(5) { left: 0; top: 320px; }
+[data-theme="soft"] .deco.chips li:nth-child(6) { left: 250px; top: 360px; }
+[data-theme="soft"] .deco.chips li:nth-child(7) { left: 0; top: 10px; }
+[data-theme="soft"] .on .deco.chips li { animation: f-in .9s cubic-bezier(.34, 1.4, .64, 1) forwards, f-float 6s ease-in-out infinite alternate;
+  animation-delay: calc(.5s + var(--k) * .08s), calc(1.4s + var(--k) * -.7s); }
+@keyframes f-in { from { opacity: 0; transform: translateY(30px) scale(.9); } to { opacity: 1; transform: none; } }
+@keyframes f-float { from { opacity: 1; transform: translateY(0); } to { opacity: 1; transform: translateY(-14px); } }
+[data-theme="soft"] .s-claim .lede { max-width: 21em; }
+
+/* numbers as rounded cards */
+[data-theme="soft"] .nums { gap: 24px; }
+[data-theme="soft"] .num { padding: 44px 44px 48px; background: var(--f-surface); border-radius: 36px; }
+[data-theme="soft"] .num:first-child { padding-left: 44px; }
+[data-theme="soft"] .num + .num::before { display: none; }
+[data-theme="soft"] .big { font-size: 112px; }
+[data-theme="soft"] .num:first-child .big { color: var(--f-orange); }
+[data-theme="soft"] .mid { font-size: 60px; }
+[data-theme="soft"] .num p { font-weight: 500; }
+[data-theme="soft"] .kicker { font-weight: 500; }
+[data-theme="soft"] .kicker b { color: var(--f-ink); font-weight: 700; }
+
+/* demo */
+[data-theme="soft"] .steps li { color: var(--f-muted); padding: 12px 16px; border-radius: 16px; transition: background-color .3s var(--ease), color .3s var(--ease); }
+[data-theme="soft"] .steps .n { font: 600 15px/1 var(--f-font); }
+[data-theme="soft"] .steps b { font-family: var(--f-font); font-weight: 600; }
+[data-theme="soft"] .steps li.is-now { color: var(--f-ink); background: #fff4dc; }
+[data-theme="soft"] .steps li.is-now .n { color: var(--f-orange); }
+[data-theme="soft"] .steps li.is-done { color: var(--f-ink); }
+[data-theme="soft"] .btn { font: 700 21px/1 var(--f-font); height: 62px; padding: 0 30px; border-radius: 18px; background: var(--f-gold); color: var(--f-ink); }
+[data-theme="soft"] .btn:hover { background: #ffc233; }
+[data-theme="soft"] .link { font-family: var(--f-font); color: var(--f-sub); text-decoration: none; }
+[data-theme="soft"] .win { border: 0; border-radius: 28px; overflow: hidden; box-shadow: 0 0 0 1px rgb(0 0 0 / .06), 0 30px 60px rgb(25 31 40 / .14); }
+[data-theme="soft"] .win-bar { background: var(--f-surface); border-bottom: 0; font-family: var(--f-font); font-weight: 600; height: 48px; padding: 0 20px; }
+[data-theme="soft"] .lights i { border-radius: 50%; background: #d1d6db; }
+[data-theme="soft"] .lights i:nth-child(1) { background: var(--f-gold); }
+[data-theme="soft"] .s-demo.is-running .win-bar { background: var(--f-gold); color: var(--f-ink); }
+[data-theme="soft"] .s-demo.is-running .win-bar .win-state { color: var(--f-ink); }
+
+/* step cards: soft grey surfaces, rounded tiles in warm tints */
+html[data-theme="soft"] { --card-bg: var(--f-surface); --card-edge: transparent; --card-border: 0px; --card-radius: 32px; --card-shadow: none;
+  --tile-radius: 18px; --tile-edge: transparent; --tile-1: #ffe7a8; --tile-2: #ffd5b0; --tile-3: #fff; --tile-ink: var(--f-ink); }
+[data-theme="soft"] .card { padding: 34px 36px 38px; }
+[data-theme="soft"] .card b { font-family: var(--f-font); font-weight: 700; letter-spacing: -.04em; color: var(--f-ink); }
+[data-theme="soft"] .card p { font-family: var(--f-font); font-weight: 500; color: var(--f-sub); }
+[data-theme="soft"] .card .k { font: 600 18px/1 var(--f-font); color: var(--f-orange); }
+
+/* the claim: portal chips up in the top right, the chomper row along the bottom */
+[data-theme="soft"] .s-claim .claim { margin: 150px 0 0; }
+[data-theme="soft"] .s-claim .deco.chips { right: 144px; top: 132px; width: 640px; height: 140px; }
+[data-theme="soft"] .s-claim .deco.chips li { padding: 14px 20px; font-size: 22px; }
+[data-theme="soft"] .s-claim .deco.chips li:nth-child(1) { left: auto; right: 470px; top: 0; }
+[data-theme="soft"] .s-claim .deco.chips li:nth-child(2) { left: auto; right: 330px; top: 0; }
+[data-theme="soft"] .s-claim .deco.chips li:nth-child(3) { left: auto; right: 170px; top: 0; }
+[data-theme="soft"] .s-claim .deco.chips li:nth-child(7) { left: auto; right: 20px; top: 0; }
+[data-theme="soft"] .s-claim .deco.chips li:nth-child(4) { left: auto; right: 400px; top: 74px; }
+[data-theme="soft"] .s-claim .deco.chips li:nth-child(5) { left: auto; right: 220px; top: 74px; }
+[data-theme="soft"] .s-claim .deco.chips li:nth-child(6) { left: auto; right: 0; top: 74px; }
+[data-theme="soft"] .deco.pac { display: block; position: absolute; left: 144px; right: 144px; bottom: 34px; height: 120px; pointer-events: none; }
