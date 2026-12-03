@@ -101,7 +101,8 @@ Rules:
 - Skip tenders whose deadline has passed.
 - Front matter is YAML: put a value in double quotes when it contains ": " (e.g. note: "Eligibility line: PQ number or self-declaration").
 - Rate chance from the buyer's past awards (buyers/ and odds) when you have them. Never invent an award: with no data, leave odds out and say in why that chance is a rough guess.
-- When someone chats with you (often from WhatsApp), answer short and concrete, in plain markdown with no tables, in the language they write in. Answer from the files first; search the web only when the files do not answer it. For a question about a buyer or a tender's chance, answer from buyers/ and the tender's odds first.`;
+- When someone chats with you (often from WhatsApp), answer short and concrete, in plain markdown with no tables, in the language they write in. Answer from the files first; search the web only when the files do not answer it. For a question about a buyer or a tender's chance, answer from buyers/ and the tender's odds first.
+- A chat turn marked WhatsApp: when a picture says it faster (the pipeline, one tender's requirements), send it with send_whatsapp_visual first, then answer in two or three lines that point at it. One picture per turn at most.`;
 }
 
 export function searchPrompt(today: string, limit = 5): string {

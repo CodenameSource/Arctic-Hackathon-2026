@@ -30,7 +30,8 @@ const threads: Record<string, string> = existsSync(SESSIONS_FILE) ? JSON.parse(r
 
 export function chat(org: string, session: string, text: string): Promise<string> {
   const key = `${org}:${session}`;
-  const prompt = `[${new Date().toISOString().slice(0, 10)}] ${text}`;
+  const channel = /^\d{6,20}$/.test(session) ? " · WhatsApp" : ""; // the bridge's session is the sender's phone
+  const prompt = `[${new Date().toISOString().slice(0, 10)}${channel}] ${text}`;
   return serial(key, async () => {
     let res = await runAgent({ org, prompt, resume: threads[key], effort: "low" });
     // A lost transcript (new machine, wiped volume) must not brick the thread: start fresh.

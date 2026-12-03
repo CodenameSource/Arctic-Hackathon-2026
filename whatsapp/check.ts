@@ -1,7 +1,13 @@
 // `node whatsapp/check.ts` — fails loudly if parsing, signing or formatting breaks.
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { textMessages, toWhatsApp, validSignature } from "./server.ts";
+import { createServer } from "node:http";
+
+// a stand-in API: every org has this phone linked
+const api = createServer((_req, res) => res.end(JSON.stringify({ whatsapp: "4917612345678" }))).listen(0, "127.0.0.1");
+await new Promise((r) => api.once("listening", r));
+Object.assign(process.env, { TENDORA_API_URL: `http://127.0.0.1:${(api.address() as { port: number }).port}`, WHATSAPP_ACCESS_TOKEN: "" });
+const { sendImage, textMessages, toWhatsApp, validSignature } = await import("./server.ts");
 
 const raw = Buffer.from('{"x":1}');
 const sig = "sha256=" + createHmac("sha256", "s3cret").update(raw).digest("hex");
@@ -21,4 +27,12 @@ assert.deepEqual(textMessages(null), []);
 assert.deepEqual(toWhatsApp("## Matches\n- **Oslo** [TED](https://ted.europa.eu/x)"), ["*Matches*\n• *Oslo* TED: https://ted.europa.eu/x"]);
 const long = toWhatsApp(("line\n").repeat(2000), 4000);
 assert.ok(long.length === 3 && long.every((p) => p.length <= 4000));
+// visuals: only real PNGs for a real org; then upload + image message (logged, no token)
+const org = "11111111-2222-3333-4444-555555555555";
+const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(100)]);
+assert.equal((await sendImage("nope", png))[0], 400);
+assert.equal((await sendImage(org, Buffer.from("not a png at all")))[0], 400);
+assert.equal((await sendImage(org, png, "x".repeat(1025)))[0], 400);
+assert.deepEqual(await sendImage(org, png, "Your pipeline"), [200, "sent"]);
+api.close();
 console.log("whatsapp check ok");

@@ -23,6 +23,8 @@ node whatsapp/server.ts            # listens on :8787
 ## Agent texts its user
 `POST /send {org, text}` with `Authorization: Bearer $INTERNAL_API_KEY`: looks up the org's linked phone (`GET /v1/onboarding` via the API) and sends. The org agent's `send_whatsapp` tool calls it. Answers `{status, message}`: `404` no phone linked, `409` the user hasn't written in 24 h (WhatsApp then only allows approved templates), `429` over `WHATSAPP_SENDS_PER_HOUR` (default 5 per org).
 
+`POST /send-image {org, png, caption?}` (same key; `png` base64, up to 5 MB): uploads it to Meta's media store and sends it as an image message. The agent's `send_whatsapp_visual` calls it, in chats too, so it has its own limit: `WHATSAPP_IMAGES_PER_HOUR` (default 20 per org). Same answers as `/send`.
+
 ## Agent contract
 `POST AGENT_URL` `{ "org": "verda", "session": "4917612345678", "text": "Any new tenders?" }` → `{ "reply": "markdown" }`. `session` is the sender's phone, so each person keeps their own thread.
 

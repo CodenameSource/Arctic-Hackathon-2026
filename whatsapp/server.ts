@@ -91,16 +91,58 @@ async function graph(body: object): Promise<number | undefined> {
 const SENDS_PER_HOUR = Number(env.WHATSAPP_SENDS_PER_HOUR ?? 5);
 const sends = new Map<string, number[]>(); // ponytail: in memory, per process
 
-export async function notify(org: string, text: string): Promise<[number, string]> {
-  if (!/^[0-9a-f-]{36}$/.test(org) || !text.trim() || text.length > 3000) return [400, "org (uuid) and text (up to 3000 characters) required"];
-  const now = Date.now(), recent = (sends.get(org) ?? []).filter((t) => t > now - 3600_000);
-  if (recent.length >= SENDS_PER_HOUR) return [429, `at most ${SENDS_PER_HOUR} messages per hour; put the rest in one message later`];
+/** The org's linked phone, or the error to answer. */
+async function phoneOf(org: string): Promise<string | [number, string]> {
   const res = await fetch(`${API_URL}/v1/onboarding`, {
     headers: { authorization: `Bearer ${env.INTERNAL_API_KEY ?? ""}`, "x-org-id": org }, signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) return [502, `api ${res.status}`];
-  const to = (await res.json()).whatsapp;
-  if (!to) return [404, "this company has no WhatsApp linked; the user can link one in Settings"];
+  return (await res.json()).whatsapp || [404, "this company has no WhatsApp linked; the user can link one in Settings"];
+}
+
+/** Uploads a PNG to Meta's media store: its id for an image message, or Meta's error code. */
+async function upload(png: Buffer): Promise<{ id: string } | { error: number }> {
+  if (!TOKEN) { console.log("[upload, no token]", png.length, "bytes"); return { id: "local" }; }
+  const form = new FormData();
+  form.append("messaging_product", "whatsapp");
+  form.append("type", "image/png");
+  form.append("file", new Blob([new Uint8Array(png)], { type: "image/png" }), "visual.png");
+  const res = await fetch(`https://graph.facebook.com/${VERSION}/${PHONE_ID}/media`, {
+    method: "POST", headers: { authorization: `Bearer ${TOKEN}` }, body: form, signal: AbortSignal.timeout(30_000),
+  });
+  const out = await res.json().catch(() => ({}));
+  if (res.ok && out.id) return { id: out.id };
+  console.error("meta media", res.status, JSON.stringify(out));
+  return { error: out.error?.code ?? res.status };
+}
+
+// ── visuals: a PNG the org agent drew (POST /send-image, INTERNAL_API_KEY). In a chat too, so its own budget. ──
+const IMAGES_PER_HOUR = Number(env.WHATSAPP_IMAGES_PER_HOUR ?? 20);
+const images = new Map<string, number[]>();
+
+export async function sendImage(org: string, png: Buffer, caption = ""): Promise<[number, string]> {
+  // PNG signature, and Meta's 5 MB limit for images
+  if (!/^[0-9a-f-]{36}$/.test(org) || png.length < 8 || png.readUInt32BE(0) !== 0x89504e47 || png.length > 5_000_000 || caption.length > 1024)
+    return [400, "org (uuid) and png (base64 PNG up to 5 MB) required; caption up to 1024 characters"];
+  const now = Date.now(), recent = (images.get(org) ?? []).filter((t) => t > now - 3600_000);
+  if (recent.length >= IMAGES_PER_HOUR) return [429, `at most ${IMAGES_PER_HOUR} pictures per hour`];
+  const to = await phoneOf(org);
+  if (typeof to !== "string") return to;
+  const media = await upload(png);
+  if ("error" in media) return [502, `WhatsApp refused the upload (${media.error})`];
+  const err = await graph({ to, type: "image", image: { id: media.id, ...(caption ? { caption } : {}) } });
+  if (err === 131047) return [409, "the user hasn't written on WhatsApp in the last 24 hours, so WhatsApp only allows approved templates; not sent"];
+  if (err !== undefined) return [502, `WhatsApp refused it (${err})`];
+  images.set(org, [...recent, now]);
+  return [200, "sent"];
+}
+
+export async function notify(org: string, text: string): Promise<[number, string]> {
+  if (!/^[0-9a-f-]{36}$/.test(org) || !text.trim() || text.length > 3000) return [400, "org (uuid) and text (up to 3000 characters) required"];
+  const now = Date.now(), recent = (sends.get(org) ?? []).filter((t) => t > now - 3600_000);
+  if (recent.length >= SENDS_PER_HOUR) return [429, `at most ${SENDS_PER_HOUR} messages per hour; put the rest in one message later`];
+  const to = await phoneOf(org);
+  if (typeof to !== "string") return to;
   for (const body of toWhatsApp(text)) {
     const err = await graph({ to, type: "text", text: { body, preview_url: false } });
     if (err === 131047) return [409, "the user hasn't written on WhatsApp in the last 24 hours, so WhatsApp only allows approved templates; not sent"];
@@ -149,6 +191,19 @@ if (import.meta.main) {
   createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://x");
     if (url.pathname === "/health") return void res.end("ok");
+    if (url.pathname === "/send-image" && req.method === "POST") {
+      if (!sameSecret(req.headers.authorization ?? "", `Bearer ${env.INTERNAL_API_KEY ?? ""}`) || !env.INTERNAL_API_KEY) return void res.writeHead(401).end();
+      let b: { org?: string; png?: string; caption?: string } = {};
+      try {
+        const chunks: Buffer[] = []; let size = 0;
+        for await (const c of req) { size += (c as Buffer).length; if (size > 7_000_000) throw new Error("too large"); chunks.push(c as Buffer); }
+        b = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      } catch {}
+      const [status, message] = await sendImage(String(b.org ?? ""), Buffer.from(String(b.png ?? ""), "base64"), String(b.caption ?? ""))
+        .catch((e) => [500, String(e)] as [number, string]);
+      console.log(JSON.stringify({ sendImage: b.org, status }));
+      return void res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ status, message }));
+    }
     if (url.pathname === "/send" && req.method === "POST") {
       if (!sameSecret(req.headers.authorization ?? "", `Bearer ${env.INTERNAL_API_KEY ?? ""}`) || !env.INTERNAL_API_KEY) return void res.writeHead(401).end();
       let b: { org?: string; text?: string } = {};
