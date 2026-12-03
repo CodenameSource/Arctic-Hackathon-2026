@@ -1,5 +1,6 @@
 // The org agent's file tools: an in-process MCP server over the file API, bound to one org.
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
+import { parse as yaml } from "yaml";
 import { z } from "zod";
 import { cleanPath } from "./files.ts";
 import type { FileApi } from "./files.ts";
@@ -23,6 +24,16 @@ export function withId(md: string, id: string): string {
   if (!fm) return `---\nid: ${id}\n---\n\n${md}`;
   const rest = fm.split("\n").filter((l) => !/^id:/.test(l)).join("\n");
   return md.replace(`---\n${fm}\n---`, `---\nid: ${id}\n${rest}\n---`);
+}
+
+/** Why the front matter of a markdown file would not parse in the app, or null. The app reads it with the same YAML parser. */
+export function badFrontMatter(md: string): string | null {
+  if (!md.startsWith("---")) return null;
+  const fm = frontMatter(md);
+  if (!fm) return "the front matter has no closing ---";
+  try { yaml(fm); return null; } catch (e) {
+    return `the front matter is not valid YAML, so the app cannot read the file (${String(e instanceof Error ? e.message : e).split("\n")[0]}). Put a value in double quotes when it contains ": " or " #", or starts with a quote, [, {, *, & or !. Write the file again.`;
+  }
 }
 
 /** Why the agent may not write this path, or null. The deal room holds the company's own documents; deal.json is the app's and the API's. */
@@ -51,6 +62,8 @@ export function tendoraTools(files: FileApi) {
         ({ path, content }) => safe(async () => {
           const why = readOnly(path);
           if (why) throw new Error(why);
+          const bad = path.endsWith(".md") ? badFrontMatter(content) : null;
+          if (bad) throw new Error(`not written: ${bad}`);
           await files.write(path, content);
           return `wrote ${path}`;
         })),
@@ -64,7 +77,11 @@ export function tendoraTools(files: FileApi) {
         { annotations: { readOnlyHint: true } }),
       tool("create_tender", "Store a new tender. The platform assigns its id and writes tenders/<id>/tender.md with this content; returns the id and path. To change an existing tender use write_file on its path.",
         { title: z.string(), content: z.string().describe("the full tender.md, front matter first; leave id out") },
-        ({ title, content }) => safe(async () => JSON.stringify(await files.createTender(title, (id) => withId(content, id))))),
+        ({ title, content }) => safe(async () => {
+          const bad = badFrontMatter(content);
+          if (bad) throw new Error(`not created: ${bad}`);
+          return JSON.stringify(await files.createTender(title, (id) => withId(content, id)));
+        })),
     ],
   });
 }

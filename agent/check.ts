@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanPath, fileApi } from "./files.ts";
 import { ALLOWED_TOOLS, checkOrg, forgetNeedsAuth, options } from "./runtime.ts";
-import { frontMatter, readOnly, withId } from "./tools.ts";
+import { badFrontMatter, frontMatter, readOnly, withId } from "./tools.ts";
 import { BUYER_FORMAT, TENDER_FORMAT, applyPrompt, searchPrompt, systemPrompt } from "./prompts.ts";
 
 // paths
@@ -52,6 +52,12 @@ const ap = applyPrompt("2026-12-03", "t1");
 for (const s of ["Today is 2026-12-03", "tenders/t1/tender.md", "tenders/t1/application.md", "tenders/t1/drafts/", "needs-you", "method: portal", "Never invent"]) assert.ok(ap.includes(s), s);
 assert.match(systemPrompt(uuid), /deal\.json is the platform's .*: read it, never write it/);
 assert.ok(!/\u2014/.test(ap + systemPrompt(uuid)), "no em dash");
+
+// front matter the app can't parse is refused, with a hint to quote (the e2e apply run wrote this note unquoted)
+assert.equal(badFrontMatter("---\ntitle: X\nnote: \"a: b\"\n---\nbody"), null);
+assert.equal(badFrontMatter("no front matter"), null);
+assert.match(badFrontMatter("---\ndocs:\n  - note: Price to fill in. Eligibility line: PQ number\n---\n")!, /double quotes/);
+assert.match(badFrontMatter("---\ntitle: X\n")!, /closing ---/);
 
 // file API client against a stub: headers, encoding, tender creation
 const seen: string[] = [];

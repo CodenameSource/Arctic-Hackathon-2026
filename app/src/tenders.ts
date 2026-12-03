@@ -12,10 +12,18 @@ export const text = (v: unknown) => v == null ? undefined : String(v)
 export function frontMatter(md: string): { f: Record<string, any> | null; body: string } {
   const m = md.match(/^---\r?\n([\s\S]*?)\r?\n---[^\n]*\n?/)
   if (!m) return { f: null, body: md }
-  try {
-    const f = yaml(m[1])
-    return { f: f && typeof f === "object" ? f : null, body: md.slice(m[0].length) }
-  } catch { return { f: null, body: md } }
+  for (const src of [m[1], quoteColons(m[1])]) {
+    try {
+      const f = yaml(src)
+      return { f: f && typeof f === "object" ? f : null, body: md.slice(m[0].length) }
+    } catch { /* agents sometimes leave "a: b" values unquoted: try once more with them quoted */ }
+  }
+  return { f: null, body: md }
+}
+
+/** `note: Eligibility line: PQ number` → `note: "Eligibility line: PQ number"`, for plain values that hold ": ". */
+function quoteColons(src: string): string {
+  return src.replace(/^(\s*(?:- )?[\w-]+: )(?!["'[{|>&*!])(.*: .*)$/gm, (_, key: string, v: string) => key + JSON.stringify(v.trim()))
 }
 
 const num = (v: unknown) => typeof v === "number" && Number.isFinite(v) ? v : null
