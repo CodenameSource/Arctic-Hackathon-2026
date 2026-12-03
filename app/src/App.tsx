@@ -1,7 +1,7 @@
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { COMPANY } from "./data"
-import { Px, Sq } from "./ds"
+import { Px, Sq, WhatsAppLogo, waLink } from "./ds"
 import { StoreProvider, useRoute, useStore } from "./store"
 import Deals from "./pages/Deals"
 import Profile from "./pages/Profile"
@@ -36,6 +36,7 @@ function Shell({ path, children }: { path: string; children: React.ReactNode }) 
             <span className="td-label">Agent</span>
             <span className="inline-flex items-center gap-2"><Sq color={working ? "#2f0ac2" : "#34c759"} blink={working} />{working ? "Preparing an application" : "Watching 7 markets"}</span>
           </div>
+          <a href={waLink("Hi Tendora, what's new?")} target="_blank" rel="noreferrer" className="ap-side-wa"><WhatsAppLogo size={18} />Chat on WhatsApp</a>
           <a href="#/profile" className="ap-side-org">
             <span className="ap-org" aria-hidden>{COMPANY.name[0]}</span>
             <span><b>{COMPANY.name}</b><small>{COMPANY.site}</small></span>

@@ -4,14 +4,13 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Px, Win } from "../ds"
+import QRCode from "qrcode"
+import { Px, Starburst, Win, WhatsAppLogo, waLink } from "../ds"
 import BillingSettings from "./BillingSettings"
 
 type Key = { id: string; name: string; created: string; used: string }
 
 export default function Settings() {
-  const [phone, setPhone] = useState("")
-  const [connected, setConnected] = useState(false)
   const [keys, setKeys] = useState<Key[]>([
     { id: "k1", name: "Claude Code · CEO laptop", created: "3 Dec", used: "2 min ago" },
     { id: "k2", name: "WhatsApp bridge", created: "3 Dec", used: "1 h ago" },
@@ -42,23 +41,7 @@ export default function Settings() {
           <BillingSettings />
         </Win>
 
-        <Win title="whatsapp" status={connected ? `Connected · ${phone}` : undefined}>
-          {connected ? (
-            <div className="ap-chat" aria-label="Example conversation">
-              <p className="is-them">New match: City of Chemnitz, AI inference service. Closes 18 Dec, fit 5 of 5, 4 of 7 requirements met. Prepare it?</p>
-              <p className="is-me">Yes. What do you need from me?</p>
-              <p className="is-them">A contact person for the buyer. I will order the trade register extract and fill the exclusion form.</p>
-            </div>
-          ) : (
-            <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); if (phone.trim().length > 6) { setConnected(true); toast.success("WhatsApp connected. Say hi to your agent.") } }}>
-              <div className="grid gap-2">
-                <Label htmlFor="ap-phone" className="td-field-label">Phone number</Label>
-                <Input id="ap-phone" type="tel" placeholder="+358 40 123 4567" value={phone} onChange={(e) => setPhone(e.target.value)} className="td-input" />
-              </div>
-              <Button type="submit" className="td-btn is-outline">Connect WhatsApp</Button>
-            </form>
-          )}
-        </Win>
+        <WhatsAppCard />
 
         <Win title="api-keys" className="ap-span-2" action={<button className="td-win-action" onClick={() => setNaming(true)}>New key</button>}>
           <ul className="ap-list">
@@ -105,5 +88,65 @@ export default function Settings() {
         </DialogContent>
       </Dialog>
     </>
+  )
+}
+
+// ponytail: example data. The real link carries a one-time code from POST /v1/whatsapp (#35);
+// swap it in once the app has a session (#9). Until then the demo "connects" a few seconds after the click.
+const DEMO_PHONE = "+358 40 123 4567"
+const LINK = waLink("Hi Tendora, what's new?")
+
+/** wa.me link as a pixel QR, for scanning a laptop screen with a phone. */
+function QR({ text }: { text: string }) {
+  const q = QRCode.create(text, { errorCorrectionLevel: "M" }).modules
+  const cells = []
+  for (let y = 0; y < q.size; y++) for (let x = 0; x < q.size; x++) if (q.get(y, x)) cells.push(<rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} />)
+  return <svg role="img" aria-label="QR code: chat with your agent on WhatsApp" viewBox={`-2 -2 ${q.size + 4} ${q.size + 4}`} className="ap-qr" shapeRendering="crispEdges" fill="#000114">{cells}</svg>
+}
+
+function WhatsAppCard() {
+  const [state, setState] = useState<"off" | "waiting" | "on">("off")
+  const open = () => {
+    if (state !== "off") return
+    setState("waiting")
+    setTimeout(() => { setState("on"); toast.success("WhatsApp connected. Your agent says hi.") }, 4000)
+  }
+  const title = <span className="inline-flex items-center gap-2"><WhatsAppLogo size={14} />whatsapp</span>
+
+  if (state === "on") return (
+    <Win title={title} status={`Connected · ${DEMO_PHONE}`} action={<button className="td-win-action" onClick={() => setState("off")}>Disconnect</button>}>
+      <div className="grid gap-5">
+        <div className="ap-chat is-wa" aria-label="Example conversation">
+          <p className="is-them">New match: City of Chemnitz, AI inference service. Closes 18 Dec, fit 5 of 5, 4 of 7 requirements met. Prepare it?</p>
+          <p className="is-me">Yes. What do you need from me?</p>
+          <p className="is-them">A contact person for the buyer. I will order the trade register extract and fill the exclusion form.</p>
+        </div>
+        <a href={waLink()} target="_blank" rel="noreferrer" className="td-btn ap-wa-btn"><WhatsAppLogo size={18} color="currentColor" />Open chat in WhatsApp</a>
+      </div>
+    </Win>
+  )
+
+  return (
+    <Win title={title}>
+      <div className="ap-wa">
+        <div className="grid gap-4 content-start">
+          <div className="flex items-start gap-3">
+            <WhatsAppLogo size={36} />
+            <div>
+              <b className="block text-[18px] font-medium leading-tight">Chat with your agent on WhatsApp</b>
+              <p className="td-muted !text-[14px] mt-1">New tenders, questions and approvals in the chat you already use. Nothing to install.</p>
+            </div>
+          </div>
+          <a href={LINK} target="_blank" rel="noreferrer" onClick={open} className="td-btn ap-wa-btn">
+            {state === "waiting" ? <><Starburst />Waiting for your message…</> : <><WhatsAppLogo size={18} color="currentColor" />Open WhatsApp</>}
+          </a>
+          <p className="td-muted !text-[13px]">{state === "waiting" ? "Press send in WhatsApp. Your number links to your company." : "Opens a chat with your agent. Press send, and you're connected."}</p>
+        </div>
+        <figure className="ap-wa-qr">
+          <QR text={LINK} />
+          <figcaption>Or scan with your phone</figcaption>
+        </figure>
+      </div>
+    </Win>
   )
 }
