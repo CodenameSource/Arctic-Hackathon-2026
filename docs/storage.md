@@ -5,7 +5,7 @@ How we store data, how to read and write files through our API, and how to chang
 ## Concepts
 - **One Supabase project.** Auth for logins, Postgres for the few things we look up, Storage for files.
 - **Content lives in files, the database points at them.** A company's profile, its documents and its tenders are files in its own folder. Tables hold ids, ownership and paths.
-- **Each org has its own folder**, named after its slug (`acme`), in the private `org-files` bucket. The API maps every request to the caller's org and never lets a path leave that folder.
+- **Each org has its own folder**, named after its id, in the private `org-files` bucket. The API maps every request to the caller's org and never lets a path leave that folder.
 - **Everything goes through our API.** The browser, the CEO's agent and our org agents use the same endpoints; none of them talks to Supabase directly, so access rules live in one place.
 
 ## Org folder
