@@ -19,3 +19,6 @@ Treat the repo as public: the code may be seen (judges, collaborators); secrets 
 - **One organisation per agent.** Each org agent sees only its own files and credentials.
 - **Example data only.** Real company documents never go into the repo.
 - **Leaked a key?** Revoke it first, then remove it from the code.
+
+## Testing
+- **Apply and submit end to end:** [agent/test/README.md](agent/test/README.md) runs the flow locally against a mock buyer portal. Never point a test at a real buyer portal.
