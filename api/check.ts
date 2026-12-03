@@ -170,6 +170,54 @@ const mine = all.tenders.find((x: any) => x.id === tender.id);
 assert.deepEqual([mine.md, mine.deal, mine.files], ["# IT support desk\n", { stage: "preparing" }, [`tenders/${tender.id}/deal.json`, tender.path]]);
 assert.deepEqual((await call("GET", "/v1/tenders", { key: other })).body.tenders, []);
 
+// Buyer research and manually recorded outreach stay in the tender's org.
+const buyerMap = `/v1/tenders/${tender.id}/buyer-map`;
+const mapFile = `tenders/${tender.id}/buyer-map.json`;
+assert.deepEqual((await call("GET", buyerMap, { key: k })).body, { map: null, outreach: {}, canResearch: false });
+assert.equal((await putFile(mapFile, "{}")).status, 403);
+const office = { name: "Alex Morgan", id: "alex-morgan", organization: "Test buyer", approach: null };
+const partner = { name: "Sam Lee", id: "sam-lee", approach: { kind: "partner" } };
+const storedMap = { people: [office, partner], partners: [{ organization: "Test partner", verify: "Check references." }] };
+const writeMap = (origin: "demo" | "keenable") => fetch(`${API}/v1/files/${mapFile}`, {
+  method: "PUT", headers: agent, body: JSON.stringify({ ...storedMap, origin }),
+});
+assert.equal((await writeMap("demo")).status, 200);
+assert.deepEqual((await call("GET", buyerMap, { key: k })).body, { map: null, outreach: {}, canResearch: false });
+assert.equal((await writeMap("keenable")).status, 200);
+const portraitsFile = `tenders/${tender.id}/portraits.json`;
+const file = "project.jpg";
+const photo = { id: office.id, name: office.name, organization: office.organization, file,
+  source: { label: "Photo", url: "https://example.com/photo" }, x: 0.4, y: 0.4, size: 0.2, aspect: 1.5 };
+assert.equal((await putFile(portraitsFile, "[]")).status, 403);
+assert.equal((await fetch(`${API}/v1/files/tenders/${tender.id}/portraits/${file}`, {
+  method: "PUT", headers: agent, body: "test portrait data",
+})).status, 200);
+assert.equal((await fetch(`${API}/v1/files/${portraitsFile}`, {
+  method: "PUT", headers: agent, body: JSON.stringify([photo, { ...photo, id: partner.id, name: "Other person" }]),
+})).status, 200);
+const liveMap = (await call("GET", buyerMap, { key: k })).body.map;
+assert.equal(liveMap.origin, "keenable");
+assert.deepEqual(liveMap.partners[0].checks, ["Check references."]);
+assert.equal(liveMap.people[0].portrait.source.url, photo.source.url);
+assert.match(liveMap.people[0].portrait.url, /\/portraits\/project\.jpg\?/);
+assert.equal(liveMap.people[1].portrait, undefined);
+assert.deepEqual((await call("POST", buyerMap + "/research?if_missing=1", { headers: agent })).body, { run: null });
+const track = (action: string, key = k, personId = "sam-lee") =>
+  call("POST", buyerMap + "/outreach", { key, json: { personId, action } });
+assert.equal((await call("GET", buyerMap, { key: other })).status, 404);
+assert.equal((await track("start", other)).status, 404);
+assert.equal((await track("start", k, "alex-morgan")).status, 404);
+assert.equal((await track("sent")).status, 409);
+assert.equal((await track("start")).body.outreach["sam-lee"].sentAt, undefined);
+assert.equal((await track("pause")).body.outreach["sam-lee"].paused, true);
+assert.equal((await track("sent")).status, 409);
+assert.equal((await track("resume")).body.outreach["sam-lee"].paused, false);
+const recorded = (await track("sent")).body.outreach["sam-lee"];
+assert.ok(recorded.sentAt);
+assert.deepEqual((await track("sent")).body.outreach["sam-lee"], recorded);
+assert.deepEqual((await call("GET", buyerMap, { key: k })).body.outreach["sam-lee"], recorded);
+assert.equal((await call("POST", buyerMap + "/research", { key: k })).status, 402);
+
 // API keys: create, list, use, revoke; other orgs can't touch them
 const made = await call("POST", "/v1/keys", { key: k });
 assert.equal(made.status, 201);

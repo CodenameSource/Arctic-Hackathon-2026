@@ -5,7 +5,8 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Buyer } from "../components/Buyer"
+import { BuyerMapPage, BuyerMapSection, Evidence, RequirementEvidence } from "../components/BuyerMap"
+import { partnersLink, useBuyerMap } from "../buyer-map"
 import { type Req } from "../data"
 import { Fit, Flag, Meter, Px, Starburst, TextLink, Win } from "../ds"
 import { askAgent } from "../api"
@@ -13,9 +14,16 @@ import { appPath, isApproved, progress } from "../application"
 import { useStore } from "../store"
 import { counts, dateLong, deadline, go, isClosed, money, STATE } from "../tenders"
 
-export default function TenderPage({ id }: { id: string }) {
+export default function TenderPage({ id, view, showPeople }: { id: string; view?: string; showPeople?: boolean }) {
   const { deals, apply, tenders, reload, paywall, gate } = useStore()
   const t = tenders.find((x) => x.id === id)
+  const buyerMap = useBuyerMap(t?.id)
+  useEffect(() => {
+    if (!showPeople || view) return
+    const heading = document.getElementById("buyer-map-heading")
+    heading?.focus({ preventScroll: true })
+    heading?.scrollIntoView({ block: "start" })
+  }, [showPeople, view])
   const [busy, setBusy] = useState<string | null>(null)
   // The Apply draft survives Esc (it lives here, not in the dialog) and the trip to CREEM checkout (sessionStorage).
   const [draft] = useState(() => { try { const d = JSON.parse(sessionStorage.getItem("ct.apply") ?? "null"); return d?.id === id ? d : null } catch { return null } })
@@ -30,10 +38,18 @@ export default function TenderPage({ id }: { id: string }) {
     </section>
   )
 
+  if (view) return <BuyerMapPage tender={t} model={buyerMap} view={view} />
+
   const c = counts(t), closed = isClosed(t)
   const deal = deals.find((d) => d.tenderId === t.id)
   const prog = deal?.application ? progress(deal) : null
+  const requirement = buyerMap.map?.requirement
   const open = t.reqs.filter((r) => r.state !== "met")
+  const completed = t.reqs.filter((r) => r.state === "met")
+  const featured = requirement && open.find((r) => r.name.toLowerCase() === requirement.name.toLowerCase())
+  const ordered = featured ? [featured, ...open.filter((r) => r !== featured)] : open
+  const canFindPartner = (r: Req) => !closed && (buyerMap.map?.partners.length ?? 0) > 0
+    && (r === featured || /^find a partner$/i.test(r.action?.label ?? ""))
 
   const file = `tenders/${t.id}/tender.md`
   const act = (r: Req) => {
@@ -55,7 +71,7 @@ export default function TenderPage({ id }: { id: string }) {
 
   return (
     <>
-      <section className="ap-head is-tender">
+      <section className="ap-head is-tender bm-tender-head">
         <div>
           <a href="#/" className="ap-back">← Tenders</a>
           <span className="td-label inline-flex items-center gap-1.5">{t.buyer} · <Flag code={t.country} />{t.country} · {t.type}</span>
@@ -65,7 +81,7 @@ export default function TenderPage({ id }: { id: string }) {
       </section>
 
       <section className="ap-section !pt-0">
-        <dl className="td-specs ap-facts">
+        <dl className="td-specs ap-facts bm-facts">
           <div><dt>Value</dt><dd>{money(t)}{t.valueNote && <small>{t.valueNote}</small>}</dd></div>
           <div><dt>Deadline</dt><dd>{deadline(t)}<small>{dateLong(t.deadline)}{t.deadlineNote ? ` · ${t.deadlineNote}` : ""}</small></dd></div>
           <div><dt>Fit</dt><dd><Fit value={t.fit} /><small>{t.fit} of 5</small></dd></div>
@@ -74,34 +90,39 @@ export default function TenderPage({ id }: { id: string }) {
         </dl>
       </section>
 
-      <section className="ap-section ap-tender-grid">
-        <Win title={`requirements · ${t.reqs.length}`}>
-          <div className="flex items-center gap-3">
-            <Meter value={c.met} max={t.reqs.length} segments={Math.max(t.reqs.length * 4, 4)} />
-            <span className="font-mono text-[12px]">{c.met} / {t.reqs.length} met</span>
-          </div>
-          <ul className="td-reqs ap-reqs">
-            {t.reqs.map((r) => {
-              const ok = r.state === "met"
-              const st = ok ? STATE.met : STATE[r.state]
+      <section className="ap-section ap-tender-grid bm-tender-grid">
+        <Win title={`requirements · ${c.met} / ${t.reqs.length} met`}>
+          {ordered.length > 0 && <ul className="td-reqs ap-reqs">
+            {ordered.map((r) => {
+              const st = STATE[r.state]
               return (
                 <li key={r.name}>
                   <i className="ap-state" style={{ background: st.color, color: st === STATE.likely ? "#000114" : undefined }} aria-label={st.label}>{st.glyph}</i>
-                  <div>
+                  <div className="bm-req-name">
                     <b>{r.name}</b>
                     <small>{r.note}</small>
+                    {r === featured && requirement && <RequirementEvidence requirement={requirement} />}
                   </div>
-                  <span className="ap-effort">{ok ? "" : r.effort}</span>
-                  {ok ? <span className="td-label !text-[#000114]">Met</span>
-                    : !closed ? (
-                      <Button className={r.action?.auto ? "td-btn is-small is-go" : "td-btn is-small"} disabled={busy === r.name} onClick={() => act(r)}>
+                  <span className="ap-effort">{r === featured ? "" : r.effort}</span>
+                  {!closed ? canFindPartner(r)
+                    ? <a className="bm-link bm-strong" href={partnersLink(t.id)}>Find a partner</a>
+                    : <Button className={r.action?.auto ? "td-btn is-small is-go" : "td-btn is-small"} disabled={busy === r.name} onClick={() => act(r)}>
                         {busy === r.name ? <Starburst /> : r.action?.label ?? "Ask agent"}
                       </Button>
-                    ) : <span className="td-label" style={{ color: st.color }}>{st.label}</span>}
+                    : <span className="td-label" style={{ color: st.color }}>{st.label}</span>}
                 </li>
               )
             })}
-          </ul>
+          </ul>}
+          {completed.length > 0 && <details className="bm-done"><summary>{completed.length} completed requirement{completed.length === 1 ? "" : "s"}</summary>
+            <ul className="td-reqs ap-reqs">
+              {completed.map((r) => <li key={r.name}>
+                <i className="ap-state" style={{ background: STATE.met.color }} aria-hidden>{STATE.met.glyph}</i>
+                <div><b>{r.name}</b><small>{r.note}</small></div>
+                <span className="td-label !text-[#000114]">Met</span>
+              </li>)}
+            </ul>
+          </details>}
         </Win>
 
         <div className="grid content-start gap-8">
@@ -122,7 +143,7 @@ export default function TenderPage({ id }: { id: string }) {
               </>
             ) : (
               <>
-                <p className="!text-[15px]">{open.length ? `${open.length} item${open.length > 1 ? "s" : ""} still open. The agent closes the ones it can before the deadline.` : "You meet every requirement."}</p>
+                <p className="!text-[15px]">{open.length ? `${open.length} open requirement${open.length === 1 ? "" : "s"}` : "You meet every requirement."}</p>
                 <Button className="td-btn is-primary" onClick={() => setApplying(true)}>Apply</Button>
               </>
             )}
@@ -132,24 +153,17 @@ export default function TenderPage({ id }: { id: string }) {
             <ul className="td-bullets">{t.why.map((w) => <li key={w}>{w}</li>)}</ul>
           </Win>
 
-          <Buyer key={t.id} t={t} />
-
-          {t.people?.length ? (
-            <Win title="people">
-              <ul className="ap-people">
-                {t.people.map((p) => (
-                  <li key={p.role + p.org}>
-                    <span className="ap-node" aria-hidden />
-                    <div><b>{p.role}</b><small>{p.org}</small><small className="ap-how">{p.how}</small></div>
-                  </li>
-                ))}
-              </ul>
-            </Win>
-          ) : null}
-
-          {t.source.url && <TextLink href={t.source.url}>Open the notice · {t.source.name}</TextLink>}
+          {t.source.url && <div><Evidence source={{ label: `Open notice · ${t.source.name}`, url: t.source.url }} /></div>}
         </div>
       </section>
+
+      <BuyerMapSection tender={t} model={buyerMap} partnerShortcut={ordered.some(canFindPartner)} />
+      {!buyerMap.map && !!t.people?.length && <details className="bm-history">
+        <summary>Roles from the tender brief</summary>
+        <ul className="ap-people">{t.people.map((p) => <li key={p.role + p.org}>
+          <span className="ap-node" aria-hidden /><div><b>{p.role}</b><small>{p.org}</small><small className="ap-how">{p.how}</small></div>
+        </li>)}</ul>
+      </details>}
 
       <Dialog open={applying && !paywall} onOpenChange={(o) => { if (!o) setApplying(false) }}>
         <DialogContent className="sm:max-w-md">

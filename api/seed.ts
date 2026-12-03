@@ -17,7 +17,7 @@ const TENDERS = [
     value: null, currency: "EUR", valueNote: "Not stated", deadline: "2026-12-18", fit: 5, chance: 62,
     odds: { basis: "4 IT service awards on TED, 2022 to 2026", awards: 4, bidders: 3, smeWins: 2, incumbent: "Example Rechenzentrum GmbH",
       notes: ["Awarded on price in 3 of 4", "Never renewed a supplier without a new tender"], file: "buyers/city-of-chemnitz.md" },
-    effort: "1 day + partner", source: ted("800874-2026"),
+    effort: "1 day + partner", source: { ...ted("800874-2026"), documents: "https://www.evergabe.de/unterlagen/3484646" },
     why: ["Exactly your product: managed inference endpoints", "German data centre and C5 attestation", "Pure service contract: no hardware to deliver"],
     reqs: [
       { name: "Inference service operated by the contractor", state: "met", note: "Managed inference endpoints in production" },
@@ -26,7 +26,7 @@ const TENDERS = [
       { name: "German cloud security attestation (C5)", state: "met", note: "C5 since June 2026" },
       { name: "Declaration on exclusion grounds (§§ 123–124 GWB)", state: "likely", note: "Standard form, answers come from your profile", effort: "15 min", action: { label: "Fill it for me", auto: true } },
       { name: "Trade register extract, under 3 months old", state: "likely", note: "Yours on file is from 2025", effort: "1 day", action: { label: "Order it", auto: true } },
-      { name: "Reference: comparable service for a public buyer", state: "hard", note: "Your references are private companies", effort: "Partner", action: { label: "Find a partner", auto: false } },
+      { name: "2 comparable public-sector AI inference references", state: "hard", note: "Last three years. Your references are private.", effort: "Partner", action: { label: "Find a partner", auto: false } },
     ],
     people: [
       { role: "Contracting authority", org: "City of Chemnitz", how: "Signs the contract" },
