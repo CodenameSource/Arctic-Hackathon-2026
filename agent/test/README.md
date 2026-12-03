@@ -54,7 +54,7 @@ curl -X PATCH "$SUPABASE_URL/rest/v1/orgs?id=eq.<org id>" -H "apikey: $SUPABASE_
   -H "authorization: Bearer $SUPABASE_SECRET_KEY" -H "content-type: application/json" -d '{"plan_status":"active"}'
 ```
 
-Then either click through it yourself in a browser (open the login link), or let the driver do it. Each step is one command; screenshots land in `agent/test/shots/`. Add `HEADED=1` to watch the browser (once: `cd agent && npx playwright-core install chromium`, the full build).
+Then either click through it yourself in a browser (open the login link; `node agent/test/drive.mjs pick` names a tender without a deal, and `point` still has to run once the drafts are there), or let the driver do it. Each step is one command; screenshots land in `agent/test/shots/`. Add `HEADED=1` to watch the browser (once: `cd agent && npx playwright-core install chromium`, the full build).
 
 ```sh
 node agent/test/drive.mjs login "<login link>"

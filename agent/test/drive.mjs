@@ -1,5 +1,5 @@
 // Drives the app like a user, in headless Chromium, one step per run: `node agent/test/drive.mjs <step> [arg]`.
-// Steps: login <link> · apply [buyer] · wait · approve · point [portal url] · submit · status · shot <route> [name]
+// Steps: login <link> · pick [buyer] · apply [buyer] · wait · approve · point [portal url] · submit · status · shot <route> [name]
 // The session is kept in agent/test/.session.json between steps; screenshots go to agent/test/shots/. See agent/test/README.md.
 import { chromium } from "playwright-core";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -11,8 +11,10 @@ const SESSION = `${HERE}.session.json`, TENDER = `${HERE}.tender`, SHOTS = `${HE
 const [step, arg] = process.argv.slice(2);
 mkdirSync(SHOTS, { recursive: true });
 
-const browser = await chromium.launch({ headless: !process.env.HEADED });
-const ctx = await browser.newContext({ viewport: { width: 1400, height: 1000 }, ...(existsSync(SESSION) ? { storageState: SESSION } : {}) });
+// Headed: a maximized window the page fills, slowed down to follow. Headless: a fixed viewport for steady screenshots.
+const HEADED = !!process.env.HEADED;
+const browser = await chromium.launch({ headless: !HEADED, ...(HEADED ? { args: ["--start-maximized"], slowMo: 250 } : {}) });
+const ctx = await browser.newContext({ viewport: HEADED ? null : { width: 1400, height: 1000 }, ...(existsSync(SESSION) ? { storageState: SESSION } : {}) });
 const page = await ctx.newPage();
 const shot = (name) => page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
 const tender = () => readFileSync(TENDER, "utf8").trim();
@@ -34,11 +36,16 @@ try {
     console.log("logged in");
   }
 
-  if (step === "apply") { // Apply on the first tender of that buyer that has no deal yet
+  if (step === "pick" || step === "apply") { // the first tender of that buyer that has no deal yet
     const { body } = await api("/v1/tenders");
     const t = body.tenders.find((x) => !x.deal && x.md.includes(arg ?? "City of Chemnitz"));
     if (!t) throw new Error(`no tender without a deal mentions ${arg ?? "City of Chemnitz"}`);
     writeFileSync(TENDER, t.id);
+    console.log("picked", t.id, `${APP}/#/tenders/${t.id}`); // pick stops here: click Apply yourself
+  }
+
+  if (step === "apply") {
+    const t = { id: tender() };
     await page.goto(`${APP}/#/tenders/${t.id}`); await sleep(1500);
     await page.getByRole("button", { name: "Apply", exact: true }).click();
     await page.locator("#ap-contact").fill("Jana Example, jana@verda.example");
@@ -48,9 +55,11 @@ try {
     console.log("applied", t.id, JSON.stringify((await api(`/v1/files/tenders/${t.id}/deal.json`)).body));
   }
 
-  if (step === "wait") { // until the apply job wrote application.md (a few minutes)
+  if (step === "wait") { // until the apply run ended (a few minutes): application.md can appear before the drafts
+    const run = (await api(`/v1/files/tenders/${tender()}/deal.json`)).body?.run;
     for (let i = 0; i < 90; i++) {
-      if ((await api(`/v1/files/tenders/${tender()}/application.md`)).status === 200) break;
+      const { status, body } = await api(`/v1/agent/runs/${run}`);
+      if (status !== 200 || !["running", "waiting"].includes(body?.status)) { console.log("run", status, body?.status); break; }
       await sleep(10_000);
     }
     await page.goto(`${APP}/#/tenders/${tender()}/application`); await sleep(2500); await shot("2-application");
@@ -80,7 +89,8 @@ try {
 
   if (step === "submit") { // Let the agent submit, and answer its questions as the user would
     await page.goto(`${APP}/#/tenders/${tender()}/application`); await sleep(2500);
-    await page.getByRole("button", { name: /^Let the agent (submit|try again)/ }).first().click();
+    const start = page.getByRole("button", { name: /^Let the agent (submit|try again)/ });
+    if (await start.count()) await start.first().click(); // else a run is already live: answer its question
     let free = process.env.ANSWER ?? "yes, go on and upload them as they are: this is the mock portal";
     for (let t = 0, k = 0; t < 600; t++) {
       await sleep(2000);
@@ -103,7 +113,7 @@ try {
       if (a === null) { console.log("  -> a question this script can't answer: answer it in the app"); break; }
       if (a === free) free = null;
       await page.locator("#ap-answer").fill(a);
-      await page.getByRole("button", { name: "Send" }).click();
+      await page.getByRole("button", { name: "Send", exact: true }).click();
       console.log(`  -> ${secret ? "[secret]" : a}`);
       await sleep(1500);
     }
