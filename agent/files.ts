@@ -51,6 +51,10 @@ export function fileApi(org: string, base = process.env.TENDORA_API_URL ?? "", k
       const type = typeof content !== "string" ? "application/octet-stream" : path.endsWith(".json") ? "application/json" : "text/markdown";
       await call("PUT", `/files/${encode(path)}`, { body: content, type });
     },
+    async saveQualification(tender: string, id: string, report: { report: string; sources: string[] }): Promise<{ path: string; metering: string }> {
+      const path = `/tenders/${encodeURIComponent(tender)}/qualifications/${encodeURIComponent(id)}`;
+      return (await call("PUT", path, { body: JSON.stringify(report), type: "application/json" })).json();
+    },
     /** POST /tenders creates the id, the row and tenders/<id>/tender.md; we then write its content. */
     async createTender(title: string, content: (id: string) => string): Promise<{ id: string; path: string }> {
       const created = await (await call("POST", "/tenders", { body: JSON.stringify({ title }), type: "application/json" })).json();

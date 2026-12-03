@@ -7,10 +7,11 @@ if (!URL_ || !KEY) throw new Error("SUPABASE_URL and SUPABASE_SECRET_KEY must be
 const BUCKET = "org-files";
 
 /** Throws on any error except a missing object, which comes back as `undefined`. */
-async function sb(path: string, init: RequestInit = {}): Promise<Response | undefined> {
+async function sb(path: string, init: RequestInit = {}, ignoreExistingObject = false): Promise<Response | undefined> {
   const res = await fetch(URL_ + path, { ...init, headers: { apikey: KEY, authorization: `Bearer ${KEY}`, ...init.headers } });
   if (res.ok) return res;
   const text = await res.text();
+  if (ignoreExistingObject && (res.status === 409 || (res.status === 400 && /"Duplicate"|"ResourceAlreadyExists"|"Asset Already Exists"/i.test(text)))) return undefined;
   if (res.status === 404 || text.includes('"NoSuchKey"')) return undefined; // Storage answers a missing object with 400 + NoSuchKey
   throw new Error(`supabase ${init.method ?? "GET"} ${path.split("?")[0]}: ${res.status} ${text}`);
 }
@@ -36,6 +37,14 @@ export async function readFile(org: string, path: string): Promise<string | unde
 
 export async function writeFile(org: string, path: string, data: Blob | string | Buffer, type = "text/markdown; charset=utf-8") {
   await sb(`/storage/v1/object/${BUCKET}/${objectPath(org, path)}`, { method: "POST", headers: { "content-type": type, "x-upsert": "true" }, body: data });
+}
+
+/** Create an immutable file. False means a competing or repeated write already created it. */
+export async function createFile(org: string, path: string, data: string, type: string): Promise<boolean> {
+  const res = await sb(`/storage/v1/object/${BUCKET}/${objectPath(org, path)}`, {
+    method: "POST", headers: { "content-type": type }, body: data,
+  }, true);
+  return res !== undefined;
 }
 
 /** True if the file existed. */

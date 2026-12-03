@@ -58,13 +58,17 @@ app.post("/agent/chat", json(z.object({ org, session: z.string().min(1).max(128)
   return c.json({ reply: await chat(org, session, text) });
 });
 
-// A tender search, the application for one tender, or its submission, in the background; poll GET /agent/runs/:id.
-const runBody = z.object({ org, job: z.enum(["search", "apply", "submit"]).default("search"), tender: tender.optional() })
-  .refine((b) => b.job === "search" || b.tender, { path: ["tender"], message: "required when job is apply or submit" });
+// A search or a job for one tender, in the background. Poll GET /agent/runs/:id.
+const runBody = z.object({ org, job: z.enum(["search", "apply", "submit", "qualification"]).default("search"), tender: tender.optional() })
+  .superRefine(({ job, tender }, ctx) => {
+    if (job === "search" || tender) return;
+    ctx.addIssue({ code: "custom", path: ["tender"], message: job === "qualification"
+      ? "required when job is qualification" : "required when job is apply or submit" });
+  });
 app.post("/agent/runs", json(runBody), async (c) => {
   const { org, job, tender } = c.req.valid("json");
   await requireOrg(org);
-  if (job === "apply") await requireFile(org, `tenders/${tender}/tender.md`, `unknown tender ${tender}`);
+  if (job === "apply" || job === "qualification") await requireFile(org, `tenders/${tender}/tender.md`, `unknown tender ${tender}`);
   if (job === "submit") await requireApproved(org, tender!);
   return c.json(startRun(org, job, job === "search" ? undefined : tender), 202);
 });

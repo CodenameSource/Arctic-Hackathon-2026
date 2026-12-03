@@ -2,7 +2,7 @@
 // signup → status → sections → documents → complete → verify, plus auth, revisions, idempotency, errors and org scoping.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 
 if (!process.env.SUPABASE_SECRET_KEY) { // local stack keys are the same on every machine and not secret
@@ -15,9 +15,22 @@ process.env.INTERNAL_API_KEY = "internal-check-key-0123456789abcdef";
 // CREEM, stubbed: the product's price and checkouts; webhooks are signed here with the test secret.
 Object.assign(process.env, { CREEM_API_KEY: "creem_test_check", CREEM_PRODUCT_ID: "prod_check", CREEM_WEBHOOK_SECRET: "whsec_check", APP_URL: "http://localhost:5173", FREE_MESSAGES: "1" });
 const checkouts: any[] = [], realFetch = globalThis.fetch;
+const qualificationEvents: { name: string; event_id: string; customer_id: string; timestamp: string }[] = [];
+let meterOffline = false;
+let failQualificationSave = false;
+delete process.env.CREEM_QUALIFICATION_TEST_API_KEY;
 globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
   const u = String(url);
+  if (failQualificationSave && init?.method === "POST" && u.includes("/storage/v1/object/") && u.includes("/qualifications/"))
+    return new Response(null, { status: 503 });
   if (!u.startsWith("https://test-api.creem.io/")) return realFetch(url, init);
+  if (u.endsWith("/v1/events/ingest")) {
+    assert.equal(new Headers(init?.headers).get("x-api-key"), "creem_test_qualification_check");
+    const { events } = JSON.parse(String(init?.body));
+    qualificationEvents.push(...events);
+    return meterOffline ? new Response(null, { status: 503 })
+      : Response.json({ accepted: 1, event_ids: [events[0].event_id] }, { status: 202 });
+  }
   assert.equal(new Headers(init?.headers).get("x-api-key"), "creem_test_check");
   if (u.includes("/v1/products?product_id=prod_check")) return Response.json({ id: "prod_check", price: 4900, currency: "EUR", billing_period: "every-month" });
   checkouts.push(JSON.parse(String(init?.body)));
@@ -241,6 +254,48 @@ assert.equal((await hook(completed)).status, 200, "a retried delivery is harmles
 assert.deepEqual((await call("GET", "/v1/onboarding", { key: k })).body.billing,
   { status: "active", paid: true, paywall: false, price: "€49 / month", checkout: "POST /v1/billing/checkout" });
 assert.equal((await call("POST", "/v1/billing/checkout", { key: k })).body.error.code, "already_subscribed");
+
+// Qualification saves are immutable and scoped to the org. CREEM receives only saved assessments.
+const qualification = `/v1/tenders/${tender.id}/qualifications/${randomUUID()}`;
+const report = { report: "Synthetic evidence-backed qualification", sources: ["https://notice.example/tender"] };
+const save = (path: string, value: object = report) => call("PUT", path, { headers: agent, json: value });
+const replay = (path: string, key = k) => call("POST", `${path}/meter`, { key });
+process.env.CREEM_QUALIFICATION_TEST_API_KEY = "creem_test_qualification_check";
+assert.equal((await call("PUT", qualification, { key: k, json: report })).status, 403);
+assert.equal((await save(qualification, { ...report, sources: [] })).status, 400);
+assert.equal((await replay(qualification)).status, 404);
+failQualificationSave = true;
+assert.equal((await save(qualification)).status, 500);
+failQualificationSave = false;
+assert.equal(qualificationEvents.length, 0, "failed and unsaved assessments produce no events");
+
+meterOffline = true;
+const saved = await save(qualification);
+assert.equal(saved.status, 201);
+assert.equal(saved.body.metering, "pending");
+const savedPath = `/v1/files/${saved.body.path}`;
+const savedReport = await call("GET", savedPath, { key: k });
+assert.deepEqual([savedReport.body.report, savedReport.body.sources], [report.report, report.sources]);
+assert.equal((await call("GET", savedPath, { key: other })).status, 404);
+assert.equal((await replay(qualification, other)).status, 404);
+assert.equal((await call("DELETE", savedPath, { key: k })).status, 409);
+
+meterOffline = false;
+const [retried, repeated] = await Promise.all([
+  replay(qualification), save(qualification, { ...report, report: "Do not replace the first save" }),
+]);
+assert.deepEqual([retried.status, retried.body.metering, repeated.status, repeated.body.metering], [200, "reported", 200, "reported"]);
+assert.deepEqual((await call("GET", savedPath, { key: k })).body, savedReport.body);
+assert.deepEqual(qualificationEvents, Array(3).fill({
+  name: "qualification.completed", event_id: savedReport.body.event_id,
+  customer_id: `cust_${run}`, timestamp: savedReport.body.completed_at,
+}));
+process.env.CREEM_QUALIFICATION_TEST_API_KEY = "creem_live_check";
+assert.equal((await replay(qualification)).body.metering, "pending");
+delete process.env.CREEM_QUALIFICATION_TEST_API_KEY;
+assert.equal((await replay(qualification)).body.metering, "disabled");
+assert.equal(qualificationEvents.length, 3);
+
 // paid: the same calls pass the gate (the chat then finds no agent here)
 assert.equal((await call("POST", "/v1/agent/chat", { key: k, json: { text: "hi" } })).body.error.code, "agent_offline");
 assert.equal((await putFile(`tenders/${tender.id}/deal.json`, '{"stage":"preparing"}')).status, 200);

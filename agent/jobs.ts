@@ -6,6 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileApi } from "./files.ts";
 import type { FileApi } from "./files.ts";
 import { applyPrompt, searchPrompt, submitPrompt } from "./prompts.ts";
+import { qualify } from "./qualification.ts";
 import { STATE_DIR, runAgent } from "./runtime.ts";
 import type { RunResult } from "./runtime.ts";
 import { Submit } from "./submit.ts";
@@ -49,10 +50,11 @@ export function chat(org: string, session: string, text: string): Promise<string
 }
 
 // ── background runs ──
-export type Job = "search" | "apply" | "submit";
+export type Job = "search" | "apply" | "submit" | "qualification";
 export type Run = {
   id: string; org: string; job: Job; tender?: string; status: "running" | "waiting" | "done" | "failed"; started: string; ended?: string;
   summary?: string; errors?: string[]; costUsd?: number; turns?: number; files: string[]; retries?: number;
+  metering?: string;
   question?: Question; log?: string[]; // submit runs: the open question (while waiting) and public progress lines
 };
 const runs = new Map<string, Run>(); // in memory, lost on restart; fine while runs take minutes
@@ -95,9 +97,18 @@ export function startRun(org: string, job: Job = "search", tender?: string): Run
 
 /** One attempt. True when it failed before the agent spent anything, so trying again is free. */
 async function attempt(run: Run): Promise<boolean> {
+  const files = fileApi(run.org);
+  if (run.job === "qualification") {
+    const { res, saved, failure } = await qualify(run.org, run.tender!, run.id, files);
+    Object.assign(run, {
+      status: saved ? "done" : "failed", costUsd: res.costUsd, turns: res.turns,
+      errors: failure ? [failure] : res.errors,
+      ...(saved ? { files: [saved.path], metering: saved.metering } : {}),
+    });
+    return !res.ok && res.turns === 0 && !res.costUsd;
+  }
   const today = new Date().toISOString().slice(0, 10);
   const prompt = run.job === "apply" ? applyPrompt(today, run.tender!) : run.job === "submit" ? submitPrompt(today, run.tender!) : searchPrompt(today);
-  const files = fileApi(run.org);
   const abort = new AbortController();
   const submit = run.job === "submit" ? new Submit(run, files, run.tender!, abort) : undefined;
   if (submit) submits.set(run.id, submit);
