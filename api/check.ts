@@ -13,7 +13,7 @@ delete process.env.AGENT_API_URL;
 process.env.WHATSAPP_NUMBER = "15550001111";
 process.env.INTERNAL_API_KEY = "internal-check-key-0123456789abcdef";
 // CREEM, stubbed: the product's price and checkouts; webhooks are signed here with the test secret.
-Object.assign(process.env, { CREEM_API_KEY: "creem_test_check", CREEM_PRODUCT_ID: "prod_check", CREEM_WEBHOOK_SECRET: "whsec_check", APP_URL: "http://localhost:5173" });
+Object.assign(process.env, { CREEM_API_KEY: "creem_test_check", CREEM_PRODUCT_ID: "prod_check", CREEM_WEBHOOK_SECRET: "whsec_check", APP_URL: "http://localhost:5173", FREE_MESSAGES: "1" });
 const checkouts: any[] = [], realFetch = globalThis.fetch;
 globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
   const u = String(url);
@@ -200,9 +200,11 @@ assert.deepEqual((await call("GET", "/v1/onboarding", { key: k })).body.document
 assert.deepEqual((await call("GET", "/v1/onboarding", { key: k })).body.billing,
   { status: "none", paid: false, paywall: true, price: "€49 / month", checkout: "POST /v1/billing/checkout" });
 assert.equal((await call("GET", "/v1/onboarding", { key: other })).body.billing.paywall, false, "no tender yet: free");
+// chat: FREE_MESSAGES (1 here) more messages after the free search; linking WhatsApp stays free
+assert.equal((await call("POST", "/v1/agent/chat", { key: k, json: { text: "hi" } })).body.error.code, "agent_offline", "the free message passes the gate");
+assert.equal((await call("POST", "/v1/whatsapp", { key: k })).status, 201, "linking is free");
 const gated = async () => [
   (await call("POST", "/v1/agent/chat", { key: k, json: { text: "hi" } })),
-  (await call("POST", "/v1/whatsapp", { key: k })),
   (await call("POST", `/v1/tenders/${tender.id}/apply`, { key: k, json: {} })),
   { status: (await putFile(`tenders/${tender.id}/deal.json`, '{"stage":"preparing"}')).status, body: null },
 ];
@@ -244,7 +246,7 @@ assert.equal((await call("POST", "/v1/agent/chat", { key: k, json: { text: "hi" 
 assert.equal((await putFile(`tenders/${tender.id}/deal.json`, '{"stage":"preparing"}')).status, 200);
 // canceled → gated again; an older event doesn't undo it; a newer one does
 await hook({ id: "evt_2", eventType: "subscription.canceled", created_at: run + 2000, object: sub("canceled", run + 2000) });
-assert.equal((await call("POST", "/v1/whatsapp", { key: k })).status, 402);
+assert.equal((await call("POST", "/v1/agent/chat", { key: k, json: { text: "hi" } })).status, 402);
 await hook({ id: "evt_3", eventType: "subscription.paid", created_at: run + 1000, object: sub("active", run + 1000) });
 assert.equal((await call("GET", "/v1/onboarding", { key: k })).body.billing.status, "canceled", "stale event ignored");
 await hook({ id: "evt_4", eventType: "subscription.active", created_at: run + 3000, object: sub("active", run + 3000) });

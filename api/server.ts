@@ -208,6 +208,18 @@ const creem = (path: string, init: RequestInit = {}) =>
 async function paywall(org: Org): Promise<boolean> {
   return !PAID.has(org.plan_status) && (await db.select("tenders", `org_id=eq.${org.id}&select=id&limit=1`)).length > 0;
 }
+// After the free search the agent still answers FREE_MESSAGES messages (app chat and WhatsApp together), then the plan is needed.
+const FREE_MESSAGES = Number(env.FREE_MESSAGES ?? 10);
+const USAGE = "billing/free-messages.txt";
+/** Counts one message; 402 once the org is past the free search and has used its free messages. */
+async function freeMessage(org: Org, message: string) {
+  if (org.internal || !(await paywall(org))) return;
+  // ponytail: a counter in an org file, no migration; two messages at the same moment can both pass as the last free one
+  const used = Number(await db.readFile(org.id, USAGE)) || 0;
+  if (used >= FREE_MESSAGES) throw new ApiError(402, "payment_required", message,
+    "POST /v1/billing/checkout and give your user the checkout_url. When GET /v1/onboarding shows billing.paid: true, retry this call.");
+  await db.writeFile(org.id, USAGE, String(used + 1), "text/plain; charset=utf-8");
+}
 async function requirePaid(org: Org) {
   if (org.internal) return; // our org agent: it acts on gated requests (chat, WhatsApp) or runs the free search
   if (await paywall(org)) throw new ApiError(402, "payment_required",
@@ -369,7 +381,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     }
     const [org] = await db.select("orgs", `whatsapp=eq.${phone}&select=id,name,plan_status`);
     if (!org) throw new ApiError(404, "not_linked", "This number isn't linked to a company.", "Create a WhatsApp link in Crispy Tenders Settings, or ask your agent for one.");
-    if (await paywall(org)) throw new ApiError(402, "payment_required", "Your free search is done. Subscribe in Crispy Tenders (Settings → Plan) to keep chatting with your agent here.");
+    await freeMessage(org, `Your ${FREE_MESSAGES} free messages are used up. Subscribe in Crispy Tenders (Settings → Plan) to keep chatting with your agent here.`);
     return [200, { org: org.id, name: org.name, linked: false }];
   }
 
@@ -404,7 +416,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
   }
   // The org agent (#22) for the app: one chat turn in the org's "app" thread. Unset AGENT_API_URL: 503, the app says so.
   if (m === "POST" && p === "/v1/agent/chat") {
-    await requirePaid(org);
+    await freeMessage(org, `Your ${FREE_MESSAGES} free messages with the agent are used up. Chatting needs a Crispy Tenders subscription.`);
     const text = String((await json(req)).text ?? "").trim();
     if (!text || text.length > 8000) throw bad("invalid_request", "text is required (up to 8,000 characters).");
     if (!env.AGENT_API_URL) throw agentOffline();
@@ -472,8 +484,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     return [204, ""];
   }
 
-  if (m === "POST" && p === "/v1/whatsapp") {
-    await requirePaid(org);
+  if (m === "POST" && p === "/v1/whatsapp") { // linking is free; the messages count against FREE_MESSAGES
     if (!/^\d{6,20}$/.test(env.WHATSAPP_NUMBER ?? "")) throw new ApiError(503, "whatsapp_unavailable", "WhatsApp isn't set up on this server yet.", null, true, 3600);
     const code = randomBytes(6).toString("base64url"), expires = iso(Date.now() + WA_TTL);
     await db.update("orgs", `id=eq.${org.id}`, { whatsapp_code_hash: sha(code), whatsapp_code_expires_at: expires });
