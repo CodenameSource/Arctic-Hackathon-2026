@@ -118,9 +118,13 @@ body.pointer { cursor: default; }
 .mid { font-weight: 400; font-size: 64px; line-height: 1; letter-spacing: -.035em; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--ink-2); }
 .num p { margin: 18px 0 0; font-size: 26px; line-height: 1.4; color: var(--muted); max-width: 15em; }
 .num .mid + p { margin-top: 10px; }
-/* the takeaway lands last, as a box like the step cards */
-.kicker { margin: auto 0 0; display: flex; align-items: baseline; gap: .4em; padding: 30px 40px; font-size: 48px; line-height: 1.15; letter-spacing: -.025em; color: var(--muted);
-  background: var(--card-bg); border: var(--card-border) solid var(--card-edge); border-radius: var(--card-radius); box-shadow: var(--card-shadow); opacity: 0; }
+.s-nums .h2 em { font-style: normal; color: var(--electric); }
+.num .per { margin-bottom: 14px; font: 400 15px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--electric); opacity: 0; }
+.on .num .per { animation: fadeup .8s var(--ease) 2.4s forwards; }
+.num p.sum { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--rule); font-size: 22px; color: var(--ink-2); opacity: 0; }
+.on .num p.sum { animation: fadeup .8s var(--ease) 3.9s forwards; }
+/* the takeaway lands last, right under the figures */
+.kicker { margin: 72px 0 0; display: flex; align-items: baseline; gap: .4em; font-size: 56px; line-height: 1.15; letter-spacing: -.025em; color: var(--ink-2); opacity: 0; }
 .kicker b { font-weight: 600; color: var(--electric); }
 .on .kicker { animation: deal .9s var(--soft) 4.3s both; --dy: 60px; }
 .src { position: absolute; left: 144px; bottom: 44px; margin: 0; font: 400 14px/1.4 var(--mono); color: var(--g2); }
@@ -339,7 +343,7 @@ body, #stage { transition: background-color .5s var(--ease-io); }
 
 @media (prefers-reduced-motion: reduce) {
   .slide, .slide.on, .slide.out { transition: none; transform: none; }
-  .on .m > span, .on .fade, .on .num + .num::before, .on .stat > *, .on .kicker, .on .card, .on .card *, .on .crew .card, .on .wires > path { animation-duration: .01s; animation-delay: 0s; animation-iteration-count: 1; }
+  .on .m > span, .on .fade, .on .num + .num::before, .on .stat > *, .on .num .per, .on .num p.sum, .on .kicker, .on .card, .on .card *, .on .crew .card, .on .wires > path { animation-duration: .01s; animation-delay: 0s; animation-iteration-count: 1; }
 }
 
 
