@@ -14,6 +14,7 @@ Paths in the API are relative to the org's folder:
 ```
 profile.md                         company profile
 search-terms.md                    markets and search terms the org agent derived from the profile
+buyers/<slug>.md                   one buyer's past contract awards, the basis of its tenders' chance
 documents/<id>/<filename>          deal room: company documents
 tenders/<id>/tender.md             tender details, requirements, stage
 tenders/<id>/source/<filename>     notice and tender documents we fetched
