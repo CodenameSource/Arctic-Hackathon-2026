@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Crispy Tenders · NS27 Arctic Express</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 7' shape-rendering='crispEdges'%3E%3Cpath fill='%23000114' d='M0 0h7v2H4v5H3V2H0z'/%3E%3Cpath fill='%232f0ac2' d='M2 5h3v2H2z'/%3E%3C/svg%3E" />
+  <link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="deck.css" />
+</head>
+<body>
+<div id="stage">
+
+  <!-- 1 · claim -->
+  <section class="slide s-claim" data-name="claim">
+    <header class="hdr"><span class="logo"><i class="mark"></i>Crispy Tenders</span><span class="label">NS27 Arctic Express · 3 to 6 Dec</span></header>
+    <div class="claim">
+      <h1 class="h1"><span class="m"><span>Win public contracts</span></span><span class="m" style="--i:1"><span>in <em>any country.</em></span></span></h1>
+      <p class="lede fade" style="--d:.55s">We watch tender portals worldwide, tell you which ones you can win, what each one requires, and do the paperwork with you.</p>
+    </div>
+  </section>
+
+  <!-- 2 · numbers -->
+  <section class="slide s-nums" data-name="numbers">
+    <header class="hdr"><span class="logo"><i class="mark"></i>Crispy Tenders</span><span class="label">The market</span></header>
+    <h2 class="h2"><span class="m"><span>Public money, barely contested.</span></span></h2>
+    <div class="nums">
+      <div class="num fade" style="--d:.25s">
+        <b class="big"><span data-count="5" data-pre="$" data-post="T+">$5T+</span></b>
+        <p>in public contracts last year.</p>
+      </div>
+      <div class="num fade" style="--d:.4s">
+        <b class="big">60–70%</b>
+        <p>of tenders sit only on national or local portals.</p>
+      </div>
+      <div class="num fade" style="--d:.55s">
+        <b class="mid">$12–42K</b>
+        <p>a year just for tender alerts in the US.</p>
+        <b class="mid">$1.5–5K</b>
+        <p>expert fees per bid.</p>
+      </div>
+    </div>
+    <p class="kicker fade" style="--d:.9s">Few find them, so few bid: 28% of EU contracts got a single bid in 2024. <b>Crispy Tenders finds them all, and bids with you.</b></p>
+    <p class="src">European Commission · GAO, FY2025 · Jorpex · Single Market Scoreboard 2024 · Fed-Spend · WinAContract · Caneva</p>
+  </section>
+
+  <!-- 3 · live demo -->
+  <section class="slide s-demo" data-name="demo">
+    <header class="hdr"><span class="logo"><i class="mark"></i>Crispy Tenders</span><span class="label live"><i class="sq"></i>Live demo</span></header>
+    <div class="demo-body">
+      <div class="rail">
+        <h2 class="h3"><span class="m"><span>One prompt to</span></span><span class="m" style="--i:1"><span>an application.</span></span></h2>
+        <ol class="steps fade" style="--d:.3s">
+          <li><span class="n">01</span><b>Paste one prompt</b></li>
+          <li><span class="n">02</span><b>See what you can win</b></li>
+          <li><span class="n">03</span><b>Know what is missing</b></li>
+          <li><span class="n">04</span><b>The agent closes a gap</b></li>
+          <li><span class="n">05</span><b>Apply</b></li>
+          <li><span class="n">06</span><b>Track the deal</b></li>
+        </ol>
+        <div class="run fade" style="--d:.45s">
+          <button type="button" class="btn" id="run">Run the demo</button>
+          <button type="button" class="link" id="live-btn">Show a live session</button>
+        </div>
+      </div>
+      <div class="win app-win fade" style="--d:.2s">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="win-title">crispytenders · workspace</span><span class="win-state" id="demo-state">Connecting</span></div>
+        <div class="appview">
+          <iframe id="app" title="Crispy Tenders app" allow="clipboard-write"></iframe>
+          <video id="live" autoplay muted playsinline></video>
+          <div class="offline" id="offline">
+            <b class="if-down">Waiting for the app</b>
+            <code class="if-down">cd app &amp;&amp; npm run dev</code>
+            <small class="if-down">Then this window connects by itself.</small>
+            <b class="if-login">Log in to the app first</b>
+            <small class="if-login">Open localhost:5173 in this browser, log in with the demo account, then press 0 here.</small>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="chrome"><span class="timer" id="timer" hidden>3:00</span><span class="count" id="count">01 / 03</span></footer>
+</div>
+<script src="deck.js"></script>
+</body>
+</html>
