@@ -35,6 +35,7 @@ export class Submit {
   #browser?: Browser;
   #page?: Page;
   #dir?: string;
+  #uploads = 0; // one subfolder per uploaded file across the run, so the next upload never meets a folder already there
   #run: RunView; #files: FileApi; #tender: string; #abort: AbortController; #answerMs: number;
   /** Why the run ends early ("no answer"); the job reports it instead of the abort error. */
   failure?: string;
@@ -177,7 +178,7 @@ export class Submit {
     this.#dir ??= await mkdtemp(join(tmpdir(), "submit-"));
     const local: string[] = [];
     for (const path of clean) {
-      const dir = join(this.#dir, String(local.length)); // keep the file's own name: portals show it
+      const dir = join(this.#dir, String(this.#uploads++)); // keep the file's own name: portals show it
       await mkdir(dir);
       await writeFile(join(dir, basename(path)), await this.#files.download(path));
       local.push(join(dir, basename(path)));

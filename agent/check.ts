@@ -216,6 +216,8 @@ assert.deepEqual([slow.failure, abort.signal.aborted], ["no answer", true]);
       assert.equal((await go("select", { ref: ref("combobox", "Lot"), values: ["2"] })).error, false);
       await files.write("tenders/t9/drafts/cover-letter.md", "Dear buyer");
       assert.equal((await go("upload", { ref: ref("button", "Cover letter"), files: ["tenders/t9/drafts/cover-letter.md"] })).error, false);
+      // a second upload in the same run (the e2e run failed here with EEXIST on the temp folder)
+      assert.equal((await go("upload", { ref: ref("button", "Cover letter"), files: ["tenders/t9/drafts/cover-letter.md"] })).error, false);
       assert.match((await go("click", { ref: ref("button", "Send bid"), final: true })).text, /^refused/);
       answerNext("yes");
       assert.match((await go("ask_user", { text: "Send?", kind: "confirm" })).text, /^yes/);
