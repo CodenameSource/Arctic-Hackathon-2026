@@ -28,11 +28,11 @@ export function agentState(me: Onboarding, tenders: number): AgentState {
   }
   if (s?.state === "unreachable") return {
     line: "Agent not answering", color: ORANGE, working: false, ok: false,
-    empty: { title: "Your agent isn't answering", text: "A search started, but the agent can't be reached right now. We check again in a moment." },
+    empty: { title: "Your agent isn't answering", text: "Your first search started, but the agent can't be reached right now. We check again in a moment." },
   }
   if (s?.state === "failed") return {
     line: "Search failed", color: ORANGE, working: false, ok: false,
-    empty: { title: "The search failed", text: s.error ? `The agent stopped: ${s.error}` : "The agent stopped before it found anything." },
+    empty: { title: "Your first search failed", text: s.error ? `The agent stopped: ${s.error}` : "The agent stopped before it found anything." },
   }
   if (!s || s.state === "starting") return {
     line: "Starting the search", color: ORANGE, working: true, ok: false,
@@ -44,6 +44,6 @@ export function agentState(me: Onboarding, tenders: number): AgentState {
   }
   return {
     line: tenders ? "Up to date" : "No matches yet", color: INK, working: false, ok: true,
-    empty: { title: "No matching tenders yet", text: "The last search found nothing that fits your profile. Paid plans search again every day." },
+    empty: { title: "No matching tenders yet", text: "Your first search found nothing that fits your profile." },
   }
 }

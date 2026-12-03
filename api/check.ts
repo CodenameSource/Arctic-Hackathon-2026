@@ -24,7 +24,7 @@ globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
   return Response.json({ id: "ch_check", mode: "test", checkout_url: "https://creem.io/test/checkout/prod_check/ch_check" });
 }) as typeof fetch;
 process.env.SEND_EMAIL = "off"; // test addresses must not get real mail through our SMTP
-const { handler, searchAgain } = await import("./server.ts");
+const { handler } = await import("./server.ts");
 const db = await import("./db.ts");
 const server = createServer(handler).listen(0, "127.0.0.1");
 await new Promise((r) => server.once("listening", r));
@@ -431,10 +431,8 @@ assert.equal((await internal({ phone, text: "hi" })).status, 404, "unlinked");
 // the first search: the API keeps the run id and asks the agent how it goes; a lost run without tenders starts over
 const searchRuns: Record<string, object> = {};
 let searchReply = 403, agentDown = false;
-const searchPosts: string[] = [];
 const searchAgent = createServer(async (req, res) => {
   let b = ""; for await (const c of req) b += c;
-  if (req.method === "POST") searchPosts.push(JSON.parse(b).org);
   if (req.method === "POST") return void res.writeHead(searchReply).end(JSON.stringify(searchReply < 300 ? { id: "q1", status: "running" } : { error: "no" }));
   if (agentDown) return void res.writeHead(502).end("{}");
   const found = searchRuns[req.url!.split("/")[3]];
@@ -470,18 +468,6 @@ assert.equal((await until("running")).state, "running", "handed over again");
 await db.update("orgs", `id=eq.${otherOrg.id}`, { search_run: null, search_started_at: new Date(Date.now() - 10 * 60_000).toISOString() });
 assert.equal((await search()).state, "starting");
 assert.equal((await until("running")).run, "q1", "handed over again");
-// repeat searches: a paid org searches again once its last search is a day old; a free one gets the first search only
-const posts = () => searchPosts.filter((o) => o === otherOrg.id).length, before = posts();
-await db.update("orgs", `id=eq.${otherOrg.id}`, { search_started_at: new Date(Date.now() - 25 * 3_600_000).toISOString() });
-await searchAgain();
-assert.equal(posts(), before, "free plan: no repeat search");
-await db.update("orgs", `id=eq.${otherOrg.id}`, { plan_status: "active" });
-await searchAgain();
-assert.equal(posts(), before + 1, "paid and a day old: searches again");
-const repeat = await search();
-assert.deepEqual([repeat.state, repeat.run, Date.now() - Date.parse(repeat.started_at) < 60_000], ["running", "q1", true]);
-await searchAgain();
-assert.equal(posts(), before + 1, "not due again yet");
 searchAgent.close();
 
 // signup rate limit: 5 per hour per IP (4 used above)

@@ -166,14 +166,9 @@ async function orgStatus(org: Org) {
 /** First complete profile: the org agent's first search (#8 / #22). Runs once per org, once an agent is connected. */
 async function onComplete(org: Org) {
   if (!env.AGENT_API_URL) return; // not claimed: the search starts on the first status read after the agent is connected
+  const [first] = await db.update("orgs", `id=eq.${org.id}&search_started_at=is.null`, { search_started_at: iso(Date.now()), search_run: null, search_error: null });
+  if (!first) return;
   // No email here: the signup email already holds a login link, and the built-in mail allows 2 an hour.
-  await startSearch(org, "search_started_at=is.null");
-}
-
-/** Claims a search while `claim` (an orgs filter) still holds, so two API processes or reads never start two, then hands it to the agent. */
-async function startSearch(org: Org, claim: string) {
-  const [claimed] = await db.update("orgs", `id=eq.${org.id}&${claim}`, { search_started_at: iso(Date.now()), search_run: null, search_error: null });
-  if (!claimed) return;
   try {
     await db.update("orgs", `id=eq.${org.id}`, { search_run: await handOver(org) });
   } catch (e) {
@@ -184,25 +179,8 @@ async function startSearch(org: Org, claim: string) {
   }
 }
 
-/** Repeat searches: a paid org searches again once its last search is SEARCH_EVERY_HOURS old (default 24, 0 turns it off).
- *  The first search is free; later ones come with the plan. Checked every 15 minutes, and by the check script. */
-let sweeping = false;
-export async function searchAgain() {
-  const hours = Number(env.SEARCH_EVERY_HOURS ?? 24);
-  if (!env.AGENT_API_URL || !(hours > 0) || sweeping) return;
-  sweeping = true;
-  try {
-    const due = await db.select("orgs", `search_run=not.is.null&search_started_at=lt.${db.q(iso(Date.now() - hours * 3_600_000))}&plan_status=in.(${[...PAID].join(",")})&select=*`);
-    for (const org of due) {
-      log({ org: org.id, search: "again", last: org.search_started_at });
-      await startSearch(org, `search_started_at=eq.${db.q(org.search_started_at)}`);
-    }
-  } finally { sweeping = false; }
-}
-setInterval(() => void searchAgain().catch((e) => log({ searchAgain: String(e) })), 15 * 60_000).unref();
-
 const HANDOVER_MS = 3 * 60_000;
-/** The latest search as the app shows it: null until the profile is complete. Asks the org agent for the run's state. */
+/** The first search as the app shows it: null until the profile is complete. Asks the org agent for the run's state. */
 type Search = { state: "offline" | "starting" | "running" | "done" | "failed" | "unreachable"; run?: string; started_at?: string; ended_at?: string; found?: number; error?: string };
 async function searchStatus(org: Org, complete: boolean): Promise<Search | null> {
   if (!complete) return null;
@@ -239,7 +217,7 @@ const agentHeaders = () => ({ "content-type": "application/json", ...(env.AGENT_
 
 class SearchRefused extends Error {}
 
-/** Hand a search to the org agent, which runs it in the background and retries it there. A few tries if it is down.
+/** Hand the first search to the org agent, which runs it in the background and retries it there. A few tries if it is down.
  *  Returns the run id; throws SearchRefused if the agent says no (bad key, unknown org), an Error if it never answers. */
 async function handOver(org: Org): Promise<string> {
   for (const wait of [0, 5_000, 30_000]) {

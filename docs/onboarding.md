@@ -49,7 +49,7 @@ Status is computed from `profile.md` and the documents table: no separate state.
 `revision`: first 16 hex characters of SHA-256 over the section content.
 `complete` = every required section `done` (required list in `setup.md`).
 
-`search`: the latest search on the org agent, `null` until `complete`. The first search starts on `complete`; paid orgs search again every `SEARCH_EVERY_HOURS` (24). The API keeps the run id (`orgs.search_run`) and asks the agent for its state on each read:
+`search`: the first search on the org agent, `null` until `complete`. The API keeps the run id (`orgs.search_run`) and asks the agent for its state on each read:
 
 | `state` | Means |
 |---|---|

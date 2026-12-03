@@ -17,7 +17,6 @@ SUPABASE_URL=… SUPABASE_SECRET_KEY=… node api/server.ts   # :8789; GET /setu
 | `WHATSAPP_NUMBER` | our WhatsApp number, digits (`15552044034`); unset: `POST /v1/whatsapp` answers `whatsapp_unavailable` |
 | `CREEM_API_KEY`, `CREEM_PRODUCT_ID`, `CREEM_WEBHOOK_SECRET` | the plan ([architecture.md](../docs/architecture.md#creem-test-mode)); unset: `POST /v1/billing/checkout` answers `billing_unavailable` |
 | `INTERNAL_API_KEY` | org agents and the WhatsApp bridge (`POST /internal/whatsapp`): this key + `X-Org-Id` act as that org. At least 32 characters; unset: disabled |
-| `SEARCH_EVERY_HOURS` | repeat searches: a paid org searches again once its last search is this old, checked every 15 minutes. Default 24, `0` turns them off. The first search is free and the only one without a plan |
 | `PORT`, `HOST`, `SIGNUPS_PER_HOUR`, `LOG_REQUESTS` | 8789, 127.0.0.1, 5, off |
 
 The app (`app/`, `npm run dev`) mounts this server on its own origin. Browser logins: `POST /v1/login {email}` sends a Supabase magic link to an org's signup email; the session's access token is then the bearer (refresh: `POST /v1/session/refresh`). `GET /v1/tenders` returns every tender with its `deal.json`, `/v1/keys` lists, creates and revokes keys, `POST /v1/agent/chat {text}` forwards one turn to the org agent. After the first search, Apply, the agent chat and WhatsApp need a plan (`402 payment_required` → `POST /v1/billing/checkout`; `POST /webhooks/creem` sets it).
