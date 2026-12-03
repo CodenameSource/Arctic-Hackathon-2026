@@ -9,21 +9,22 @@ Learned from our other products: instant key on signup and errors that say what 
 |---|---|---|
 | 1 | `POST /v1/signup` → key at once, account unclaimed for 7 days | gives the email |
 | 2–4 | `GET /v1/onboarding` → fills `missing` sections, uploads documents | approves each section |
-| 5 | `POST /v1/signup/verify` with the emailed code | reads the code back |
+| 5 | asks the user to open the login link in the email | opens it: logged in, account claimed |
 | 6 | status `complete: true` → API starts the first search (#8) | logs in later with a magic link |
 
-Three human touches. Nothing waits on email: the code can come any time within 7 days.
+Three human touches. Nothing waits on email: the link can be opened any time within 7 days (a new one: log in at the app).
 
 ## Endpoints
 | Call | Returns |
 |---|---|
-| `POST /v1/signup {email, company, website}` | `201 {key, claimed: false, expires_at, message_for_user, next}`; known email: `409 email_taken`, code sent |
-| `POST /v1/signup/verify {code}` + bearer | `200 {claimed: true, next}`; without bearer: `201 {key}`, older keys revoked |
+| `POST /v1/signup {email, company, website}` | `201 {key, claimed: false, expires_at, message_for_user, next}`; known email: `409 email_taken`, login link sent |
+| `POST /v1/signup/verify {code}` + bearer | `200 {claimed: true, next}`; without bearer `{email, code}`: `201 {key}`, older keys revoked. |
 | `GET /v1/onboarding` | see Status |
 | `PUT /v1/profile/sections/{id} {content, revision}` | `200 {id, revision, next}`; stale `revision`: `409 revision_mismatch` |
 | `POST /v1/documents` multipart `file`, `kind` + `Idempotency-Key` | `201 {id, path, kind}`; same key again: `200`, same document |
 | `POST /v1/whatsapp` | `201 {link, expires_at, whatsapp, message_for_user, next}`: a `wa.me` link with a one-time code, valid 15 minutes |
 | `DELETE /v1/whatsapp` | `200 {whatsapp: null}` |
+| `POST /v1/billing/checkout` | `201 {checkout_url, message_for_user, next}`: CREEM checkout for the plan. After the first search, Apply, the agent chat and WhatsApp answer `402 payment_required` until it is paid ([architecture.md](architecture.md#creem-test-mode)) |
 
 **WhatsApp:** the phone that sends `link <code>` to our number is linked to the org (`orgs.whatsapp`), so nobody can claim a number they don't hold. One phone, one org: a new link moves it. The status shows `whatsapp`. The bridge asks `POST /internal/whatsapp {phone, text}` with `INTERNAL_API_KEY` → `{org, name, linked}`, or `404 not_linked`.
 
@@ -56,7 +57,9 @@ Status is computed from `profile.md` and the documents table: no separate state.
 Every error: `{"error":{"code","message","next","retryable","retry_after"}}`. A `401` without a key points `next` at `/setup.md`. Codes are listed in `setup.md`.
 
 ## Limits
-Signup: 5 per hour per IP. Verify: 5 tries per code, code valid 10 minutes. An expired or used-up code is replaced: verify answers `code_expired` and emails a new one. Uploads: 20 MB, allow-listed types.
+**Email:** Supabase Auth sends it through custom SMTP (Gmail, sender "Crispy Tenders", 20 an hour) and checks the codes: one email with a login link and a 6-digit code, valid 1 hour, single use. Opening the link or sending the code claims the account. Template and SMTP: Supabase dashboard → Authentication → Emails.
+
+Signup: 5 per hour per IP. Uploads: 20 MB, allow-listed types.
 
 ## Not now
 MCP (later: same handlers, OAuth with PKCE), saved logins, webhooks, multi-org keys.

@@ -1,15 +1,13 @@
 /* App state from the API: the org and its onboarding status, tenders (tender.md) and deals (deal.json). Tiny hash router. */
-import { createContext, useCallback, useContext, useEffect, useState } from "react"
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
-import { api, loggedIn } from "./api"
-import type { Deal, Stage, Tender } from "./data"
+import { api, ApiError, loggedIn } from "./api"
+import { parseApplication, parseSubmission } from "./application"
+import type { Application, Deal, DealFile, Stage, Submission, Tender } from "./data"
 import { parseTender } from "./tenders"
 
 export function useRoute() {
-  const read = () => {
-    if (window.location.hash) return window.location.hash.slice(1) || "/"
-    return new URLSearchParams(window.location.search).get("checkout") === "returned" ? "/settings" : "/"
-  }
+  const read = () => window.location.hash.slice(1) || "/"
   const [path, setPath] = useState(read)
   useEffect(() => {
     const on = () => { setPath(read()); window.scrollTo(0, 0) }
@@ -25,22 +23,36 @@ export type Onboarding = {
   complete: boolean; claimed: boolean; progress: { done: number; required: number }
   sections: Section[]; documents: { id: string; kind: string; name: string }[]; next: { call: string; say: string } | null
   whatsapp: string | null
+  /** paywall: the first search found tenders and there is no paid plan. checkout: null when CREEM isn't configured. */
+  billing: { status: string; paid: boolean; paywall: boolean; price: string | null; checkout: string | null }
 }
-type Row = { id: string; md: string; deal: Omit<Deal, "id" | "tenderId" | "drafts"> | null; files: string[] }
+type Row = { id: string; md: string; deal: DealFile | null; files: string[] }
+/** POST /v1/tenders/{id}/apply: the deal, and whether the org agent took the apply job. */
+export type Applied = { deal: DealFile; run: { id: string } | null; agent: "started" | "offline" | "failed" }
+/** POST /v1/tenders/{id}/submit: whether the org agent took the submit job. */
+export type Started = { run: { id: string } | null; agent: "started" | "offline" | "failed" }
 
 type Store = {
   ready: boolean; error: string | null
   me: Onboarding | null; tenders: Tender[]; deals: Deal[]
   reload: () => Promise<void>
-  apply: (tenderId: string, contact: string) => Promise<void>
+  paywall: boolean; setPaywall: (open: boolean) => void
+  /** Before a paid action: true (and the plan dialog opens) if the org needs the plan first. */
+  gate: () => boolean
+  apply: (tenderId: string, contact?: string) => Promise<Applied>
   move: (dealId: string, stage: Stage) => Promise<void>
+  approve: (dealId: string, file: string) => Promise<void>
+  approveAll: (dealId: string) => Promise<void>
+  submitted: (dealId: string, reference: string, at?: string) => Promise<void>
+  submit: (dealId: string) => Promise<Started>
   remove: (dealId: string) => Promise<Deal | undefined>
   restore: (deal: Deal) => Promise<void>
 }
 const Ctx = createContext<Store | null>(null)
 
 const dealPath = (tenderId: string) => `/v1/files/tenders/${encodeURIComponent(tenderId)}/deal.json`
-const putDeal = ({ id: _id, tenderId, drafts: _d, ...deal }: Deal) =>
+/** Writes every deal.json field back, known or not; only what the app derives from other files stays out. */
+const putDeal = ({ id: _id, tenderId, drafts: _d, application: _a, submission: _s, changed: _c, ...deal }: Deal) =>
   api(dealPath(tenderId), { method: "PUT", body: JSON.stringify({ ...deal, updated_at: new Date().toISOString() }), headers: { "content-type": "application/json" } })
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
@@ -49,16 +61,33 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [deals, setDeals] = useState<Deal[]>([])
   const [ready, setReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [paywall, setPaywall] = useState(() => new URLSearchParams(window.location.search).has("checkout"))
 
   const reload = useCallback(async () => {
     if (!loggedIn()) return setReady(true)
     try {
       const [status, { tenders: rows }] = await Promise.all([api<Onboarding>("/v1/onboarding"), api<{ tenders: Row[] }>("/v1/tenders")])
+      // Deals with an application.md or submission.md: read them, and when each file changed (a draft changed after its approval needs review again).
+      const live = rows.filter((r) => r.deal?.stage)
+      const has = (r: Row, name: string) => r.files.includes(`tenders/${r.id}/${name}`)
+      const read = <T,>(name: string, parse: (md: string) => T | null) => Promise.all(live.filter((r) => has(r, name))
+        .map((r) => api<string>(`/v1/files/tenders/${encodeURIComponent(r.id)}/${name}`)
+          .then((md) => [r.id, typeof md === "string" ? parse(md) : null] as const, () => [r.id, null] as const)))
+      const [listing, apps, subs] = await Promise.all([
+        live.some((r) => has(r, "application.md")) ? api<{ files: { path: string; updated: string }[] }>("/v1/files?prefix=tenders/") : { files: [] },
+        read("application.md", parseApplication), read("submission.md", parseSubmission),
+      ])
+      const app = new Map<string, Application | null>(apps), sub = new Map<string, Submission | null>(subs)
       setMe(status)
       setTenders(rows.map((r) => parseTender(r.id, r.md)).filter((t): t is Tender => !!t))
-      setDeals(rows.filter((r) => r.deal?.stage).map((r) => ({
-        ...r.deal!, id: r.id, tenderId: r.id, drafts: r.files.filter((f) => f.startsWith(`tenders/${r.id}/drafts/`)).length,
-      })).sort((a, b) => (b.applied_at ?? "").localeCompare(a.applied_at ?? "")))
+      setDeals(live.map((r) => {
+        const dir = `tenders/${r.id}/`
+        return {
+          ...r.deal!, id: r.id, tenderId: r.id, drafts: r.files.filter((f) => f.startsWith(`${dir}drafts/`)).length,
+          application: app.get(r.id) ?? null, submission: sub.get(r.id) ?? null,
+          changed: Object.fromEntries(listing.files.filter((f) => f.path.startsWith(dir)).map((f) => [f.path.slice(dir.length), f.updated])),
+        }
+      }).sort((a, b) => (b.applied_at ?? "").localeCompare(a.applied_at ?? "")))
       setError(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not reach Crispy Tenders")
@@ -76,25 +105,67 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return () => { window.clearInterval(t); window.removeEventListener("focus", on) }
   }, [reload])
 
+  useEffect(() => {
+    const on = () => { setPaywall(true); void reload() }
+    window.addEventListener("paywall", on)
+    return () => window.removeEventListener("paywall", on)
+  }, [reload])
+  const gate = useCallback(() => { if (!me?.billing.paywall) return false; setPaywall(true); return true }, [me])
+
   /** Optimistic: show it now, write it, roll back with a toast if the write fails. */
   const change = useCallback(async (next: (ds: Deal[]) => Deal[], write: () => Promise<unknown>) => {
     let before: Deal[] = []
     setDeals((ds) => { before = ds; return next(ds) })
     try { await write() } catch (e) {
       setDeals(before)
-      toast.error(e instanceof Error ? e.message : "Could not save. Try again.")
+      if (!(e instanceof ApiError && e.status === 402)) toast.error(e instanceof Error ? e.message : "Could not save. Try again.")
       throw e
     }
   }, [])
 
-  const apply = useCallback(async (tenderId: string, contact: string) => {
-    const deal: Deal = { id: tenderId, tenderId, stage: "preparing", contact: contact.trim() || undefined, applied_at: new Date().toISOString(), drafts: 0 }
-    await change((ds) => [deal, ...ds.filter((d) => d.id !== tenderId)], () => putDeal(deal))
-  }, [change])
-  const move = useCallback(async (dealId: string, stage: Stage) => {
-    const deal = deals.find((d) => d.id === dealId)
-    if (deal) await change((ds) => ds.map((d) => d.id === dealId ? { ...d, stage } : d), () => putDeal({ ...deal, stage }))
+  /** The API writes deal.json (an existing deal stays as is) and starts the org agent's apply job; again on a deal, it only restarts the job. */
+  const apply = useCallback(async (tenderId: string, contact = "") => {
+    const who = contact.trim() || undefined
+    const deal: Deal = deals.find((d) => d.id === tenderId)
+      ?? { id: tenderId, tenderId, stage: "preparing", contact: who, applied_at: new Date().toISOString(), drafts: 0, application: null, submission: null, changed: {} }
+    let out: Applied | undefined
+    await change((ds) => [deal, ...ds.filter((d) => d.id !== tenderId)],
+      async () => { out = await api<Applied>(`/v1/tenders/${encodeURIComponent(tenderId)}/apply`, { json: who ? { contact: who } : {} }) })
+    const res = out!
+    setDeals((ds) => ds.map((d) => d.id === tenderId ? { ...d, ...res.deal, run: res.run?.id ?? res.deal.run ?? d.run } : d))
+    return res
   }, [deals, change])
+  const update = useCallback(async (dealId: string, patch: (d: Deal) => Partial<DealFile>) => {
+    const deal = deals.find((d) => d.id === dealId)
+    if (!deal) return
+    const next = { ...deal, ...patch(deal) }
+    await change((ds) => ds.map((d) => d.id === dealId ? next : d), () => putDeal(next))
+  }, [deals, change])
+  const move = useCallback((dealId: string, stage: Stage) => update(dealId, () => ({ stage })), [update])
+  /** Never before the file's own time, so a client clock behind the server's doesn't make the draft look changed. */
+  const approve = useCallback((dealId: string, file: string) => update(dealId, (d) => ({
+    approved: [...(d.approved ?? []).filter((a) => a.file !== file), { file, at: new Date(Math.max(Date.now(), Date.parse(d.changed[file] ?? "") + 1 || 0)).toISOString() }],
+  })), [update])
+  const approveAll = useCallback((dealId: string) => update(dealId, () => ({ approved_at: new Date().toISOString() })), [update])
+  /** Submitted on the buyer's portal (or by email, post), by the company or its agent, with the receipt. */
+  const submitted = useCallback((dealId: string, reference: string, at?: string) =>
+    update(dealId, () => ({ stage: "submitted", submitted_at: at ?? new Date().toISOString(), reference: reference.trim() || undefined })), [update])
+  /** The API starts the org agent's submit job and keeps its id in deal.json `submit_run`; mirror it so our next write keeps it. */
+  const submit = useCallback(async (dealId: string) => {
+    const res = await api<Started>(`/v1/tenders/${encodeURIComponent(dealId)}/submit`, { method: "POST" })
+    if (res.run) setDeals((ds) => ds.map((d) => d.id === dealId ? { ...d, submit_run: res.run!.id } : d))
+    return res
+  }, [])
+  // The agent's submission.md says submitted: record it in deal.json the way the manual confirm does, once per deal.
+  const recorded = useRef(new Set<string>())
+  useEffect(() => {
+    for (const d of deals) {
+      const s = d.submission
+      if (s?.status !== "submitted" || d.submitted_at || recorded.current.has(d.id)) continue
+      recorded.current.add(d.id)
+      void submitted(d.id, s.reference ?? "", s.submitted_at ?? undefined).catch(() => {})
+    }
+  }, [deals, submitted])
   const remove = useCallback(async (dealId: string) => {
     const gone = deals.find((d) => d.id === dealId)
     if (gone) await change((ds) => ds.filter((d) => d.id !== dealId), () => api(dealPath(gone.tenderId), { method: "DELETE" }))
@@ -102,7 +173,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [deals, change])
   const restore = useCallback(async (deal: Deal) => { await change((ds) => [deal, ...ds], () => putDeal(deal)) }, [change])
 
-  return <Ctx.Provider value={{ ready, error, me, tenders, deals, reload, apply, move, remove, restore }}>{children}</Ctx.Provider>
+  return <Ctx.Provider value={{ ready, error, me, tenders, deals, reload, paywall, setPaywall, gate, apply, move, approve, approveAll, submitted, submit, remove, restore }}>{children}</Ctx.Provider>
 }
 export const useStore = () => {
   const s = useContext(Ctx)

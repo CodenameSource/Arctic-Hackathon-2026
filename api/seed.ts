@@ -1,5 +1,5 @@
 // Demo org: Verda (Helsinki GPU cloud), written through the API the way an agent would. `node api/seed.ts <login email>`
-// Tenders are real notices checked on 2026-12-03; their requirements, the profile details and the documents are illustrative.
+// Tenders are real notices checked on 2026-12-03; their requirements, odds, buyer histories, the profile details and the documents are illustrative.
 // Re-running updates the profile and adds missing tenders (matched by source URL). Prints a one-time login link.
 import { createServer } from "node:http";
 
@@ -14,7 +14,10 @@ const ted = (id: string) => ({ name: `TED ${id}`, url: `https://ted.europa.eu/en
 const TENDERS = [
   {
     id: "chemnitz", title: "AI inference service with an OpenAI-compatible API", buyer: "City of Chemnitz", country: "DE", market: "de", type: "Services",
-    value: null, currency: "EUR", valueNote: "Not stated", deadline: "2026-12-18", fit: 5, chance: 62, effort: "1 day + partner", source: ted("800874-2026"),
+    value: null, currency: "EUR", valueNote: "Not stated", deadline: "2026-12-18", fit: 5, chance: 62,
+    odds: { basis: "4 IT service awards on TED, 2022 to 2026", awards: 4, bidders: 3, smeWins: 2, incumbent: "Example Rechenzentrum GmbH",
+      notes: ["Awarded on price in 3 of 4", "Never renewed a supplier without a new tender"], file: "buyers/city-of-chemnitz.md" },
+    effort: "1 day + partner", source: ted("800874-2026"),
     why: ["Exactly your product: managed inference endpoints", "German data centre and C5 attestation", "Pure service contract: no hardware to deliver"],
     reqs: [
       { name: "Inference service operated by the contractor", state: "met", note: "Managed inference endpoints in production" },
@@ -61,7 +64,10 @@ const TENDERS = [
   },
   {
     id: "gigafactory", title: "AI Gigafactories, lot 2: large-scale", buyer: "EuroHPC Joint Undertaking", country: "EU", market: "eu", type: "Services",
-    value: 6_000_000_000, currency: "EUR", valueNote: "3 consortia", deadline: "2026-12-30", deadlineNote: "17:00 CET", fit: 5, chance: 30, effort: "Consortium",
+    value: 6_000_000_000, currency: "EUR", valueNote: "3 consortia", deadline: "2026-12-30", deadlineNote: "17:00 CET", fit: 5, chance: 30,
+    odds: { basis: "2 system awards on TED, 2024 to 2025", awards: 2, bidders: 3, smeWins: 0, incumbent: null,
+      notes: ["Large systems went to vendor consortia, never one company", "Scored 60% on quality, 40% on price"], file: "buyers/eurohpc-joint-undertaking.md" },
+    effort: "Consortium",
     source: ted("821175-2026"),
     why: ["You are a founding partner of AI Gigafactory Northern", "Deadline extended from 3 December", "Contracts run 78 months"],
     reqs: [
@@ -110,6 +116,28 @@ const TENDERS = [
     people: [{ role: "Buyer", org: "Danish Meteorological Institute", how: "Award not published yet" }],
   },
 ]
+
+// The buyers' award histories (buyers/<slug>.md) behind the odds above. Example data: awards, bid counts and winners are made up.
+const BUYERS: Record<string, { name: string; country: string; awards: string[]; patterns: string[] }> = {
+  "city-of-chemnitz": {
+    name: "City of Chemnitz", country: "DE",
+    awards: [
+      "2026-02-11 · Hosting of citizen services · Won by Example Rechenzentrum GmbH (SME) · 420000 EUR · 3 bids",
+      "2024-09-30 · Document management software, lot 2 · Won by Example Software AG · 1100000 EUR · 4 bids",
+      "2023-06-14 · Network operations · Won by Example Netz GmbH (SME) · 650000 EUR · 2 bids",
+      "2022-11-02 · Data centre services · Won by Example Systems AG · 1800000 EUR · 3 bids",
+    ],
+    patterns: ["About 3 bids per award", "Half the awards went to SMEs", "Price weighs 60% or more", "Asks for a reference from a public buyer every time"],
+  },
+  "eurohpc-joint-undertaking": {
+    name: "EuroHPC Joint Undertaking", country: "EU",
+    awards: [
+      "2025-07-21 · AI-optimised supercomputer, hosting site A · Won by an example vendor consortium · 240000000 EUR · 3 bids",
+      "2024-10-08 · Mid-range system upgrade · Won by an example vendor consortium · 60000000 EUR · 2 bids",
+    ],
+    patterns: ["Large systems go to consortia", "2 to 3 bids per lot", "No SME has won a system lot on its own"],
+  },
+}
 
 const DEALS = [
   { id: "d-gigafactory", tenderId: "gigafactory", stage: "preparing", ready: true, external: true, note: "Prepared with AIGF Northern" },
@@ -196,7 +224,53 @@ for (const t of TENDERS) {
   const id = found?.id ?? (await call("POST", "/tenders", JSON.stringify({ title: t.title }), json)).id;
   await call("PUT", `/files/tenders/${id}/tender.md`, md);
   const deal = DEALS.find((d) => d.tenderId === slug);
-  if (deal && !found) await call("PUT", `/files/tenders/${id}/deal.json`, JSON.stringify({ stage: deal.stage, note: deal.note, applied_at: new Date().toISOString() }));
+  // straight to storage: the demo org has no plan, and Apply (deal.json) is behind the paywall
+  if (deal && !found) await db.writeFile(org.id, `tenders/${id}/deal.json`, JSON.stringify({ stage: deal.stage, note: deal.note, applied_at: new Date().toISOString() }), "application/json");
+}
+
+// Buyers: one award history per public buyer, shared by its tenders.
+for (const [slug, b] of Object.entries(BUYERS)) {
+  await call("PUT", `/files/buyers/${slug}.md`, `---\nname: ${b.name}\ncountry: ${b.country}\nids: []\nchecked: 2026-12-03\n---\n\n## Past awards\n${b.awards.map((a) => `- ${a}`).join("\n")}\n\n## Patterns\n${b.patterns.map((p) => `- ${p}`).join("\n")}\n`);
+}
+
+// An application for the gigafactory deal in the apply job's format, so the review page has something to show. Never over the agent's own.
+const giga = ((await call("GET", "/tenders")).tenders as { id: string; md: string; files: string[] }[])
+  .find((h) => h.md.includes(TENDERS.find((t) => t.id === "gigafactory")!.source.url));
+if (giga && !giga.files.includes(`tenders/${giga.id}/application.md`)) {
+  const dir = `/files/tenders/${giga.id}`;
+  await call("PUT", `${dir}/drafts/cover-letter.md`, `# Cover letter\n\nTo the EuroHPC Joint Undertaking,\n\nVerda (Helsinki, Finland) takes part in the call for AI Gigafactories, lot 2, as a founding partner of the AI Gigafactory Northern consortium with Nokia, Nscale, Skeleton and Telia.\n\nVerda runs the GPU cloud of the consortium: instances, clusters and managed inference endpoints in EU data centres on renewable power. We hold SOC 2 Type II, ISO 27001 and C5.\n\n## What Verda brings\n- Operations of multi-node GPU clusters since 2020\n- 250 MW of capacity planned for 2027\n- References: Melious, a frontier AI lab\n\nKind regards,\nVerda tender desk\n`);
+  await call("PUT", `${dir}/drafts/fs-pp-declaration.md`, `# Foreign subsidies declaration (FS-PP)\n\nVerda declares the financial contributions it received from third countries in the three years before this tender.\n\n## Contributions of 4 million euros or more per country\n- None from public bodies of a third country\n\n## Basis\n- Series B (September 2026) and the previous round (April 2026) are private equity, not financial contributions under the FSR\n`);
+  await call("PUT", `${dir}/application.md`, `---
+method: portal
+where: https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/home
+language: en
+docs:
+  - name: Cover letter
+    file: drafts/cover-letter.md
+    state: drafted
+    note: Verda's part in AIGF Northern, from profile.md
+  - name: Foreign subsidies declaration (FS-PP)
+    file: drafts/fs-pp-declaration.md
+    state: drafted
+    note: Contributions of 4M EUR or more per country
+  - name: Energy and water sustainability plan
+    file: null
+    state: needs-you
+    note: Prepared by the consortium lead
+  - name: Declaration of honour
+    file: null
+    state: needs-you
+    note: Signed by a legal representative
+steps:
+  - Check Verda's PIC in the Participant Register
+  - The consortium lead opens the submission in eSubmission and adds Verda
+  - Upload the documents in the order above
+  - Submit before 2026-12-30 17:00 CET and save the receipt
+---
+
+## Notes
+- Agree the price split with AIGF Northern before the lead submits.
+`);
 }
 
 const { complete } = await call("GET", "/onboarding");

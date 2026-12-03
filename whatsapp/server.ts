@@ -31,6 +31,7 @@ async function resolve(msg: Inbound): Promise<Resolved> {
   });
   if (res.ok) return res.json();
   if (res.status === 404) return { reply: NOT_LINKED };
+  if (res.status === 402) return { reply: (await res.json()).error?.message ?? "Subscribe in Crispy Tenders to keep chatting." };
   if (res.status === 400) return { reply: `${(await res.json()).error?.message ?? "That didn't work."} Create a new link in Crispy Tenders Settings.` };
   throw new Error(`api ${res.status}`);
 }

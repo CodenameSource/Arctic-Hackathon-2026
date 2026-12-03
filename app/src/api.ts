@@ -1,5 +1,6 @@
 /* The Crispy Tenders API (api/), same origin in dev (vite mounts it), VITE_API_URL elsewhere.
    Login: the magic link lands here with #access_token=…; the Supabase session is the bearer. */
+import { toast } from "sonner"
 const BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "")
 const KEY = "tendora.session"
 type Session = { access_token: string; refresh_token: string; expires_at: number }
@@ -16,6 +17,12 @@ export function takeLoginFromUrl() {
     sessionStorage.setItem("tendora.loginError", h.get("error_description")!)
     history.replaceState(null, "", window.location.pathname + "#/start")
   }
+}
+
+/** Back from CREEM checkout (?checkout=returned, no hash): to the page the user left. */
+export function takeCheckoutReturn() {
+  if (new URLSearchParams(window.location.search).has("checkout") && !window.location.hash)
+    history.replaceState(null, "", window.location.pathname + window.location.search + "#" + (sessionStorage.getItem("ct.back") ?? "/settings"))
 }
 
 const load = (): Session | null => { try { return JSON.parse(localStorage.getItem(KEY) ?? "null") } catch { return null } }
@@ -49,9 +56,21 @@ export async function api<T = any>(path: string, init: { method?: string; json?:
   let r = await send(s)
   if (r.status === 401 && s) { s = await refresh(s); if (s) r = await send(s) }
   if (r.status === 401 && path !== "/v1/login") { localStorage.removeItem(KEY); window.location.hash = "/start" }
+  if (r.status === 402) window.dispatchEvent(new Event("paywall")) // the store opens the plan dialog
   if (r.status === 204) return undefined as T
   const text = await r.text()
   const body = (() => { try { return JSON.parse(text) } catch { return text } })()
   if (!r.ok) throw new ApiError(r.status, body?.error?.code ?? "error", body?.error?.message ?? `Request failed (${r.status})`)
   return body as T
+}
+
+/** One chat turn with the org agent; the reply as a toast. */
+export function askAgent(text: string, loading: string) {
+  const turn = api<{ reply: string }>("/v1/agent/chat", { json: { text } })
+  toast.promise(turn, {
+    loading,
+    success: (r) => r.reply.length > 220 ? r.reply.slice(0, 220) + "…" : r.reply || "Done",
+    error: (e) => e instanceof ApiError && e.code === "agent_offline" ? "The agent is not connected yet. Ask it on WhatsApp or in your own agent." : e.message,
+  })
+  return turn
 }

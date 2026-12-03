@@ -4,6 +4,8 @@ import { loggedIn, logout } from "./api"
 import { Px, Sq, Starburst, TextLink, WhatsAppLogo, waLink } from "./ds"
 import { isClosed } from "./tenders"
 import { StoreProvider, useRoute, useStore } from "./store"
+import ApplicationPage from "./pages/Application"
+import { Paywall } from "./pages/Billing"
 import Deals from "./pages/Deals"
 import Profile from "./pages/Profile"
 import Settings from "./pages/Settings"
@@ -21,7 +23,7 @@ function Shell({ path, children }: { path: string; children: React.ReactNode }) 
   const open = tenders.filter((t) => !isClosed(t))
   const markets = new Set(open.map((t) => t.market)).size
   const site = me?.org.website?.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")
-  const current = path.startsWith("/tenders") ? "/" : path
+  const current = path.endsWith("/application") ? "/deals" : path.startsWith("/tenders") ? "/" : path
   const live = deals.filter((d) => d.stage === "preparing" || d.stage === "submitted").length
   return (
     <div className="td ap-shell">
@@ -63,7 +65,7 @@ function Shell({ path, children }: { path: string; children: React.ReactNode }) 
               <p className="td-muted -mt-2 !text-[14px]">{error}</p>
               <TextLink onClick={logout}>Log in again</TextLink>
             </div>
-          ) : children}
+          ) : <>{children}<Paywall /></>}
       </main>
     </div>
   )
@@ -72,8 +74,9 @@ function Shell({ path, children }: { path: string; children: React.ReactNode }) 
 function Routes() {
   const path = useRoute()
   if (path === "/start" || !loggedIn()) return <Start />
-  const tender = path.match(/^\/tenders\/([\w-]+)/)
-  const page = tender ? <TenderPage id={tender[1]} />
+  const tender = path.match(/^\/tenders\/([\w-]+)(\/application)?/)
+  const page = tender?.[2] ? <ApplicationPage key={tender[1]} id={tender[1]} />
+    : tender ? <TenderPage key={tender[1]} id={tender[1]} />
     : path === "/deals" ? <Deals />
     : path === "/profile" ? <Profile />
     : path === "/settings" ? <Settings />

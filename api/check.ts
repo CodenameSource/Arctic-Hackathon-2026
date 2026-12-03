@@ -2,6 +2,7 @@
 // signup → status → sections → documents → complete → verify, plus auth, revisions, idempotency, errors and org scoping.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHmac } from "node:crypto";
 import { createServer } from "node:http";
 
 if (!process.env.SUPABASE_SECRET_KEY) { // local stack keys are the same on every machine and not secret
@@ -11,7 +12,19 @@ if (!process.env.SUPABASE_SECRET_KEY) { // local stack keys are the same on ever
 delete process.env.AGENT_API_URL;
 process.env.WHATSAPP_NUMBER = "15550001111";
 process.env.INTERNAL_API_KEY = "internal-check-key-0123456789abcdef";
-const { handler, outbox } = await import("./server.ts");
+// CREEM, stubbed: the product's price and checkouts; webhooks are signed here with the test secret.
+Object.assign(process.env, { CREEM_API_KEY: "creem_test_check", CREEM_PRODUCT_ID: "prod_check", CREEM_WEBHOOK_SECRET: "whsec_check", APP_URL: "http://localhost:5173" });
+const checkouts: any[] = [], realFetch = globalThis.fetch;
+globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+  const u = String(url);
+  if (!u.startsWith("https://test-api.creem.io/")) return realFetch(url, init);
+  assert.equal(new Headers(init?.headers).get("x-api-key"), "creem_test_check");
+  if (u.includes("/v1/products?product_id=prod_check")) return Response.json({ id: "prod_check", price: 4900, currency: "EUR", billing_period: "every-month" });
+  checkouts.push(JSON.parse(String(init?.body)));
+  return Response.json({ id: "ch_check", mode: "test", checkout_url: "https://creem.io/test/checkout/prod_check/ch_check" });
+}) as typeof fetch;
+process.env.SEND_EMAIL = "off"; // test addresses must not get real mail through our SMTP
+const { handler } = await import("./server.ts");
 const db = await import("./db.ts");
 const server = createServer(handler).listen(0, "127.0.0.1");
 await new Promise((r) => server.once("listening", r));
@@ -25,7 +38,8 @@ const call = async (method: string, path: string, opts: { key?: string; json?: o
   const text = await res.text();
   try { return { status: res.status, body: JSON.parse(text) }; } catch { return { status: res.status, body: text as any }; }
 };
-const codeFor = (email: string) => outbox.findLast((m) => m.to === email)!.subject.match(/\d{6}$/)![0];
+// Supabase emails the codes; .example addresses can't receive mail, so the check asks Supabase for a fresh code instead.
+const codeFor = (email: string) => db.emailCodeFor(email);
 const run = Date.now();
 
 // the guide, with this server as the API base
@@ -41,7 +55,7 @@ const key = s.body.key;
 assert.match(key, /^tnd_[\w-]{43}$/);
 assert.equal(s.body.claimed, false);
 assert.equal(s.body.next.call, "GET /v1/onboarding");
-assert.match(codeFor(email), /^\d{6}$/);
+assert.equal(s.body.emailed, false, "no email sent: the signup still works");
 
 // errors: shape, 401 points at the guide
 const no = await call("GET", "/v1/onboarding");
@@ -97,19 +111,22 @@ const d2 = await call("POST", "/v1/documents", { key, form: form("certificate"),
 assert.deepEqual([d2.status, d2.body.id], [200, d1.body.id]);
 st = (await call("GET", "/v1/onboarding", { key })).body;
 assert.deepEqual(st.documents, [{ id: d1.body.id, kind: "certificate", name: "iso-9001.pdf" }]);
-assert.equal(st.next.call, "POST /v1/signup/verify");
+assert.match(st.next.say, /login link/, "unclaimed: open the login link");
 
 // verify with the key
 assert.equal((await call("POST", "/v1/signup/verify", { key, json: { code: "12345" } })).body.error.code, "invalid_code");
-const wrong = String((Number(codeFor(email)) + 1) % 1e6).padStart(6, "0");
+const code = await codeFor(email);
+assert.match(code, /^\d{6}$/, "Supabase codes are 6 digits (mailer_otp_length)");
+const wrong = String((Number(code) + 1) % 1e6).padStart(6, "0");
 assert.equal((await call("POST", "/v1/signup/verify", { key, json: { code: wrong } })).body.error.code, "invalid_code");
-const v = await call("POST", "/v1/signup/verify", { key, json: { code: codeFor(email) } });
+const v = await call("POST", "/v1/signup/verify", { key, json: { code } });
 assert.deepEqual([v.status, v.body.claimed, v.body.next], [200, true, null]);
 
 // known email: 409 + code; verify without a key → new key, old key revoked
 const again = await call("POST", "/v1/signup", { json: { email, company: "Nordwind GmbH" } });
 assert.deepEqual([again.status, again.body.error.code], [409, "email_taken"]);
-const nk = await call("POST", "/v1/signup/verify", { json: { code: codeFor(email) } });
+assert.equal((await call("POST", "/v1/signup/verify", { json: { code: "123456" } })).body.error.code, "invalid_code", "no key: email required");
+const nk = await call("POST", "/v1/signup/verify", { json: { email, code: await codeFor(email) } });
 assert.equal(nk.status, 201, JSON.stringify(nk.body));
 assert.equal((await call("GET", "/v1/onboarding", { key })).status, 401, "old key revoked");
 assert.equal((await call("GET", "/v1/onboarding", { key: nk.body.key })).body.complete, true);
@@ -178,6 +195,163 @@ assert.equal((await call("DELETE", "/v1/files/tenders/t1/notes.md", { key: k }))
 assert.equal((await call("DELETE", "/v1/files/tenders/t1/notes.md", { key: k })).status, 404);
 assert.equal((await call("DELETE", `/v1/files/${d1.body.path}`, { key: k })).status, 204);
 assert.deepEqual((await call("GET", "/v1/onboarding", { key: k })).body.documents, []);
+
+// billing: the first search is free; once the org has a tender, Apply (deal.json, POST /v1/tenders/{id}/apply), the agent chat and WhatsApp answer 402
+assert.deepEqual((await call("GET", "/v1/onboarding", { key: k })).body.billing,
+  { status: "none", paid: false, paywall: true, price: "€49 / month", checkout: "POST /v1/billing/checkout" });
+assert.equal((await call("GET", "/v1/onboarding", { key: other })).body.billing.paywall, false, "no tender yet: free");
+const gated = async () => [
+  (await call("POST", "/v1/agent/chat", { key: k, json: { text: "hi" } })),
+  (await call("POST", "/v1/whatsapp", { key: k })),
+  (await call("POST", `/v1/tenders/${tender.id}/apply`, { key: k, json: {} })),
+  { status: (await putFile(`tenders/${tender.id}/deal.json`, '{"stage":"preparing"}')).status, body: null },
+];
+for (const r of await gated()) assert.equal(r.status, 402, JSON.stringify(r.body));
+const paywalled = (await gated())[0].body.error;
+assert.equal(paywalled.code, "payment_required");
+assert.match(paywalled.next, /POST \/v1\/billing\/checkout/);
+assert.equal((await call("POST", "/v1/whatsapp", { key: other })).status, 201, "free before the first tender");
+// checkout: for the org, back to the app
+delete process.env.CREEM_API_KEY;
+assert.equal((await call("POST", "/v1/billing/checkout", { key: k })).body.error.code, "billing_unavailable");
+assert.equal((await call("GET", "/v1/onboarding", { key: k })).body.billing.checkout, null);
+process.env.CREEM_API_KEY = "creem_test_check";
+const co = await call("POST", "/v1/billing/checkout", { key: k });
+assert.equal(co.status, 201, JSON.stringify(co.body));
+assert.equal(co.body.checkout_url, "https://creem.io/test/checkout/prod_check/ch_check");
+assert.match(co.body.message_for_user, /€49 \/ month/);
+assert.deepEqual([checkouts[0].product_id, checkouts[0].request_id, checkouts[0].customer.email, checkouts[0].success_url],
+  ["prod_check", org.id, email, "http://localhost:5173/?checkout=returned"]);
+// webhook: signed over the raw body; the org's plan follows the newest event
+const hook = (event: object, sig?: string) => {
+  const raw = JSON.stringify(event, null, 2);
+  return fetch(`${API}/webhooks/creem`, { method: "POST", headers: { "creem-signature": sig ?? createHmac("sha256", "whsec_check").update(raw).digest("hex") }, body: raw });
+};
+const sub = (status: string, at: number, product = "prod_check") =>
+  ({ id: `sub_${run}`, status, product: { id: product }, customer: { id: `cust_${run}` }, metadata: { org_id: org.id }, updated_at: new Date(at).toISOString() });
+const completed = { id: "evt_1", eventType: "checkout.completed", created_at: run, object: { request_id: org.id, product: { id: "prod_check" }, customer: { id: `cust_${run}` }, subscription: sub("active", run) } };
+assert.equal((await hook(completed, "0".repeat(64))).status, 401, "wrong signature");
+assert.equal((await hook(completed, "nope")).status, 401);
+assert.equal((await hook({ ...completed, object: { ...completed.object, product: { id: "prod_other" }, subscription: sub("active", run, "prod_other") } })).status, 200);
+assert.equal((await call("GET", "/v1/onboarding", { key: k })).body.billing.paid, false, "other product ignored");
+assert.equal((await hook(completed)).status, 200);
+assert.equal((await hook(completed)).status, 200, "a retried delivery is harmless");
+assert.deepEqual((await call("GET", "/v1/onboarding", { key: k })).body.billing,
+  { status: "active", paid: true, paywall: false, price: "€49 / month", checkout: "POST /v1/billing/checkout" });
+assert.equal((await call("POST", "/v1/billing/checkout", { key: k })).body.error.code, "already_subscribed");
+// paid: the same calls pass the gate (the chat then finds no agent here)
+assert.equal((await call("POST", "/v1/agent/chat", { key: k, json: { text: "hi" } })).body.error.code, "agent_offline");
+assert.equal((await putFile(`tenders/${tender.id}/deal.json`, '{"stage":"preparing"}')).status, 200);
+// canceled → gated again; an older event doesn't undo it; a newer one does
+await hook({ id: "evt_2", eventType: "subscription.canceled", created_at: run + 2000, object: sub("canceled", run + 2000) });
+assert.equal((await call("POST", "/v1/whatsapp", { key: k })).status, 402);
+await hook({ id: "evt_3", eventType: "subscription.paid", created_at: run + 1000, object: sub("active", run + 1000) });
+assert.equal((await call("GET", "/v1/onboarding", { key: k })).body.billing.status, "canceled", "stale event ignored");
+await hook({ id: "evt_4", eventType: "subscription.active", created_at: run + 3000, object: sub("active", run + 3000) });
+assert.equal((await call("GET", "/v1/onboarding", { key: k })).body.billing.paid, true);
+
+// paid from here on: Apply passes the gate
+// apply: deal.json (an existing one is kept) + the agent's apply job; agent offline or down doesn't fail the call
+const apply = (id: string, json: object = {}, key = k) => call("POST", `/v1/tenders/${id}/apply`, { key, json });
+assert.equal((await apply("nope")).status, 404);
+assert.equal((await apply(tender.id, {}, other)).status, 404, "another org's tender");
+assert.equal((await apply(".hidden")).status, 400);
+assert.equal((await apply(tender.id, { contact: "x".repeat(201) })).body.error.code, "invalid_request");
+let a = await apply(tender.id);
+assert.deepEqual([a.status, a.body.deal, a.body.run, a.body.agent], [202, { stage: "preparing" }, null, "offline"], "existing deal kept");
+const t2 = (await call("POST", "/v1/tenders", { key: k, json: { title: "Cloud hosting" } })).body;
+a = await apply(t2.id, { contact: "  Jana Roth, jana@nordwind.example " });
+assert.deepEqual([a.status, a.body.deal.stage, a.body.deal.contact, a.body.agent], [202, "preparing", "Jana Roth, jana@nordwind.example", "offline"]);
+assert.ok(a.body.deal.applied_at && a.body.deal.updated_at);
+assert.deepEqual((await call("GET", `/v1/files/tenders/${t2.id}/deal.json`, { key: k })).body, a.body.deal);
+assert.equal((await call("GET", "/v1/agent/runs/r1", { key: k })).body.error.code, "agent_offline");
+
+// submit: only once the user approved the application; agent offline doesn't fail the call
+const submit = (id: string, key = k) => call("POST", `/v1/tenders/${id}/submit`, { key });
+const answer = (id: string, json: object, key = k) => call("POST", `/v1/agent/runs/${id}/answer`, { key, json });
+const na = await submit(tender.id);
+assert.deepEqual([na.status, na.body.error.code], [409, "not_approved"]);
+const t3 = (await call("POST", "/v1/tenders", { key: k, json: { title: "Not applied" } })).body;
+assert.equal((await submit(t3.id)).body.error.code, "not_approved", "no deal yet");
+assert.equal((await submit("nope")).status, 404);
+assert.equal((await submit(tender.id, other)).status, 404, "another org's tender");
+assert.equal((await submit(tender.id, "")).status, 401);
+const approved = { stage: "preparing", approved_at: "2026-12-03T12:00:00Z" };
+assert.equal((await putFile(`tenders/${tender.id}/deal.json`, JSON.stringify(approved))).status, 200);
+assert.deepEqual((await submit(tender.id)).body, { run: null, agent: "offline" });
+assert.equal((await answer("s1", { question: "q1", text: "x" })).body.error.code, "agent_offline");
+
+// a stub org agent: starts apply and submit runs, takes answers, and knows a run of another org
+const [otherOrg] = await db.select("orgs", `email=eq.${encodeURIComponent(`ceo+${run}@other.example`)}&select=id`);
+const started: any[] = [], answers: any[] = [];
+const question = { id: "q1", text: "Your password for the portal?", kind: "login", secret: true };
+const stub = createServer(async (req, res) => {
+  let b = ""; for await (const c of req) b += c;
+  const runs: Record<string, object> = {
+    r1: { id: "r1", org: org.id, job: "apply", tender: t2.id, status: "running", files: [] },
+    r2: { id: "r2", org: otherOrg.id, job: "submit", status: "waiting", question, files: [] },
+    s1: { id: "s1", org: org.id, job: "submit", tender: tender.id, status: "waiting", question, log: ["Opened the portal"], files: [] },
+  };
+  if (req.method === "POST" && req.url === "/agent/runs") {
+    started.push(JSON.parse(b));
+    return void res.writeHead(202).end(JSON.stringify({ id: JSON.parse(b).job === "submit" ? "s1" : "r1", status: "running" }));
+  }
+  const [, , , id, action] = req.url!.split("/"), r = runs[id];
+  if (req.method === "POST" && action === "answer" && r) {
+    const a = JSON.parse(b);
+    if (a.question !== "q1") return void res.writeHead(409).end(JSON.stringify({ error: "not the open question" }));
+    answers.push({ id, ...a });
+    return void res.writeHead(200).end(JSON.stringify({ ok: true }));
+  }
+  res.writeHead(r ? 200 : 404).end(JSON.stringify(r ?? { error: "unknown run" }));
+}).listen(0, "127.0.0.1");
+await new Promise((r) => stub.once("listening", r));
+process.env.AGENT_API_URL = `http://127.0.0.1:${(stub.address() as { port: number }).port}`;
+a = await apply(tender.id);
+assert.deepEqual([a.body.run, a.body.agent, a.body.deal], [{ id: "r1" }, "started", { ...approved, run: "r1" }]);
+assert.deepEqual(started, [{ org: org.id, job: "apply", tender: tender.id }]);
+const r1 = await call("GET", "/v1/agent/runs/r1", { key: k });
+assert.deepEqual([r1.status, r1.body], [200, { id: "r1", job: "apply", tender: t2.id, status: "running", files: [] }], "without org");
+assert.equal((await call("GET", "/v1/agent/runs/r1", { key: other })).status, 404, "another org's run");
+assert.equal((await call("GET", "/v1/agent/runs/r2", { key: k })).status, 404, "another org's run");
+assert.equal((await call("GET", "/v1/agent/runs/r9", { key: k })).status, 404);
+assert.equal((await call("GET", "/v1/agent/runs/r1")).status, 401);
+
+// submit starts the agent's submit job and keeps its id in deal.json `submit_run`
+assert.deepEqual((await submit(tender.id)).body, { run: { id: "s1" }, agent: "started" });
+assert.deepEqual(started[1], { org: org.id, job: "submit", tender: tender.id });
+assert.deepEqual((await call("GET", `/v1/files/tenders/${tender.id}/deal.json`, { key: k })).body, { ...approved, run: "r1", submit_run: "s1" });
+const s1 = await call("GET", "/v1/agent/runs/s1", { key: k });
+assert.deepEqual([s1.body.status, s1.body.question, s1.body.log, s1.body.org], ["waiting", question, ["Opened the portal"], undefined], "question and log passed through");
+
+// answer: forwarded for the caller's own runs only; the text (maybe a password) never reaches the log
+const secret = `hunter2-${run}`, lines: string[] = [], print = console.log;
+process.env.LOG_REQUESTS = "1";
+console.log = (...x: unknown[]) => void lines.push(x.join(" "));
+const ok = await answer("s1", { question: "q1", text: secret });
+await new Promise((r) => setTimeout(r, 50)); // LOG_REQUESTS logs on finish
+console.log = print;
+delete process.env.LOG_REQUESTS;
+assert.deepEqual([ok.status, ok.body], [200, { ok: true }]);
+assert.deepEqual(answers, [{ id: "s1", question: "q1", text: secret }]);
+assert.ok(lines.some((l) => l.includes("/v1/agent/runs/s1/answer")), "the request is logged");
+assert.ok(!lines.some((l) => l.includes(secret)), "its body is not");
+assert.equal((await answer("s1", { question: "q0", text: "x" })).body.error.code, "not_open");
+assert.equal((await answer("r2", { question: "q1", text: "x" })).status, 404, "another org's run");
+assert.equal((await answer("s1", { question: "q1", text: "x" }, other)).status, 404, "another org's run");
+assert.equal((await answer("r9", { question: "q1", text: "x" })).status, 404);
+assert.equal((await answer("s1", { question: "q1", text: "x" }, "")).status, 401);
+assert.equal((await answer("s1", { question: "q1", text: "x".repeat(2001) })).body.error.code, "invalid_request");
+assert.equal((await answer("s1", { question: "q1", text: "" })).body.error.code, "invalid_request");
+assert.equal((await answer("s1", { text: "x" })).body.error.code, "invalid_request");
+assert.equal(answers.length, 1, "nothing else forwarded");
+
+stub.close(); stub.closeAllConnections();
+a = await apply(t2.id);
+assert.deepEqual([a.status, a.body.agent, a.body.run, a.body.deal.contact], [202, "failed", null, "Jana Roth, jana@nordwind.example"], "agent down");
+assert.deepEqual((await submit(tender.id)).body, { run: null, agent: "failed" }, "agent down");
+assert.equal((await answer("s1", { question: "q1", text: "x" })).body.error.code, "agent_failed");
+delete process.env.AGENT_API_URL;
 
 // WhatsApp: a one-time link; the phone that sends its code is linked; the bridge resolves phone → org
 const phone = String(4900000000000 + (run % 1e9));

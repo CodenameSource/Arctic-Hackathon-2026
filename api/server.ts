@@ -13,11 +13,16 @@
 //   POST /v1/tenders {title}            new tender id + tenders/<id>/tender.md
 //   GET  /v1/tenders                    every tender: tender.md, deal.json, file paths (the app's Tenders and Deals)
 //   GET|POST /v1/keys, DELETE /v1/keys/{id}   the org's API keys
+//   POST /v1/tenders/{id}/apply {contact?}   deal.json (stage preparing) + the org agent's apply job (#44)
+//   POST /v1/tenders/{id}/submit        once approved: the org agent's submit job, on the buyer's portal with a browser
 //   POST /v1/agent/chat {text}          a chat turn with the org agent (#22), for the app
+//   POST /v1/billing/checkout           a CREEM checkout link for the org's plan; POST /webhooks/creem sets orgs.plan_status
+//   GET  /v1/agent/runs/{runId}         one of the org's agent runs: status, files written, open question, progress log
+//   POST /v1/agent/runs/{runId}/answer {question, text}   answer the run's open question (login, 2FA code, confirm)
 //   POST /v1/login, /v1/session/refresh  browser login: magic link → Supabase access token as the bearer
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { SECTIONS, parse, revision, setSection, status } from "./onboarding.ts";
@@ -25,7 +30,7 @@ import * as db from "./db.ts";
 
 const env = process.env;
 const SETUP = join(import.meta.dirname, "..", "app", "public", "setup.md");
-const DAY = 86_400_000, CODE_TTL = 10 * 60_000, CODE_TRIES = 5, WA_TTL = 15 * 60_000;
+const DAY = 86_400_000, WA_TTL = 15 * 60_000;
 const MAX_FILE = 20 * 1024 * 1024;
 const KINDS = ["certificate", "annual_report", "register_extract", "insurance", "reference_letter", "other"];
 const TYPES: Record<string, string> = {
@@ -53,11 +58,11 @@ const unauthorized = (msg = "Missing or unknown API key.") =>
   new ApiError(401, "unauthorized", msg, "Read /setup.md and start at step 1 (POST /v1/signup).");
 const bad = (code: string, msg: string, next: string | null = null) => new ApiError(400, code, msg, next);
 
-// ── email ── ponytail: no email provider yet; mail goes to the server log (and `outbox` for the check). Add Resend or SMTP here.
-export const outbox: { to: string; subject: string; text: string }[] = [];
-function mail(to: string, subject: string, text: string) {
-  outbox.push({ to, subject, text });
-  log({ mail: to, subject, text });
+// ── email ── Supabase Auth sends it (custom SMTP, template with {{ .Token }}): a login link that claims the org when opened (userOrg) and a 6-digit code.
+async function emailCode(org: Org): Promise<boolean> {
+  if (env.SEND_EMAIL === "off") return false; // the check: no real mail to test addresses
+  try { await db.sendMagicLink(org.email, env.APP_URL); log({ org: org.id, emailed: "code and link" }); return true; }
+  catch (e) { log({ org: org.id, emailFailed: String(e).slice(0, 300) }); return false; }
 }
 
 // ── rate limits ── ponytail: in memory, one process; behind a proxy key on X-Forwarded-For
@@ -71,7 +76,8 @@ function rateLimit(bucket: string, ip: string, perHour: number) {
   hits.set(bucket + ip, [...recent, now]);
 }
 
-// One profile write per org at a time: sections share profile.md. ponytail: per process; one API instance for now
+// One write per file at a time: sections share profile.md (key: org id), apply and PUT share deal.json (key: org id/path).
+// ponytail: per process; one API instance for now
 const queues = new Map<string, Promise<unknown>>();
 function serial<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const next = (queues.get(key) ?? Promise.resolve()).catch(() => {}).then(fn);
@@ -105,7 +111,7 @@ async function internalOrg(given: string, id: string): Promise<Org> {
   if (!UUID.test(id)) throw bad("invalid_request", "X-Org-Id must be the org's id.");
   const [org] = await db.select("orgs", `id=eq.${id}&select=*`);
   if (!org) throw new ApiError(404, "not_found", `No org ${id}.`);
-  return org;
+  return { ...org, internal: true };
 }
 
 // Humans in the browser: a Supabase access token from the magic link. The org is the one signed up with that email.
@@ -123,7 +129,7 @@ async function userOrg(token: string): Promise<Org> {
   if (!org) throw new ApiError(403, "no_account", `No Crispy Tenders account for ${s.email}.`, "Let your agent sign up first: /setup.md.");
   if (!org.claimed_at) { // the magic link proved the email: same as the 6-digit code
     org.claimed_at = iso(Date.now());
-    await db.update("orgs", `id=eq.${org.id}`, { claimed_at: org.claimed_at, expires_at: null, code_hash: null, code_expires_at: null });
+    await db.update("orgs", `id=eq.${org.id}`, { claimed_at: org.claimed_at, expires_at: null });
     log({ claimed: org.id, via: "magic link" });
   }
   return org;
@@ -140,23 +146,10 @@ async function auth(req: IncomingMessage): Promise<Org> {
   return k.org;
 }
 
-async function issueCode(org: Org) {
-  const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
-  await db.update("orgs", `id=eq.${org.id}`, { code_hash: sha(code), code_expires_at: iso(Date.now() + CODE_TTL), code_tries: 0 });
-  mail(org.email, `Your Crispy Tenders code: ${code}`,
-    `Your agent is setting up ${org.name} on Crispy Tenders. Give it this code to confirm the account is yours: ${code}\nValid 10 minutes. Didn't ask for this? Ignore this email.`);
-}
-
-/** Throws unless `code` is the org's current code; an expired or exhausted code is replaced by a new one. */
+/** Throws unless `code` is the latest code Supabase emailed to the org's address (valid 1 hour, single use). */
 async function checkCode(org: Org, code: string) {
-  if (!org.code_hash || Date.parse(org.code_expires_at) < Date.now() || org.code_tries >= CODE_TRIES) {
-    await issueCode(org);
-    throw new ApiError(400, "code_expired", "The code expired or had too many tries. We emailed a new one.", "Ask your user for the new 6-digit code, then retry.", true);
-  }
-  if (org.code_hash !== sha(code)) {
-    await db.update("orgs", `id=eq.${org.id}`, { code_tries: org.code_tries + 1 });
-    throw new ApiError(400, "invalid_code", `Wrong code; ${CODE_TRIES - org.code_tries - 1} tries left.`, "Check the code with your user, then retry.", true);
-  }
+  if (!(await db.verifyCode(org.email, code)))
+    throw new ApiError(400, "invalid_code", "Wrong or expired code.", "Check the code from the latest email with your user. Older than an hour? POST /v1/signup again with the same email for a new one.", true);
 }
 
 async function orgStatus(org: Org) {
@@ -169,19 +162,20 @@ async function orgStatus(org: Org) {
   return { ...s, whatsapp: org.whatsapp ?? null };
 }
 
-/** First complete profile: the org agent's first search (#8 / #22) and a login link for the platform. Runs once per org. */
+/** First complete profile: the org agent's first search (#8 / #22). Runs once per org. */
 async function onComplete(org: Org) {
   const [first] = await db.update("orgs", `id=eq.${org.id}&search_started_at=is.null`, { search_started_at: iso(Date.now()) });
   if (!first) return;
-  await Promise.all([
-    firstSearch(org).catch(async (e) => {
-      // Nothing was searched: the next status read starts over (and sends another login link).
-      await db.update("orgs", `id=eq.${org.id}`, { search_started_at: null });
-      log({ org: org.id, search: "failed, retried on the next status read", error: String(e) });
-    }),
-    db.sendMagicLink(org.email, env.APP_URL).then(() => log({ org: org.id, magicLink: org.email })),
-  ]);
+  // No email here: the signup email already holds a login link, and the built-in mail allows 2 an hour.
+  await firstSearch(org).catch(async (e) => {
+    // Nothing was searched: the next status read starts over.
+    await db.update("orgs", `id=eq.${org.id}`, { search_started_at: null });
+    log({ org: org.id, search: "failed, retried on the next status read", error: String(e) });
+  });
 }
+
+const agentOffline = () => new ApiError(503, "agent_offline", "The agent is not connected yet.", "Set AGENT_API_URL on the API.", true, 60);
+const agentHeaders = () => ({ "content-type": "application/json", ...(env.AGENT_API_KEY ? { authorization: `Bearer ${env.AGENT_API_KEY}` } : {}) });
 
 /** Hand the search to the org agent, which runs it in the background and retries it there. A few tries if it is down; throws if it never answers. */
 async function firstSearch(org: Org) {
@@ -189,8 +183,7 @@ async function firstSearch(org: Org) {
   for (const wait of [0, 5_000, 30_000]) {
     await new Promise((r) => setTimeout(r, wait));
     const r = await fetch(`${env.AGENT_API_URL}/agent/runs`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...(env.AGENT_API_KEY ? { authorization: `Bearer ${env.AGENT_API_KEY}` } : {}) },
+      method: "POST", headers: agentHeaders(),
       body: JSON.stringify({ org: org.id, job: "search" }),
       signal: AbortSignal.timeout(15_000),
     }).catch((e) => e as Error);
@@ -202,6 +195,65 @@ async function firstSearch(org: Org) {
   throw new Error("agent unreachable");
 }
 
+// ── billing (CREEM, #10) ── One plan, its price from the CREEM product. orgs.plan_status is set only by the signed webhook.
+const PAID = new Set(["active", "trialing", "scheduled_cancel"]);
+const STATUSES = new Set([...PAID, "paused", "canceled", "past_due", "unpaid", "expired"]);
+const billingOn = () => !!(env.CREEM_API_KEY && env.CREEM_PRODUCT_ID && env.CREEM_WEBHOOK_SECRET && env.APP_URL);
+const creem = (path: string, init: RequestInit = {}) =>
+  fetch(`https://${env.CREEM_API_KEY?.startsWith("creem_test_") ? "test-api" : "api"}.creem.io/v1${path}`, {
+    ...init, headers: { "x-api-key": env.CREEM_API_KEY ?? "", "content-type": "application/json" }, signal: AbortSignal.timeout(10_000),
+  });
+
+/** THE paywall rule. The first search is free; once it has found a tender, Apply (deal.json), the agent chat and WhatsApp need the plan. */
+async function paywall(org: Org): Promise<boolean> {
+  return !PAID.has(org.plan_status) && (await db.select("tenders", `org_id=eq.${org.id}&select=id&limit=1`)).length > 0;
+}
+async function requirePaid(org: Org) {
+  if (org.internal) return; // our org agent: it acts on gated requests (chat, WhatsApp) or runs the free search
+  if (await paywall(org)) throw new ApiError(402, "payment_required",
+    "The first search is free. Applying, the agent chat and WhatsApp need a Crispy Tenders subscription.",
+    "POST /v1/billing/checkout and give your user the checkout_url. When GET /v1/onboarding shows billing.paid: true, retry this call.");
+}
+
+let price: Promise<string | null> | undefined;
+/** "€49 / month", read once per process from the CREEM product. */
+function planPrice(): Promise<string | null> {
+  if (!billingOn()) return Promise.resolve(null);
+  return price ??= creem(`/products?product_id=${db.q(env.CREEM_PRODUCT_ID!)}`).then(async (r) => {
+    if (!r.ok) throw new Error(`product ${r.status}`);
+    const p = await r.json();
+    const amount = new Intl.NumberFormat("en-GB", { style: "currency", currency: p.currency, minimumFractionDigits: p.price % 100 ? 2 : 0 }).format(p.price / 100);
+    const per = ({ "every-month": "month", "every-three-months": "3 months", "every-six-months": "6 months", "every-year": "year" } as Record<string, string>)[p.billing_period];
+    return per ? `${amount} / ${per}` : amount;
+  }).catch((e) => { price = undefined; log({ creem: String(e) }); return null; });
+}
+
+async function billing(org: Org) {
+  return { status: org.plan_status ?? "none", paid: PAID.has(org.plan_status), paywall: await paywall(org), price: await planPrice(), checkout: billingOn() ? "POST /v1/billing/checkout" : null };
+}
+
+/** checkout.completed and subscription.* events → the org's plan. The org comes from the subscription id we stored, else from the
+ *  checkout's request_id (the org id). Stale events (older updated_at) and other products are ignored. */
+async function applyCreem(e: any): Promise<object> {
+  const completed = e?.eventType === "checkout.completed";
+  if (!completed && !String(e?.eventType).startsWith("subscription.")) return { ignored: "event type" };
+  const sub = completed ? e.object?.subscription : e.object;
+  const product = completed ? e.object?.product : sub?.product;
+  if (typeof sub?.id !== "string" || !STATUSES.has(sub.status) || (product?.id ?? product) !== env.CREEM_PRODUCT_ID) return { ignored: "not our plan" };
+  const at = Date.parse(sub.updated_at) || Number(e.created_at);
+  if (!at) return { ignored: "no time" };
+  const [known] = await db.select("orgs", `creem_subscription_id=eq.${db.q(sub.id)}&select=id`);
+  const id = known?.id ?? (completed ? e.object.request_id : sub.metadata?.org_id);
+  if (!UUID.test(String(id))) return { ignored: "no org" };
+  const customer = completed ? e.object.customer : sub.customer;
+  // A new subscription replaces the org's old one only through its checkout.
+  const filter = `id=eq.${id}&or=(plan_updated_at.is.null,plan_updated_at.lt."${iso(at)}")${known || completed ? "" : "&creem_subscription_id=is.null"}`;
+  const [row] = await db.update("orgs", filter, {
+    plan_status: sub.status, creem_subscription_id: sub.id, creem_customer_id: customer?.id ?? customer, plan_updated_at: iso(at),
+  });
+  return { org: id, status: sub.status, applied: !!row };
+}
+
 export async function route(req: IncomingMessage): Promise<Reply> {
   const url = new URL(req.url ?? "/", "http://x");
   const p = url.pathname, m = req.method, ip = req.socket.remoteAddress ?? "";
@@ -211,7 +263,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
   if (m === "GET" && p === "/setup.md") {
     const base = env.PUBLIC_API_URL ?? `http://${req.headers.host}`;
     log({ setup: url.searchParams.get("via") ?? "direct" });
-    return [200, readFileSync(SETUP, "utf8").replaceAll("https://api.tendora.app", base), { "content-type": "text/markdown; charset=utf-8" }];
+    return [200, readFileSync(SETUP, "utf8").replaceAll("https://crispytenders.app", base), { "content-type": "text/markdown; charset=utf-8" }];
   }
 
   if (m === "POST" && p === "/v1/signup") {
@@ -223,19 +275,21 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     if (website && (!/^https?:\/\/\S+$/.test(website) || website.length > 200)) throw bad("invalid_request", "website must be an http(s) URL.");
     const [taken] = await db.select("orgs", `email=eq.${db.q(email)}&select=*`);
     if (taken) {
-      await issueCode(taken);
-      throw new ApiError(409, "email_taken", `${email} already has an account. We emailed it a 6-digit code.`,
-        "Ask your user for the code, then POST /v1/signup/verify {\"code\"} without a key in the header: you get a new key.");
+      const sent = await emailCode(taken);
+      throw new ApiError(409, "email_taken", `${email} already has an account.${sent ? " We emailed it a login link." : ""}`,
+        "Ask your user to log in at the app with that email and create a key for you under Settings → API keys.");
     }
     const expires = iso(Date.now() + 7 * DAY);
     const org = await db.insert("orgs", { name: company, email, website: website || null, expires_at: expires });
     const key = newKey();
     await db.insert("api_keys", { org_id: org.id, key_hash: sha(key), prefix: key.slice(0, 12) });
-    await issueCode(org);
+    const sent = await emailCode(org);
     log({ signup: org.id });
     return [201, {
-      key, claimed: false, expires_at: expires,
-      message_for_user: `Crispy Tenders account created for ${company}. Crispy Tenders emailed a 6-digit code to ${email}: tell me the code when you have it, so the account becomes yours. Until then it works for 7 days.`,
+      key, claimed: false, expires_at: expires, emailed: sent,
+      message_for_user: sent
+        ? `Crispy Tenders account created for ${company}. Crispy Tenders emailed a login link and a 6-digit code to ${email}: open the link, or tell me the code, and the account becomes yours. Until then it works for 7 days.`
+        : `Crispy Tenders account created for ${company}. Crispy Tenders couldn't email ${email} just now; the account works for 7 days, and logging in at the app with that email makes it yours.`,
       next: { call: "GET /v1/onboarding", say: "Save the key to a file (never print it), then read the status." },
     }];
   }
@@ -249,18 +303,19 @@ export async function route(req: IncomingMessage): Promise<Reply> {
       if (!org.claimed_at) {
         await checkCode(org, code);
         org.claimed_at = iso(Date.now());
-        await db.update("orgs", `id=eq.${org.id}`, { claimed_at: org.claimed_at, expires_at: null, code_hash: null, code_expires_at: null });
+        await db.update("orgs", `id=eq.${org.id}`, { claimed_at: org.claimed_at, expires_at: null });
         log({ claimed: org.id });
       }
       return [200, { claimed: true, next: (await orgStatus(org)).next }];
     }
-    // No key: lost key, or email_taken. The code alone identifies the org.
+    // No key: lost key, or email_taken. The email and its code identify the org.
     rateLimit("verify", ip, 10);
-    const [org, other] = await db.select("orgs", `code_hash=eq.${sha(code)}&select=*`);
-    if (!org || other) throw bad("invalid_code", "Unknown code.", "Check the code with your user. Older than 10 minutes? POST /v1/signup again with the same email for a new one.");
+    const email = String(b.email ?? "").trim().toLowerCase();
+    const [org] = EMAIL.test(email) ? await db.select("orgs", `email=eq.${db.q(email)}&select=*`) : [];
+    if (!org) throw bad("invalid_code", "Send the account's email with the code.", "POST /v1/signup/verify {\"email\", \"code\"}.");
     await checkCode(org, code);
     const now = iso(Date.now()), key = newKey();
-    await db.update("orgs", `id=eq.${org.id}`, { claimed_at: org.claimed_at ?? now, expires_at: null, code_hash: null, code_expires_at: null });
+    await db.update("orgs", `id=eq.${org.id}`, { claimed_at: org.claimed_at ?? now, expires_at: null });
     await db.update("api_keys", `org_id=eq.${org.id}&revoked_at=is.null`, { revoked_at: now });
     await db.insert("api_keys", { org_id: org.id, key_hash: sha(key), prefix: key.slice(0, 12) });
     log({ claimed: org.id, newKey: true });
@@ -273,7 +328,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     const email = String((await json(req)).email ?? "").trim().toLowerCase();
     if (!EMAIL.test(email) || email.length > 200) throw bad("invalid_request", "email must be an email address.");
     const [org] = await db.select("orgs", `email=eq.${db.q(email)}&select=id`);
-    if (org) await db.sendMagicLink(email, env.APP_URL);
+    if (org && !(await emailCode(org))) throw new ApiError(429, "email_unavailable", "We couldn't send the email just now.", "Wait a few minutes, then try again.", true, 300);
     log({ login: org?.id ?? "no account" });
     return [200, { sent: true }];
   }
@@ -284,6 +339,16 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     const s = token ? await db.refreshSession(token) : undefined;
     if (!s) throw new ApiError(401, "session_expired", "Your login expired.", "Log in again with your email.");
     return [200, { access_token: s.access_token, refresh_token: s.refresh_token, expires_at: s.expires_at }];
+  }
+
+  if (m === "POST" && p === "/webhooks/creem") {
+    const raw = await body(req, 256_000), sig = String(req.headers["creem-signature"] ?? ""), secret = env.CREEM_WEBHOOK_SECRET ?? "";
+    if (!secret || !/^[a-f\d]{64}$/i.test(sig) || !timingSafeEqual(Buffer.from(sig, "hex"), createHmac("sha256", secret).update(raw).digest()))
+      throw new ApiError(401, "invalid_signature", "creem-signature does not match the body.");
+    let event;
+    try { event = JSON.parse(raw.toString("utf8")); } catch { throw bad("invalid_request", "Body must be JSON."); }
+    log({ creem: event?.eventType, event: event?.id, ...(await applyCreem(event)) });
+    return [200, { received: true }];
   }
 
   // The WhatsApp bridge (whatsapp/server.ts) asks which org a phone belongs to; "link <code>" from a phone links it.
@@ -302,8 +367,9 @@ export async function route(req: IncomingMessage): Promise<Reply> {
       log({ org: org.id, whatsapp: "linked" });
       return [200, { org: org.id, name: org.name, linked: true }];
     }
-    const [org] = await db.select("orgs", `whatsapp=eq.${phone}&select=id,name`);
+    const [org] = await db.select("orgs", `whatsapp=eq.${phone}&select=id,name,plan_status`);
     if (!org) throw new ApiError(404, "not_linked", "This number isn't linked to a company.", "Create a WhatsApp link in Crispy Tenders Settings, or ask your agent for one.");
+    if (await paywall(org)) throw new ApiError(402, "payment_required", "Your free search is done. Subscribe in Crispy Tenders (Settings → Plan) to keep chatting with your agent here.");
     return [200, { org: org.id, name: org.name, linked: false }];
   }
 
@@ -311,7 +377,8 @@ export async function route(req: IncomingMessage): Promise<Reply> {
 
   if (m === "GET" && p === "/v1/onboarding") {
     const { id, name, email, website } = org;
-    return [200, { org: { id, name, email, website }, ...(await orgStatus(org)) }];
+    const [s, plan] = await Promise.all([orgStatus(org), billing(org)]);
+    return [200, { org: { id, name, email, website }, ...s, billing: plan }];
   }
 
   // Every tender of the org in one call: tender.md as written by the agent, deal.json once applied, and the files next to them.
@@ -337,18 +404,64 @@ export async function route(req: IncomingMessage): Promise<Reply> {
   }
   // The org agent (#22) for the app: one chat turn in the org's "app" thread. Unset AGENT_API_URL: 503, the app says so.
   if (m === "POST" && p === "/v1/agent/chat") {
+    await requirePaid(org);
     const text = String((await json(req)).text ?? "").trim();
     if (!text || text.length > 8000) throw bad("invalid_request", "text is required (up to 8,000 characters).");
-    if (!env.AGENT_API_URL) throw new ApiError(503, "agent_offline", "The agent is not connected yet.", "Set AGENT_API_URL on the API.", true, 60);
+    if (!env.AGENT_API_URL) throw agentOffline();
     const r = await fetch(`${env.AGENT_API_URL}/agent/chat`, {
-      method: "POST", signal: AbortSignal.timeout(300_000),
-      headers: { "content-type": "application/json", ...(env.AGENT_API_KEY ? { authorization: `Bearer ${env.AGENT_API_KEY}` } : {}) },
+      method: "POST", signal: AbortSignal.timeout(300_000), headers: agentHeaders(),
       body: JSON.stringify({ org: org.id, session: "app", text }),
     });
     const out = await r.json().catch(() => ({}));
     log({ org: org.id, agentChat: r.status });
     if (!r.ok) throw new ApiError(502, "agent_failed", String(out.error ?? `Agent answered ${r.status}.`), "Retry in a minute.", true, 60);
     return [200, { reply: String(out.reply ?? "") }];
+  }
+
+  if (m === "POST" && p === "/v1/billing/checkout") {
+    if (!billingOn()) throw new ApiError(503, "billing_unavailable", "Payments aren't set up on this server yet.", "Tell your user. Browsing tenders stays free.", true, 3600);
+    if (PAID.has(org.plan_status)) throw new ApiError(409, "already_subscribed", "This account already has an active plan.", "Retry the call that answered 402.");
+    const r = await creem("/checkouts", {
+      method: "POST",
+      body: JSON.stringify({
+        product_id: env.CREEM_PRODUCT_ID, request_id: org.id, metadata: { org_id: org.id }, customer: { email: org.email },
+        success_url: new URL("/?checkout=returned", env.APP_URL).href,
+      }),
+    }).catch((e) => e as Error);
+    const out = r instanceof Error ? {} : await r.json().catch(() => ({}));
+    log({ org: org.id, checkout: out.id ?? (r instanceof Error ? String(r) : r.status) });
+    if (typeof out.checkout_url !== "string" || !out.checkout_url.startsWith("https://"))
+      throw new ApiError(502, "checkout_failed", "CREEM didn't open a checkout.", "Retry in a minute.", true, 60);
+    const cost = await planPrice();
+    return [201, {
+      checkout_url: out.checkout_url,
+      message_for_user: `Subscribe to Crispy Tenders${cost ? ` (${cost})` : ""} to apply, get help with requirements and chat on WhatsApp: ${out.checkout_url}`,
+      next: { call: "GET /v1/onboarding", say: "When your user has paid, billing.paid is true. Then retry the call that answered 402." },
+    }];
+  }
+
+  // A run of the org agent (apply or submit job): status, files, open `question`, progress `log`, all passed through but `org`.
+  const runId = p.match(/^\/v1\/agent\/runs\/([\w-]{1,100})$/);
+  if (m === "GET" && runId) return [200, await agentRun(org, runId[1])];
+
+  // The user answers a submit run's open question. `text` may be a portal password or a 2FA code: never logged, never stored,
+  // only forwarded (LOG_REQUESTS logs method and URL, not bodies). The run must be the caller's org's before anything is sent.
+  const answer = p.match(/^\/v1\/agent\/runs\/([\w-]{1,100})\/answer$/);
+  if (m === "POST" && answer) {
+    const b = await json(req);
+    const question = typeof b.question === "string" ? b.question : "", text = typeof b.text === "string" ? b.text : "";
+    if (!/^[^\x00-\x1f\x7f]{1,100}$/.test(question)) throw bad("invalid_request", "question is the id of the run's open question.", "GET the run for its question.");
+    if (!text || text.length > 2000) throw bad("invalid_request", "text is required (up to 2,000 characters).");
+    await agentRun(org, answer[1]);
+    const r = await fetch(`${env.AGENT_API_URL}/agent/runs/${answer[1]}/answer`, {
+      method: "POST", headers: agentHeaders(), signal: AbortSignal.timeout(15_000), body: JSON.stringify({ question, text }),
+    }).catch(() => null);
+    log({ org: org.id, answer: answer[1], question, agent: r?.status ?? "unreachable" });
+    if (!r) throw new ApiError(502, "agent_failed", "The agent did not answer.", "Retry in a minute.", true, 60);
+    if (r.status === 404) throw noRun(answer[1]);
+    if (r.status === 409) throw new ApiError(409, "not_open", "That question is no longer open.", "GET the run for its open question.", true);
+    if (!r.ok) throw new ApiError(502, "agent_failed", `Agent answered ${r.status}.`, "Retry in a minute.", true, 60);
+    return [200, { ok: true }];
   }
 
   const keyId = p.match(/^\/v1\/keys\/([0-9a-f-]{36})$/);
@@ -360,6 +473,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
   }
 
   if (m === "POST" && p === "/v1/whatsapp") {
+    await requirePaid(org);
     if (!/^\d{6,20}$/.test(env.WHATSAPP_NUMBER ?? "")) throw new ApiError(503, "whatsapp_unavailable", "WhatsApp isn't set up on this server yet.", null, true, 3600);
     const code = randomBytes(6).toString("base64url"), expires = iso(Date.now() + WA_TTL);
     await db.update("orgs", `id=eq.${org.id}`, { whatsapp_code_hash: sha(code), whatsapp_code_expires_at: expires });
@@ -451,10 +565,11 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     }
 
     if (m === "PUT") {
+      if (/^tenders\/[^/]+\/deal\.json$/.test(path)) await requirePaid(org); // deal.json = applied
       if (path.startsWith("documents/")) throw new ApiError(409, "use_documents", "Documents need a row and a kind.", "POST /v1/documents with the file and its kind.");
       const data = await body(req, MAX_FILE);
       const write = () => db.writeFile(org.id, path, data, FILE_TYPES[ext]);
-      await (path === "profile.md" ? serial(org.id, write) : write()); // sections write profile.md too
+      await serial(path === "profile.md" ? org.id : `${org.id}/${path}`, write); // sections write profile.md, apply writes deal.json
       log({ org: org.id, file: path, bytes: data.length });
       return [200, { path, size: data.length }];
     }
@@ -477,10 +592,95 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     return [201, { id, path }];
   }
 
+  // Apply: the deal starts (stage preparing) and the org agent drafts the application in the background (docs/flow.md).
+  const apply = p.match(/^\/v1\/tenders\/([^/]+)\/apply$/);
+  if (m === "POST" && apply) {
+    await requirePaid(org); // applying is what the plan pays for (docs/flow.md)
+    const id = tenderId(apply[1]), dir = `tenders/${id}`, dealPath = `${dir}/deal.json`;
+    const contact = String((await json(req)).contact ?? "").trim();
+    if (contact.length > 200 || /[\r\n]/.test(contact)) throw bad("invalid_request", "contact is one line, up to 200 characters.");
+    const [md, existing] = await Promise.all([db.readFile(org.id, `${dir}/tender.md`), db.readFile(org.id, dealPath)]);
+    if (md === undefined) throw noTender(id);
+    if (existing !== undefined) dealOf(existing, dealPath);
+    const { run, agent } = await startRun(org, "apply", id);
+
+    // An existing deal is kept as is; only the run id moves on.
+    const deal = await serial(`${org.id}/${dealPath}`, async () => {
+      const raw = await db.readFile(org.id, dealPath), now = iso(Date.now());
+      const deal: Record<string, unknown> = raw === undefined ? { stage: "preparing", ...(contact ? { contact } : {}), applied_at: now, updated_at: now } : dealOf(raw, dealPath);
+      if (raw !== undefined && !run) return deal;
+      if (run) deal.run = run.id;
+      await db.writeFile(org.id, dealPath, JSON.stringify(deal), FILE_TYPES[".json"]);
+      return deal;
+    });
+    return [202, { deal, run, agent }];
+  }
+
+  // Submit: once the user approved the application, the org agent submits it on the buyer's portal with a headless browser.
+  // It asks the user for the login, 2FA codes and a final confirmation through its run (GET and answer above).
+  const submit = p.match(/^\/v1\/tenders\/([^/]+)\/submit$/);
+  if (m === "POST" && submit) {
+    await requirePaid(org);
+    const id = tenderId(submit[1]), dir = `tenders/${id}`, dealPath = `${dir}/deal.json`;
+    const [md, raw] = await Promise.all([db.readFile(org.id, `${dir}/tender.md`), db.readFile(org.id, dealPath)]);
+    if (md === undefined) throw noTender(id);
+    if (raw === undefined || !dealOf(raw, dealPath).approved_at)
+      throw new ApiError(409, "not_approved", "The application is not approved yet.", "Review and approve every draft on the application page, then submit.");
+    const { run, agent } = await startRun(org, "submit", id);
+    if (run) await serial(`${org.id}/${dealPath}`, async () => {
+      const raw = await db.readFile(org.id, dealPath);
+      if (raw !== undefined) await db.writeFile(org.id, dealPath, JSON.stringify({ ...dealOf(raw, dealPath), submit_run: run.id }), FILE_TYPES[".json"]);
+    });
+    return [202, { run, agent }];
+  }
+
   throw new ApiError(404, "not_found", `${m} ${p} does not exist.`, "See /setup.md for the calls.");
 }
 
 const noFile = (path: string) => new ApiError(404, "not_found", `No file ${path}.`, "GET /v1/files to list what exists.");
+const noTender = (id: string) => new ApiError(404, "not_found", `No tender ${id}.`, "GET /v1/tenders to list them.");
+const noRun = (id: string) => new ApiError(404, "not_found", `No run ${id}.`, "Runs last until the agent restarts: start a new one.");
+
+/** The tender id from a /v1/tenders/{id}/… path, safe as a folder name. */
+function tenderId(raw: string): string {
+  let id: string;
+  try { id = decodeURIComponent(raw); } catch { throw bad("invalid_path", "Tender id is not valid URL encoding."); }
+  if (id.includes("/")) throw bad("invalid_path", `Bad tender id: ${id}`, "Use an id from GET /v1/tenders.");
+  checkPath(`tenders/${id}`);
+  return id;
+}
+
+function dealOf(raw: string, path: string): Record<string, unknown> {
+  try { const d = JSON.parse(raw); if (d && typeof d === "object" && !Array.isArray(d)) return d; } catch {}
+  throw new ApiError(409, "invalid_deal", `${path} is not a JSON object.`, "Fix or delete it, then try again.");
+}
+
+/** Starts an org agent job on a tender. An agent that is unset (`offline`) or does not take it (`failed`) does not fail the call. */
+async function startRun(org: Org, job: "apply" | "submit", tender: string) {
+  if (!env.AGENT_API_URL) {
+    log({ org: org.id, [job]: tender, agent: "skipped: AGENT_API_URL not set" });
+    return { run: null, agent: "offline" as const };
+  }
+  const r = await fetch(`${env.AGENT_API_URL}/agent/runs`, {
+    method: "POST", headers: agentHeaders(), signal: AbortSignal.timeout(15_000),
+    body: JSON.stringify({ org: org.id, job, tender }),
+  }).catch((e) => e as Error);
+  const out: Record<string, unknown> = r instanceof Error ? {} : await r.json().catch(() => ({}));
+  const run = !(r instanceof Error) && r.ok && typeof out.id === "string" ? { id: out.id } : null;
+  log({ org: org.id, [job]: tender, agent: r instanceof Error ? String(r) : r.status, run: run?.id ?? out.error });
+  return { run, agent: run ? "started" as const : "failed" as const };
+}
+
+/** One of the org agent's runs, without `org`; 404 unless it is the caller's org's. */
+async function agentRun(org: Org, id: string): Promise<Record<string, unknown>> {
+  if (!env.AGENT_API_URL) throw agentOffline();
+  const r = await fetch(`${env.AGENT_API_URL}/agent/runs/${id}`, { headers: agentHeaders(), signal: AbortSignal.timeout(15_000) }).catch((e) => e as Error);
+  if (r instanceof Error) throw new ApiError(502, "agent_failed", "The agent did not answer.", "Retry in a minute.", true, 60);
+  const { org: owner, ...run } = await r.json().catch(() => ({}));
+  if (r.status === 404 || (r.ok && owner !== org.id)) throw noRun(id);
+  if (!r.ok) throw new ApiError(502, "agent_failed", `Agent answered ${r.status}.`, "Retry in a minute.", true, 60);
+  return run;
+}
 
 /** Relative to the org folder: no `..`, `.` or empty segments, no dot files, no control characters. Returns the extension. */
 function checkPath(path: string, file = false): string {

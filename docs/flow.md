@@ -4,7 +4,7 @@ Three parts. The API covers all of them, so any agent can do what a human can.
 
 1. **Onboarding**: the customer's own agent sets up the company profile.
 2. **Search and requirements**: our cloud agent finds tenders and works out what each one takes.
-3. **Apply and track**: our agent applies where it can; applied tenders become open deals on a Kanban board.
+3. **Apply and track**: our agent drafts the application, the user approves it, and our agent submits it with the user in the loop; applied tenders become open deals on a Kanban board.
 
 ## 1. Onboarding (agent-first)
 
@@ -47,7 +47,14 @@ The agent runs in the background and keeps the CEO in the loop.
 
 ## 3. Apply and track
 
-- **Apply** button: our agent submits the application where it can.
+Our agent prepares and, once the user approved, submits on the buyer's portal with the user in the loop.
+
+1. **Apply** (button, or the CEO's agent: `POST /v1/tenders/{id}/apply`): the deal starts (`deal.json`, stage preparing) and the org agent drafts in the background: `application.md` (how the buyer takes bids, every document needed, the steps) and the drafts in `drafts/`.
+2. **Review**: the user reads each draft on the application page, asks the agent for changes (a chat turn) or approves it. Documents only the company can provide (signature, certificates, guarantees) are marked as such.
+3. **Submit**: once every draft is approved (`approved_at`), the page shows how and where to submit.
+   - **The agent submits** (portal bids; `POST /v1/tenders/{id}/submit`): the org agent opens the buyer's portal in a headless browser and fills in the bid. The user stays in the loop from the app: the agent asks for the portal login and 2FA codes when it needs them, and for a final "submit now?" before it clicks submit (`POST /v1/agent/runs/{runId}/answer`). Logins are given live for that run only: nothing about them is stored or logged, and the model never sees a password. The agent writes `submission.md` (submitted, stopped or failed, with the receipt reference); a submitted one moves the deal to stage submitted.
+   - **Guided, by hand** (fallback: email or post bids, the user prefers it, or the agent's run stopped or failed): the user submits on the portal (or by email) following the steps and confirms with the receipt reference: stage submitted.
+
 - Every applied tender is an open deal: a card on a Kanban board showing
   - status and progress
   - deadline
@@ -56,12 +63,12 @@ The agent runs in the background and keeps the CEO in the loop.
 - Lost deals stay visible.
 
 ## Settings
-- In the Crispy Tenders app, open **Settings → Plan** and select **Start test checkout** to open CREEM's hosted subscription checkout.
-- After a test payment, CREEM returns you to Settings. The page shows **Awaiting confirmation** until a verified webhook supplies the subscription status, then updates automatically.
-- The prototype tracks one test subscription per browser session. See [CREEM test-mode setup](architecture.md#creem-test-mode).
+- The first search is free. After it, **Apply**, **Ask agent** and WhatsApp open the plan dialog; **Continue to checkout** opens CREEM's hosted checkout.
+- Back from CREEM, the app shows **Activating** until the verified webhook has set the org's plan, then returns to where you were (the Apply dialog keeps what you typed).
+- Settings → Plan shows the org's status. Agents get `402 payment_required` and `POST /v1/billing/checkout`. See [CREEM test mode](architecture.md#creem-test-mode).
 - WhatsApp number for alerts
 
 ## Open
 - [ ] MCP in addition to the API?
-- [ ] Where our agents can apply on the customer's behalf
+- [x] Where our agents can apply on the customer's behalf: on buyer portals, once the user approved, with the user giving the login live and confirming the final submit. Email and post bids stay guided, by hand
 - [ ] Kanban columns

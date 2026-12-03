@@ -4,9 +4,9 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import QRCode from "qrcode"
 import { api, ApiError } from "../api"
-import { Px, Starburst, Win, WhatsAppLogo, waLink } from "../ds"
+import { Px, Starburst, TextLink, Win, WhatsAppLogo, waLink } from "../ds"
 import { useStore } from "../store"
-import BillingSettings from "./BillingSettings"
+import { Plan } from "./Billing"
 
 type Key = { id: string; prefix: string; created_at: string }
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
@@ -44,8 +44,7 @@ export default function Settings() {
 
       <section className="ap-section ap-settings">
         <Win title="plan" status="Checkout by CREEM · Test mode">
-          <div><b className="text-[21px] font-normal tracking-[-0.015em]">Crispy Tenders</b><p className="td-muted !text-[14px]">All markets, unlimited tenders, WhatsApp alerts</p></div>
-          <BillingSettings />
+          <Plan />
         </Win>
 
         <WhatsAppCard />
@@ -105,19 +104,19 @@ function QR({ text }: { text: string }) {
 
 /** POST /v1/whatsapp gives a wa.me link with a one-time "link <code>"; sending it links the phone (#35). We poll until it shows up. */
 function WhatsAppCard() {
-  const { me, reload } = useStore()
-  const phone = me?.whatsapp
+  const { me, reload, setPaywall } = useStore()
+  const phone = me?.whatsapp, locked = !!me?.billing.paywall
   const [link, setLink] = useState<string | null>(null)
   const [offline, setOffline] = useState(false)
   const [waiting, setWaiting] = useState(false)
 
   useEffect(() => {
-    if (phone || link) return
+    if (phone || link || locked) return
     api<{ link: string }>("/v1/whatsapp", { method: "POST" }).then((r) => setLink(r.link), (e) => {
       if (e instanceof ApiError && e.code === "whatsapp_unavailable") setOffline(true)
       else toast.error(e.message)
     })
-  }, [phone, link])
+  }, [phone, link, locked])
   useEffect(() => {
     if (!waiting || phone) return
     const t = window.setInterval(() => void reload(), 3000)
@@ -151,7 +150,7 @@ function WhatsAppCard() {
               <p className="td-muted !text-[14px] mt-1">New tenders, questions and approvals in the chat you already use. Nothing to install.</p>
             </div>
           </div>
-          {offline ? <p className="td-muted !text-[13px]">WhatsApp isn't set up on this server yet (WHATSAPP_NUMBER).</p> : <>
+          {locked ? <TextLink onClick={() => setPaywall(true)}>Comes with the plan</TextLink> : offline ? <p className="td-muted !text-[13px]">WhatsApp isn't set up on this server yet (WHATSAPP_NUMBER).</p> : <>
             <a href={link ?? undefined} target="_blank" rel="noreferrer" onClick={() => setWaiting(true)} aria-disabled={!link} className="td-btn ap-wa-btn">
               {waiting ? <><Starburst />Waiting for your message…</> : <><WhatsAppLogo size={18} color="currentColor" />Open WhatsApp</>}
             </a>

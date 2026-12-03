@@ -1,34 +1,28 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Buyer } from "../components/Buyer"
 import { type Req } from "../data"
 import { Fit, Flag, Meter, Px, Starburst, TextLink, Win } from "../ds"
-import { api, ApiError } from "../api"
+import { askAgent } from "../api"
+import { appPath, isApproved, progress } from "../application"
 import { useStore } from "../store"
 import { counts, dateLong, deadline, go, isClosed, money, STATE } from "../tenders"
 
-/** One chat turn with the org agent; the reply as a toast. */
-function askAgent(text: string, loading: string) {
-  const turn = api<{ reply: string }>("/v1/agent/chat", { json: { text } })
-  toast.promise(turn, {
-    loading,
-    success: (r) => r.reply.length > 220 ? r.reply.slice(0, 220) + "…" : r.reply || "Done",
-    error: (e) => e instanceof ApiError && e.code === "agent_offline" ? "The agent is not connected yet. Ask it on WhatsApp or in your own agent." : e.message,
-  })
-  return turn
-}
-
 export default function TenderPage({ id }: { id: string }) {
-  const { deals, apply, tenders, reload } = useStore()
+  const { deals, apply, tenders, reload, paywall, gate } = useStore()
   const t = tenders.find((x) => x.id === id)
   const [busy, setBusy] = useState<string | null>(null)
-  const [applying, setApplying] = useState(false)
-  const [contact, setContact] = useState("")      // survives Esc: lives here, not in the dialog
-  const [confirmed, setConfirmed] = useState(false)
+  // The Apply draft survives Esc (it lives here, not in the dialog) and the trip to CREEM checkout (sessionStorage).
+  const [draft] = useState(() => { try { const d = JSON.parse(sessionStorage.getItem("ct.apply") ?? "null"); return d?.id === id ? d : null } catch { return null } })
+  const [applying, setApplying] = useState<boolean>(!!draft?.open)
+  const [contact, setContact] = useState<string>(draft?.contact ?? "")
+  const [confirmed, setConfirmed] = useState<boolean>(!!draft?.confirmed)
+  useEffect(() => sessionStorage.setItem("ct.apply", JSON.stringify({ id, open: applying, contact, confirmed })), [id, applying, contact, confirmed])
 
   if (!t) return (
     <section className="ap-section">
@@ -38,21 +32,25 @@ export default function TenderPage({ id }: { id: string }) {
 
   const c = counts(t), closed = isClosed(t)
   const deal = deals.find((d) => d.tenderId === t.id)
+  const prog = deal?.application ? progress(deal) : null
   const open = t.reqs.filter((r) => r.state !== "met")
 
   const file = `tenders/${t.id}/tender.md`
   const act = (r: Req) => {
+    if (gate()) return
     setBusy(r.name)
     askAgent(`${r.action?.label ?? "Help with"}: the requirement "${r.name}" of the tender in ${file}. Put any document you draft in tenders/${t.id}/drafts/, update the requirement in ${file} if its state changes, and tell me in two sentences what you did or what you need from me.`,
       `${r.action?.label ?? "Asking the agent"}: ${r.name}…`)
       .then(() => reload(), () => {}).finally(() => setBusy(null))
   }
   const submit = async () => {
-    try { await apply(t.id, contact) } catch { return }
+    if (gate()) return
+    let r
+    try { r = await apply(t.id, contact) } catch { return }
     setApplying(false); setContact(""); setConfirmed(false)
-    toast.success("Added to your deals", { action: { label: "Open deals", onClick: () => go("/deals") } })
-    askAgent(`We are applying to the tender in ${file}. Contact person for the buyer: ${contact.trim() || "not given"}. Prepare the application: draft the documents it needs into tenders/${t.id}/drafts/ and list what only we can provide.`,
-      "Asking the agent to prepare the application…").then(() => reload(), () => {})
+    if (r.agent === "started") toast.success("The agent is drafting your application")
+    else toast(r.agent === "offline" ? "Added to your deals. The agent is not connected yet." : "Added to your deals. The agent didn't answer: try again from the application.")
+    go(appPath(t.id))
   }
 
   return (
@@ -62,6 +60,7 @@ export default function TenderPage({ id }: { id: string }) {
           <a href="#/" className="ap-back">← Tenders</a>
           <span className="td-label inline-flex items-center gap-1.5">{t.buyer} · <Flag code={t.country} />{t.country} · {t.type}</span>
           <h1 className="ap-h1">{t.title}</h1>
+          {t.titleOriginal && <p className="td-muted mt-2 !text-[15px]">{t.titleOriginal}</p>}
         </div>
       </section>
 
@@ -70,7 +69,7 @@ export default function TenderPage({ id }: { id: string }) {
           <div><dt>Value</dt><dd>{money(t)}{t.valueNote && <small>{t.valueNote}</small>}</dd></div>
           <div><dt>Deadline</dt><dd>{deadline(t)}<small>{dateLong(t.deadline)}{t.deadlineNote ? ` · ${t.deadlineNote}` : ""}</small></dd></div>
           <div><dt>Fit</dt><dd><Fit value={t.fit} /><small>{t.fit} of 5</small></dd></div>
-          <div><dt>Chance to win</dt><dd>{closed ? "—" : `${t.chance}%`}<small>If you close the open items</small></dd></div>
+          <div><dt>Chance to win</dt><dd>{closed ? "—" : `${t.chance}%`}<small>{t.odds?.basis ?? "If you close the open items"}</small></dd></div>
           <div><dt>Work to qualify</dt><dd>{closed ? "—" : t.effort}<small>{open.length ? `${open.length} open item${open.length > 1 ? "s" : ""}` : "Nothing open"}</small></dd></div>
         </dl>
       </section>
@@ -111,8 +110,15 @@ export default function TenderPage({ id }: { id: string }) {
               <p className="td-muted !text-[14px]">Closed on {dateLong(t.deadline)}. We watch for the award and the next round.</p>
             ) : deal ? (
               <>
-                <p className="!text-[15px]">{deal.stage === "preparing" ? (deal.drafts ? `${deal.drafts} draft${deal.drafts > 1 ? "s" : ""} ready for your review.` : "Preparing. Drafts show up here when the agent writes them.") : `Status: ${deal.stage}.`}</p>
-                <Button className="td-btn is-outline" onClick={() => go("/deals")}>Open deal board</Button>
+                {deal.stage !== "preparing" ? <p className="!text-[15px]">{deal.submitted_at ? `Submitted on ${dateLong(deal.submitted_at)}${deal.reference ? `, reference ${deal.reference}` : ""}.` : `Status: ${deal.stage}.`}</p>
+                  : !prog ? <p className="!text-[15px]">The agent is preparing the application. Drafts show up for your review as it writes them.</p>
+                  : (
+                    <div className="grid gap-2">
+                      <Meter value={prog.approved} max={Math.max(prog.drafts, 1)} segments={Math.max(prog.drafts * 4, 4)} />
+                      <p className="!text-[15px]">{prog.approved} of {prog.drafts} drafts approved{prog.needs ? `, ${prog.needs} document${prog.needs > 1 ? "s" : ""} from you` : ""}.</p>
+                    </div>
+                  )}
+                <Button className={deal.stage === "preparing" ? "td-btn is-primary" : "td-btn is-outline"} onClick={() => go(appPath(t.id))}>{deal.stage !== "preparing" ? "Open the application" : isApproved(deal) ? "Submit the application" : "Review the application"}</Button>
               </>
             ) : (
               <>
@@ -125,6 +131,8 @@ export default function TenderPage({ id }: { id: string }) {
           <Win title="why-it-fits.md">
             <ul className="td-bullets">{t.why.map((w) => <li key={w}>{w}</li>)}</ul>
           </Win>
+
+          <Buyer key={t.id} t={t} />
 
           {t.people?.length ? (
             <Win title="people">
@@ -143,7 +151,7 @@ export default function TenderPage({ id }: { id: string }) {
         </div>
       </section>
 
-      <Dialog open={applying} onOpenChange={(o) => { if (!o) setApplying(false) }}>
+      <Dialog open={applying && !paywall} onOpenChange={(o) => { if (!o) setApplying(false) }}>
         <DialogContent className="sm:max-w-md">
           <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); if (confirmed) void submit() }}>
             <DialogHeader>

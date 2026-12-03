@@ -1,27 +1,60 @@
 /* tender.md → Tender, derived values and formatting for tenders and deals. */
 import { parse as yaml } from "yaml"
-import type { MarketId, Person, Req, ReqState, Stage, Tender } from "./data"
+import type { MarketId, Odds, Person, Req, ReqState, Stage, Tender } from "./data"
 
 export const go = (to: string) => { window.location.hash = to }
 
 
-const list = <T,>(v: unknown): T[] => Array.isArray(v) ? v.filter((x) => x != null) : []
-const text = (v: unknown) => v == null ? undefined : String(v)
+export const list = <T,>(v: unknown): T[] => Array.isArray(v) ? v.filter((x) => x != null) : []
+export const text = (v: unknown) => v == null ? undefined : String(v)
+/** A list item meant as text. `- Upload in this order: a, b` reads as a one-key mapping in YAML: put it back together. */
+export const line = (v: unknown): string => {
+  if (v && typeof v === "object" && !Array.isArray(v)) return Object.entries(v).map(([k, x]) => x == null ? k : `${k}: ${line(x)}`).join("; ")
+  return String(v)
+}
+
+/** The YAML front matter of a file the agent writes, and the markdown after it. f: null without valid front matter. */
+export function frontMatter(md: string): { f: Record<string, any> | null; body: string } {
+  const m = md.match(/^---\r?\n([\s\S]*?)\r?\n---[^\n]*\n?/)
+  if (!m) return { f: null, body: md }
+  for (const src of [m[1], quoteColons(m[1])]) {
+    try {
+      const f = yaml(src)
+      return { f: f && typeof f === "object" ? f : null, body: md.slice(m[0].length) }
+    } catch { /* agents sometimes leave "a: b" values unquoted: try once more with them quoted */ }
+  }
+  return { f: null, body: md }
+}
+
+/** `note: Eligibility line: PQ number` → `note: "Eligibility line: PQ number"`, for plain values that hold ": ". */
+function quoteColons(src: string): string {
+  return src.replace(/^(\s*(?:- )?[\w-]+: )(?!["'[{|>&*!])(.*: .*)$/gm, (_, key: string, v: string) => key + JSON.stringify(v.trim()))
+}
+
+const num = (v: unknown) => typeof v === "number" && Number.isFinite(v) ? v : null
+
+/** The `odds` block; a partial one keeps what it has, an empty or missing one is undefined. */
+function odds(o: any): Odds | undefined {
+  if (!o || typeof o !== "object") return undefined
+  const r: Odds = { basis: text(o.basis) ?? "", awards: num(o.awards), bidders: num(o.bidders), smeWins: num(o.smeWins), incumbent: text(o.incumbent) ?? null,
+    notes: list<unknown>(o.notes).map(line), file: /^buyers\/[^/]+\.md$/.test(o.file) ? o.file : undefined }
+  if (!r.basis && [r.awards, r.bidders, r.smeWins, r.incumbent].every((x) => x == null) && !r.notes!.length && !r.file) return undefined
+  r.basis ||= r.awards != null ? `${r.awards} past award${r.awards === 1 ? "" : "s"} of this buyer` : "Past awards of this buyer"
+  return r
+}
 
 /** The agent's front matter (agent/prompts.ts), with defaults for anything it left out. A file without front matter yet: null. */
 export function parseTender(id: string, md: string): Tender | null {
-  const m = md.match(/^---\r?\n([\s\S]*?)\r?\n---/)
-  let f: Record<string, any>
-  try { f = m ? yaml(m[1]) : null } catch { return null }
-  if (!f || typeof f !== "object" || !f.title) return null
+  const { f } = frontMatter(md)
+  if (!f || !f.title) return null
   return {
-    id, title: String(f.title), buyer: text(f.buyer) ?? "Buyer unknown", country: text(f.country) ?? "",
+    id, title: String(f.title), titleOriginal: text(f.titleOriginal), buyer: text(f.buyer) ?? "Buyer unknown", country: text(f.country) ?? "",
     market: (text(f.market) ?? "eu") as MarketId, type: text(f.type) ?? "Services",
     value: typeof f.value === "number" ? f.value : null, currency: /^[A-Z]{3}$/.test(f.currency) ? f.currency : "EUR", valueNote: text(f.valueNote),
     deadline: f.deadline instanceof Date ? f.deadline.toISOString().slice(0, 10) : String(f.deadline ?? ""), deadlineNote: text(f.deadlineNote),
-    fit: Number(f.fit) || 0, chance: Number(f.chance) || 0, effort: text(f.effort) ?? "—",
+    fit: Number(f.fit) || 0, chance: Number(f.chance) || 0, odds: odds(f.odds), effort: text(f.effort) ?? "—",
     source: { name: text(f.source?.name) ?? "Notice", url: text(f.source?.url) ?? "" },
-    why: list<unknown>(f.why).map(String),
+    why: list<unknown>(f.why).map(line),
     reqs: list<Req>(f.reqs).map((r) => ({ ...r, name: String(r.name), note: text(r.note) ?? "", state: (r.state in STATE ? r.state : "unknown") as ReqState })),
     people: list<Person>(f.people), found: text(f.found),
   }

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react"
 import { MARKETS } from "../data"
-import { Fit, Flag, MarketFlags, Px, Sq, Win, WorldMap } from "../ds"
+import { Fit, Flag, MarketFlags, Px, Sq, TextLink, Win, WorldMap } from "../ds"
 import { cn } from "@/lib/utils"
 import { useStore } from "../store"
 import { counts, daysLeft, deadline, go, isClosed, money, STATE, status } from "../tenders"
@@ -15,7 +15,7 @@ type View = (typeof VIEWS)[number]["id"]
 const ORDER = ["met", "likely", "unknown", "hard"]
 
 export default function Tenders() {
-  const { deals, tenders: TENDERS, me } = useStore()
+  const { deals, tenders: TENDERS, me, setPaywall } = useStore()
   const [view, setView] = useState<View>("all")
   const [market, setMarket] = useState<string | null>(null)
 
@@ -49,6 +49,15 @@ export default function Tenders() {
           <div><dt>Markets</dt><dd>{pins.filter((p) => p.matches).length}</dd></div>
         </dl>
       </section>
+
+      {me?.billing.paywall && (
+        <section className="ap-section !pt-8">
+          <p className="ap-hint">
+            <span>Your first search is free. To apply with your agent, subscribe{me.billing.price ? ` for ${me.billing.price}` : ""}.</span>
+            <TextLink onClick={() => setPaywall(true)}>See the plan</TextLink>
+          </p>
+        </section>
+      )}
 
       <section className="ap-map-row">
         <Win title="markets.map" status={market ? `Showing ${MARKETS.find((m) => m.id === market)?.name} · click again to clear` : undefined} bodyClassName="ap-map-body">
@@ -107,7 +116,7 @@ export default function Tenders() {
                     return (
                       <tr key={t.id} className={cn("cursor-pointer", closed && "is-closed")} onClick={() => go(`/tenders/${t.id}`)}>
                         <td>
-                          <a href={`#/tenders/${t.id}`} onClick={(e) => e.stopPropagation()}><b>{t.title}</b></a>
+                          <a href={`#/tenders/${t.id}`} onClick={(e) => e.stopPropagation()}><b title={t.titleOriginal}>{t.title}</b></a>
                           <small>{t.buyer} · <Flag code={t.country} />{t.country} · {t.type}{applied.has(t.id) && <span className="td-tag is-ink">In deals</span>}</small>
                         </td>
                         <td><Fit value={t.fit} /></td>

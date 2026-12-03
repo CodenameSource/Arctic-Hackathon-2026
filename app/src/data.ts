@@ -2,15 +2,37 @@
 export type ReqState = "met" | "likely" | "hard" | "unknown"
 export type Req = { name: string; state: ReqState; note: string; effort?: string; action?: { label: string; auto: boolean } }
 export type Person = { role: string; org: string; how: string }
+/** What chance rests on: the buyer's past awards (null: not found). `file` is the buyer's history, buyers/<slug>.md. */
+export type Odds = { basis: string; awards?: number | null; bidders?: number | null; smeWins?: number | null; incumbent?: string | null; notes?: string[]; file?: string }
 export type Tender = {
-  id: string; title: string; buyer: string; country: string; market: MarketId; type: string
+  id: string; title: string; titleOriginal?: string; buyer: string; country: string; market: MarketId; type: string
   value: number | null; currency: string /* ISO 4217, as in the notice */; valueNote?: string
-  deadline: string; deadlineNote?: string; fit: number; chance: number; effort: string
+  deadline: string; deadlineNote?: string; fit: number; chance: number; odds?: Odds; effort: string
   source: { name: string; url: string }; why: string[]; reqs: Req[]; people?: Person[]; found?: string
 }
 export type Stage = "preparing" | "submitted" | "won" | "lost"
-/** tenders/<id>/deal.json; one per tender, so the deal id is the tender id. */
-export type Deal = { id: string; tenderId: string; stage: Stage; note?: string; contact?: string; applied_at?: string; drafts: number }
+/** tenders/<id>/deal.json, written by the app and the API. `approved[].file` is relative to tenders/<id>/. */
+export type DealFile = {
+  stage: Stage; note?: string; contact?: string; applied_at?: string; updated_at?: string
+  approved?: { file: string; at: string }[]; approved_at?: string; submitted_at?: string; reference?: string; run?: string
+  submit_run?: string   // the org agent's last submit run (POST /v1/tenders/{id}/submit)
+}
+/** One per tender, so the deal id is the tender id. The rest is read from the tender's other files. */
+export type Deal = DealFile & {
+  id: string; tenderId: string; drafts: number
+  application: Application | null   // tenders/<id>/application.md, null until the agent writes it
+  submission: Submission | null     // tenders/<id>/submission.md, the end of the agent's submit run
+  changed: Record<string, string>   // file under tenders/<id>/ → when it last changed
+}
+
+/** tenders/<id>/application.md, written by the org agent's apply job. `file` is relative to tenders/<id>/. */
+export type DocState = "drafted" | "needs-you"
+export type AppDoc = { name: string; file: string | null; state: DocState; note?: string }
+export type Method = "portal" | "email" | "post" | "unknown"
+export type Application = { method: Method; where: string | null; language: string; docs: AppDoc[]; steps: string[]; notes: string }
+
+/** tenders/<id>/submission.md, written by the org agent at the end of a submit run. `notes`: what happened, what is left to do. */
+export type Submission = { status: "submitted" | "stopped" | "failed"; reference: string | null; submitted_at: string | null; portal: string | null; notes: string }
 
 export type MarketId = "eu" | "de" | "ch" | "uk" | "us" | "ca" | "nordics"
 export const MARKETS: { id: MarketId; name: string; source: string }[] = [

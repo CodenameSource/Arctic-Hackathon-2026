@@ -1,6 +1,8 @@
 // The org agent's file tools: an in-process MCP server over the file API, bound to one org.
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
+import { parse as yaml } from "yaml";
 import { z } from "zod";
+import { cleanPath } from "./files.ts";
 import type { FileApi } from "./files.ts";
 
 type Result = { content: { type: "text"; text: string }[]; isError?: boolean };
@@ -24,8 +26,29 @@ export function withId(md: string, id: string): string {
   return md.replace(`---\n${fm}\n---`, `---\nid: ${id}\n${rest}\n---`);
 }
 
-// The deal room holds the company's own documents: the agent reads them, never replaces them.
-const READ_ONLY = /^documents\//;
+/** Why the front matter of a markdown file would not parse in the app, or null. The app reads it with the same YAML parser. */
+export function badFrontMatter(md: string): string | null {
+  if (!md.startsWith("---")) return null;
+  const fm = frontMatter(md);
+  if (!fm) return "the front matter has no closing ---";
+  let f: any;
+  try { f = yaml(fm); } catch (e) {
+    return `the front matter is not valid YAML, so the app cannot read the file (${String(e instanceof Error ? e.message : e).split("\n")[0]}). Put a value in double quotes when it contains ": " or " #", or starts with a quote, [, {, *, & or !. Write the file again.`;
+  }
+  // Lists of short texts: an unquoted "- a: b" item reads as a mapping, and the app would show [object Object].
+  for (const [key, items] of [["steps", f?.steps], ["why", f?.why], ["odds.notes", f?.odds?.notes]] as const)
+    if (Array.isArray(items) && items.some((x) => x !== null && typeof x === "object"))
+      return `an item of ${key} reads as a mapping, not text. Put every ${key} item that contains ": " in double quotes. Write the file again.`;
+  return null;
+}
+
+/** Why the agent may not write this path, or null. The deal room holds the company's own documents; deal.json is the app's and the API's. */
+export function readOnly(path: string): string | null {
+  const p = cleanPath(path);
+  if (p.startsWith("documents/")) return "documents/ is the company's deal room: read only for the agent";
+  if (/^tenders\/[^/]+\/deal\.json$/.test(p)) return "deal.json is the platform's record of the bid: read only for the agent";
+  return null;
+}
 
 export function tendoraTools(files: FileApi) {
   return createSdkMcpServer({
@@ -40,10 +63,13 @@ export function tendoraTools(files: FileApi) {
         { path: z.string() },
         ({ path }) => safe(() => files.read(path)),
         { annotations: { readOnlyHint: true } }),
-      tool("write_file", "Create or replace a whole text file of the organisation. Read it first if it exists: the write replaces it. Not for documents/.",
+      tool("write_file", "Create or replace a whole text file of the organisation. Read it first if it exists: the write replaces it. Not for documents/ or tenders/<id>/deal.json.",
         { path: z.string(), content: z.string() },
         ({ path, content }) => safe(async () => {
-          if (READ_ONLY.test(path)) throw new Error("documents/ is the company's deal room: read only for the agent");
+          const why = readOnly(path);
+          if (why) throw new Error(why);
+          const bad = path.endsWith(".md") ? badFrontMatter(content) : null;
+          if (bad) throw new Error(`not written: ${bad}`);
           await files.write(path, content);
           return `wrote ${path}`;
         })),
@@ -57,7 +83,11 @@ export function tendoraTools(files: FileApi) {
         { annotations: { readOnlyHint: true } }),
       tool("create_tender", "Store a new tender. The platform assigns its id and writes tenders/<id>/tender.md with this content; returns the id and path. To change an existing tender use write_file on its path.",
         { title: z.string(), content: z.string().describe("the full tender.md, front matter first; leave id out") },
-        ({ title, content }) => safe(async () => JSON.stringify(await files.createTender(title, (id) => withId(content, id))))),
+        ({ title, content }) => safe(async () => {
+          const bad = badFrontMatter(content);
+          if (bad) throw new Error(`not created: ${bad}`);
+          return JSON.stringify(await files.createTender(title, (id) => withId(content, id)));
+        })),
     ],
   });
 }

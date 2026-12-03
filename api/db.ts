@@ -92,6 +92,21 @@ export async function refreshSession(refresh_token: string): Promise<Row | undef
   return res.ok ? res.json() : undefined;
 }
 
+/** True if `code` is the latest email code Supabase sent to `email` (it expires and is single use). */
+export async function verifyCode(email: string, code: string): Promise<boolean> {
+  const res = await fetch(`${URL_}/auth/v1/verify`, {
+    method: "POST", headers: { apikey: KEY, "content-type": "application/json" }, body: JSON.stringify({ type: "email", email, token: code }),
+  });
+  if (res.status >= 500 || res.status === 429) throw new Error(`supabase verify: ${res.status} ${await res.text()}`);
+  return res.ok;
+}
+
+/** A fresh email code without sending an email (the check; it replaces the emailed one). */
+export async function emailCodeFor(email: string): Promise<string> {
+  const res = await sb(`/auth/v1/admin/generate_link`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "magiclink", email }) });
+  return (await res!.json()).email_otp;
+}
+
 /** A one-time login link without sending an email (seed and support). */
 export async function loginLink(email: string, redirect?: string): Promise<string> {
   const res = await sb(`/auth/v1/admin/generate_link`, {
