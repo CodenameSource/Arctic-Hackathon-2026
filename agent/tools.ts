@@ -31,9 +31,15 @@ export function badFrontMatter(md: string): string | null {
   if (!md.startsWith("---")) return null;
   const fm = frontMatter(md);
   if (!fm) return "the front matter has no closing ---";
-  try { yaml(fm); return null; } catch (e) {
+  let f: any;
+  try { f = yaml(fm); } catch (e) {
     return `the front matter is not valid YAML, so the app cannot read the file (${String(e instanceof Error ? e.message : e).split("\n")[0]}). Put a value in double quotes when it contains ": " or " #", or starts with a quote, [, {, *, & or !. Write the file again.`;
   }
+  // Lists of short texts: an unquoted "- a: b" item reads as a mapping, and the app would show [object Object].
+  for (const [key, items] of [["steps", f?.steps], ["why", f?.why], ["odds.notes", f?.odds?.notes]] as const)
+    if (Array.isArray(items) && items.some((x) => x !== null && typeof x === "object"))
+      return `an item of ${key} reads as a mapping, not text. Put every ${key} item that contains ": " in double quotes. Write the file again.`;
+  return null;
 }
 
 /** Why the agent may not write this path, or null. The deal room holds the company's own documents; deal.json is the app's and the API's. */

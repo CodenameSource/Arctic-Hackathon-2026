@@ -7,6 +7,11 @@ export const go = (to: string) => { window.location.hash = to }
 
 export const list = <T,>(v: unknown): T[] => Array.isArray(v) ? v.filter((x) => x != null) : []
 export const text = (v: unknown) => v == null ? undefined : String(v)
+/** A list item meant as text. `- Upload in this order: a, b` reads as a one-key mapping in YAML: put it back together. */
+export const line = (v: unknown): string => {
+  if (v && typeof v === "object" && !Array.isArray(v)) return Object.entries(v).map(([k, x]) => x == null ? k : `${k}: ${line(x)}`).join("; ")
+  return String(v)
+}
 
 /** The YAML front matter of a file the agent writes, and the markdown after it. f: null without valid front matter. */
 export function frontMatter(md: string): { f: Record<string, any> | null; body: string } {
@@ -32,7 +37,7 @@ const num = (v: unknown) => typeof v === "number" && Number.isFinite(v) ? v : nu
 function odds(o: any): Odds | undefined {
   if (!o || typeof o !== "object") return undefined
   const r: Odds = { basis: text(o.basis) ?? "", awards: num(o.awards), bidders: num(o.bidders), smeWins: num(o.smeWins), incumbent: text(o.incumbent) ?? null,
-    notes: list<unknown>(o.notes).map(String), file: /^buyers\/[^/]+\.md$/.test(o.file) ? o.file : undefined }
+    notes: list<unknown>(o.notes).map(line), file: /^buyers\/[^/]+\.md$/.test(o.file) ? o.file : undefined }
   if (!r.basis && [r.awards, r.bidders, r.smeWins, r.incumbent].every((x) => x == null) && !r.notes!.length && !r.file) return undefined
   r.basis ||= r.awards != null ? `${r.awards} past award${r.awards === 1 ? "" : "s"} of this buyer` : "Past awards of this buyer"
   return r
@@ -49,7 +54,7 @@ export function parseTender(id: string, md: string): Tender | null {
     deadline: f.deadline instanceof Date ? f.deadline.toISOString().slice(0, 10) : String(f.deadline ?? ""), deadlineNote: text(f.deadlineNote),
     fit: Number(f.fit) || 0, chance: Number(f.chance) || 0, odds: odds(f.odds), effort: text(f.effort) ?? "—",
     source: { name: text(f.source?.name) ?? "Notice", url: text(f.source?.url) ?? "" },
-    why: list<unknown>(f.why).map(String),
+    why: list<unknown>(f.why).map(line),
     reqs: list<Req>(f.reqs).map((r) => ({ ...r, name: String(r.name), note: text(r.note) ?? "", state: (r.state in STATE ? r.state : "unknown") as ReqState })),
     people: list<Person>(f.people), found: text(f.found),
   }

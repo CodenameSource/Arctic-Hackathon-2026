@@ -58,6 +58,8 @@ assert.equal(badFrontMatter("---\ntitle: X\nnote: \"a: b\"\n---\nbody"), null);
 assert.equal(badFrontMatter("no front matter"), null);
 assert.match(badFrontMatter("---\ndocs:\n  - note: Price to fill in. Eligibility line: PQ number\n---\n")!, /double quotes/);
 assert.match(badFrontMatter("---\ntitle: X\n")!, /closing ---/);
+assert.match(badFrontMatter("---\nsteps:\n  - Register\n  - Upload in this order: a, b\n---\n")!, /steps .*double quotes/);
+assert.equal(badFrontMatter("---\nsteps:\n  - Register\n  - \"Upload in this order: a, b\"\n---\n"), null);
 
 // file API client against a stub: headers, encoding, tender creation
 const seen: string[] = [];

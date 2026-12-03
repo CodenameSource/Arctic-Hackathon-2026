@@ -1,6 +1,6 @@
 /* application.md → Application, and where each document stands in the review (deal.json `approved`). */
 import type { AppDoc, Application, Deal, Method } from "./data"
-import { frontMatter, list, text } from "./tenders"
+import { frontMatter, line, list, text } from "./tenders"
 
 const METHODS: Method[] = ["portal", "email", "post", "unknown"]
 
@@ -14,7 +14,7 @@ export function parseApplication(md: string): Application | null {
       const file = text(d.file)?.replace(/^\.?\//, "") || null
       return { name: text(d.name) ?? file ?? "Document", file, state: d.state === "drafted" && file ? "drafted" : "needs-you", note: text(d.note) }
     }),
-    steps: list<unknown>(f.steps).map(String),
+    steps: list<unknown>(f.steps).map(line),
     notes: body.replace(/^\s*## Notes\s*\n/, "").trim(),
   }
 }
