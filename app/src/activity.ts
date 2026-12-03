@@ -71,7 +71,7 @@ const STATUS: Record<string, ActivityStatus> = { running: "working", waiting: "w
 const HREF: Record<string, (t: string) => string> = {
   apply: (t) => `#/tenders/${t}/application`, submit: (t) => `#/tenders/${t}/application`, research: (t) => `#/tenders/${t}?view=people`,
 }
-const BACKGROUND = new Set(["research", "search"])
+const BACKGROUND = new Set(["research", "search", "triage"])
 type Run = { status: string; summary?: string; errors?: string[] }
 
 /** A run ended: its own summary or error from the API, which the stream doesn't carry. */

@@ -63,10 +63,13 @@ app.post("/agent/chat", json(chatBody), async (c) => {
 });
 
 // A tender search, the application for one tender, or its submission, in the background; poll GET /agent/runs/:id.
-const runBody = z.object({ org, job: z.enum(["search", "apply", "submit", "research"]).default("search"), tender: tender.optional(), ifMissing: z.boolean().optional() })
-  .refine((b) => b.job === "search" || b.tender, { path: ["tender"], message: "required for a tender job" });
+// triage: new pages from the platform's Keenable Monitors (api/monitors.ts), kept as tenders when they are open notices.
+const page = z.object({ url: z.url({ protocol: /^https?$/ }).max(2000), title: z.string().max(300).nullish(), summary: z.string().max(1000).nullish() });
+const runBody = z.object({ org, job: z.enum(["search", "triage", "apply", "submit", "research"]).default("search"), tender: tender.optional(), ifMissing: z.boolean().optional(), pages: z.array(page).min(1).max(20).optional() })
+  .refine((b) => ["search", "triage"].includes(b.job) || b.tender, { path: ["tender"], message: "required for a tender job" })
+  .refine((b) => b.job !== "triage" || b.pages, { path: ["pages"], message: "required when job is triage" });
 app.post("/agent/runs", json(runBody), async (c) => {
-  const { org, job, tender, ifMissing } = c.req.valid("json");
+  const { org, job, tender, ifMissing, pages } = c.req.valid("json");
   await requireOrg(org);
   if (job === "apply" || job === "research") await requireFile(org, `tenders/${tender}/tender.md`, `unknown tender ${tender}`);
   if (job === "submit") {
@@ -74,6 +77,7 @@ app.post("/agent/runs", json(runBody), async (c) => {
     if (activeSubmit(org, tender!)) throw new HTTPException(409, { message: "A submit run is already in progress." });
     return c.json(startRun(org, job, tender, false, plan), 202);
   }
+  if (job === "triage") return c.json(startRun(org, job, undefined, false, undefined, pages), 202);
   return c.json(startRun(org, job, job === "search" ? undefined : tender, ifMissing), 202);
 });
 

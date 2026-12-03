@@ -22,6 +22,11 @@ export type Row = Record<string, any>;
 export const select = async (table: string, query: string): Promise<Row[]> => (await sb(`/rest/v1/${table}?${query}`))!.json();
 export const insert = async (table: string, row: Row): Promise<Row> =>
   (await (await sb(`/rest/v1/${table}`, { method: "POST", headers: JSON_, body: JSON.stringify(row) }))!.json())[0];
+/** Inserts the rows, skipping any that clash on `onConflict` (columns of a unique key). Returns the rows inserted. */
+export const insertNew = async (table: string, rows: Row[], onConflict: string): Promise<Row[]> =>
+  (await (await sb(`/rest/v1/${table}?on_conflict=${onConflict}`, {
+    method: "POST", headers: { ...JSON_, prefer: "return=representation,resolution=ignore-duplicates" }, body: JSON.stringify(rows),
+  }))!.json());
 /** Rows the filter matched after the update; empty if none did. */
 export const update = async (table: string, query: string, patch: Row): Promise<Row[]> =>
   (await sb(`/rest/v1/${table}?${query}`, { method: "PATCH", headers: JSON_, body: JSON.stringify(patch) }))!.json();

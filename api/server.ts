@@ -24,6 +24,7 @@
 //   POST /v1/search                     search again with the current profile; the first search starts on its own
 //   GET  /v1/stream (WebSocket)         the org agent's live events: steps, thinking, run status (api/live.ts)
 //   POST /v1/billing/checkout           a CREEM checkout link for the org's plan; POST /webhooks/creem sets orgs.plan_status
+//   POST /webhooks/keenable/{id}        a Keenable monitor's delivery: new pages for the org agent's triage (api/monitors.ts)
 //   GET  /v1/agent/runs/{runId}         one of the org's agent runs: status, files written, open question, progress log
 //   POST /v1/agent/runs/{runId}/answer {question, text}   answer the run's open question (login, 2FA code, confirm)
 //   POST /v1/login, /v1/session/refresh  browser login: magic link → Supabase access token as the bearer
@@ -38,6 +39,7 @@ import { prepareSubmission, SubmissionBlocked } from "../agent/submission-readin
 import { OFFICIAL_FORM_FILENAME, officialFormAnswers, tenderSupportsOfficialForm } from "../agent/official-form-working-copy.ts";
 import * as db from "./db.ts";
 import { liveUpgrade } from "./live.ts";
+import * as monitors from "./monitors.ts";
 
 const env = process.env;
 const SETUP = join(import.meta.dirname, "..", "app", "public", "setup.md");
@@ -505,6 +507,15 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     try { event = JSON.parse(raw.toString("utf8")); } catch { throw bad("invalid_request", "Body must be JSON."); }
     log({ creem: event?.eventType, event: event?.id, ...(await applyCreem(event)) });
     return [200, { received: true }];
+  }
+
+  // Keenable Monitors: one URL per monitor, signed with that monitor's secret (api/monitors.ts). Answers 204 when the flag is off.
+  const monitor = p.match(/^\/webhooks\/keenable\/([^/]+)$/);
+  if (m === "POST" && monitor) {
+    const result = await monitors.webhook(monitor[1], await body(req, 1_000_000), req.headers);
+    if (result === 404) throw new ApiError(404, "not_found", "No such monitor.");
+    if (result === 400) throw new ApiError(400, "invalid_signature", "webhook-signature does not match, or the timestamp is off.");
+    return [204, ""];
   }
 
   // The WhatsApp bridge (whatsapp/server.ts) asks which org a phone belongs to; "link <code>" from a phone links it.
@@ -1134,6 +1145,7 @@ function checkPath(path: string, file = false): string {
 
 /** The HTTP server's `upgrade` handler: the live WebSocket (/v1/stream). False for other paths, e.g. Vite's HMR. */
 export const upgrade = liveUpgrade((token, orgHeader) => authToken(token, orgHeader));
+monitors.start(PAID); // Keenable Monitors for paid orgs; feature flag KEENABLE_MONITORS
 
 export function handler(req: IncomingMessage, res: ServerResponse) {
   // CORS for the platform UI (#9): bearer keys, no cookies.

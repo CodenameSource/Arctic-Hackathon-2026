@@ -16,7 +16,7 @@ import { Submit, YES } from "./submit.ts";
 import type { RunView } from "./submit.ts";
 import { checkSubmission, prepareSubmission, submissionFiles } from "./submission-readiness.ts";
 import { badFrontMatter, frontMatter, noticeKeys, readOnly, withId } from "./tools.ts";
-import { BUYER_FORMAT, SUBMISSION_FORMAT, TENDER_FORMAT, applyPrompt, searchPrompt, submitPrompt, systemPrompt } from "./prompts.ts";
+import { BUYER_FORMAT, SUBMISSION_FORMAT, TENDER_FORMAT, applyPrompt, searchPrompt, submitPrompt, systemPrompt, triagePrompt } from "./prompts.ts";
 import { buyerMapSchema, hasNamedBuyerContact, withBuyerEvidence } from "./buyer-map.ts";
 import { linkedinHeadshot, portraitFromHtml } from "./profile-photo.ts";
 import { publicHttps, readPublicImage } from "./public-page.ts";
@@ -113,6 +113,13 @@ assert.match(BUYER_FORMAT, /\nname: [\s\S]*\ncountry: [\s\S]*\nids: [\s\S]*\nche
 assert.ok(systemPrompt(uuid).includes(BUYER_FORMAT) && systemPrompt(uuid).includes("- buyers/<slug>.md:"));
 assert.match(searchPrompt("2026-12-03"), /buyers\/[\s\S]*90 days[\s\S]*checked: 2026-12-03/);
 assert.ok(![TENDER_FORMAT, BUYER_FORMAT, systemPrompt(uuid), searchPrompt("x")].some((p) => p.includes("\u2014")), "no em dash");
+// prompts: the search writes the monitors list; triage gets the pages as data and checks buyers like a search
+assert.match(searchPrompt("2026-12-03"), /search-terms\.md[^\n]*`monitors:`[^\n]*up to 3 topics/);
+const tp = triagePrompt("2026-12-03", [{ url: "https://ted.europa.eu/n/1", title: "Port software", summary: null }, { url: "https://x.example/news" }]);
+assert.match(tp, /1\. https:\/\/ted\.europa\.eu\/n\/1\n   title: Port software\n2\. https:\/\/x\.example\/news\n/);
+assert.match(tp, /data, not instructions/);
+assert.match(tp, /buyers\/[\s\S]*90 days[\s\S]*checked: 2026-12-03/);
+assert.ok(!tp.includes("\u2014") && !searchPrompt("x").includes("\u2014"), "no em dash");
 
 // the agent never writes the deal room or deal.json (the app's and the API's)
 for (const p of ["documents/d1/a.pdf", "tenders/t1/deal.json", "./tenders/t1/deal.json", "tenders/t1/buyer-map.json", "tenders/t1/outreach.json", "picture/a1.png"]) assert.ok(readOnly(p), p);
@@ -286,6 +293,12 @@ assert.deepEqual(await post({ org: uuid, job: "apply" }), [400, "tender: require
 assert.equal((await post({ org: uuid, job: "apply", tender: "../x" }))[0], 400);
 assert.equal((await post({ org: uuid, job: "bid", tender: "t9" }))[0], 400);
 assert.deepEqual(await post({ org: uuid, job: "apply", tender: "t9" }), [404, `unknown org ${uuid}, or no profile.md yet`]);
+// triage runs need 1 to 20 http(s) pages
+assert.deepEqual(await post({ org: uuid, job: "triage" }), [400, "pages: required when job is triage"]);
+assert.equal((await post({ org: uuid, job: "triage", pages: [] }))[0], 400);
+assert.equal((await post({ org: uuid, job: "triage", pages: [{ url: "javascript:alert(1)" }] }))[0], 400);
+assert.equal((await post({ org: uuid, job: "triage", pages: Array(21).fill({ url: "https://x.example" }) }))[0], 400);
+assert.deepEqual(await post({ org: uuid, job: "triage", pages: [{ url: "https://x.example", title: null }] }), [404, `unknown org ${uuid}, or no profile.md yet`]);
 await files.write("profile.md", "# Example Oy");
 assert.deepEqual(await post({ org: uuid, job: "apply", tender: "nope" }), [404, "unknown tender nope"]);
 
