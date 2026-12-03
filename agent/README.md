@@ -17,8 +17,8 @@ node server.ts                       # HTTP on :8788
 | Route | |
 |---|---|
 | `POST /agent/chat` `{org, session, text}` → `{reply}` | one chat turn, the WhatsApp bridge contract (#17). `session` (the sender's phone) keeps its own thread; turns of one thread run one at a time |
-| `POST /agent/runs` `{org, job: "search"}` → `202 {id, status: "running"}` | tender search in the background, one run per org at a time |
-| `GET /agent/runs/:id` | `status` (running, done, failed), `summary`, `files` written, `costUsd`, `turns`, `errors` |
+| `POST /agent/runs` `{org, job: "search"}` → `202 {id, status: "running"}` | tender search in the background, one run per org at a time. A run that fails before the agent spends anything (tools did not load, file API down) is retried after 1, 5 and 15 min |
+| `GET /agent/runs/:id` | `status` (running, done, failed), `summary`, `files` written, `costUsd`, `turns`, `errors`, `retries` |
 | `GET /healthz` | `{ok: true}` |
 
 Thread ids live in `AGENT_STATE_DIR/sessions.json`, transcripts in the SDK's own store (`~/.claude`). Runs are in memory. Logs are JSON lines on stdout.
@@ -28,7 +28,7 @@ Thread ids live in `AGENT_STATE_DIR/sessions.json`, transcripts in the SDK's own
 |---|---|
 | Org files | `tendora` tools ([`tools.ts`](tools.ts)): `list_files`, `read_file`, `write_file` (not `documents/`), `list_tenders`, `create_tender`. Each call goes to the file API with `INTERNAL_API_KEY` and `X-Org-Id: <org id>`, bound when the run starts, so the API keeps it in that org's folder. A new tender is `POST /v1/tenders` first; its id names the folder |
 | Web | Keenable `search_web_pages`, `fetch_page_content` |
-| Everything else | denied: no built-in tools at all (no Bash, no disk, no built-in web), no host settings, `CLAUDE.md`, MCP servers or claude.ai connectors (`settingSources: []`, `strictMcpConfig`, `disableClaudeAiConnectors`). If any allowed tool fails to load (Keenable's keyless rate limit does this), the run stops at $0 with `tools did not load` instead of answering without the web |
+| Everything else | denied: no built-in tools at all (no Bash, no disk, no built-in web), no host settings, `CLAUDE.md`, MCP servers or claude.ai connectors (`settingSources: []`, `strictMcpConfig`, `disableClaudeAiConnectors`). If any allowed tool fails to load (Keenable down, rate-limited or refusing the key), the run stops at $0 with `tools did not load (keenable: <status>)` instead of answering without the web. Claude Code caches a 401 from Keenable as `needs-auth` in its config dir (`~/.claude/mcp-needs-auth-cache.json`) and would skip Keenable from then on, so the agent forgets that entry before each run |
 
 ## Org files
 Layout from [docs/storage.md](../docs/storage.md#org-folder):
@@ -50,6 +50,7 @@ Layout from [docs/storage.md](../docs/storage.md#org-folder):
 | `AGENT_MODEL` | default `claude-haiku-5-5` ([why](../docs/agent-model-eval.md)) |
 | `AGENT_EFFORT` | overrides the per-job effort (search `high`, chat `low`) |
 | `AGENT_MAX_BUDGET_USD` | stop a run above this spend; default `5` |
+| `AGENT_RETRY_MINUTES` | waits before retrying a search that failed at $0; default `1,5,15` |
 | `AGENT_API_KEY` | bearer key for the HTTP API |
 | `PORT`, `HOST` | default `8788`, `0.0.0.0` with a key (else `127.0.0.1`) |
 

@@ -173,16 +173,33 @@ async function orgStatus(org: Org) {
 async function onComplete(org: Org) {
   const [first] = await db.update("orgs", `id=eq.${org.id}&search_started_at=is.null`, { search_started_at: iso(Date.now()) });
   if (!first) return;
-  if (env.AGENT_API_URL) {
+  await Promise.all([
+    firstSearch(org).catch(async (e) => {
+      // Nothing was searched: the next status read starts over (and sends another login link).
+      await db.update("orgs", `id=eq.${org.id}`, { search_started_at: null });
+      log({ org: org.id, search: "failed, retried on the next status read", error: String(e) });
+    }),
+    db.sendMagicLink(org.email, env.APP_URL).then(() => log({ org: org.id, magicLink: org.email })),
+  ]);
+}
+
+/** Hand the search to the org agent, which runs it in the background and retries it there. A few tries if it is down; throws if it never answers. */
+async function firstSearch(org: Org) {
+  if (!env.AGENT_API_URL) return log({ org: org.id, search: "skipped: AGENT_API_URL not set" });
+  for (const wait of [0, 5_000, 30_000]) {
+    await new Promise((r) => setTimeout(r, wait));
     const r = await fetch(`${env.AGENT_API_URL}/agent/runs`, {
       method: "POST",
       headers: { "content-type": "application/json", ...(env.AGENT_API_KEY ? { authorization: `Bearer ${env.AGENT_API_KEY}` } : {}) },
       body: JSON.stringify({ org: org.id, job: "search" }),
-    });
-    log({ org: org.id, search: r.status, run: await r.text() });
-  } else log({ org: org.id, search: "skipped: AGENT_API_URL not set" });
-  await db.sendMagicLink(org.email, env.APP_URL);
-  log({ org: org.id, magicLink: org.email });
+      signal: AbortSignal.timeout(15_000),
+    }).catch((e) => e as Error);
+    const body = r instanceof Error ? String(r) : await r.text();
+    log({ org: org.id, search: r instanceof Error ? "unreachable" : r.status, run: body });
+    if (!(r instanceof Error) && r.ok) return;
+    if (!(r instanceof Error) && r.status < 500) return; // refused (bad key, unknown org): a retry would not help, see the log
+  }
+  throw new Error("agent unreachable");
 }
 
 export async function route(req: IncomingMessage): Promise<Reply> {

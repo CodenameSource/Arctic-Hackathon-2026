@@ -1,6 +1,6 @@
 // Org agent runtime: one Claude Agent SDK session per call, bound to one organisation.
 // Its files come only through our file API (files.ts, tools.ts); the web only through Keenable.
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { query } from "@anthropic-ai/claude-agent-sdk";
@@ -68,6 +68,21 @@ export function options(org: string, files: FileApi, resume?: string, effort?: E
   };
 }
 
+/**
+ * Claude Code remembers an MCP server that once answered 401 (a bad Keenable key) as needs-auth, in its config dir,
+ * and skips it in later runs even once the key is good. Forget that before each run: a key that is still bad fails
+ * again and the init guard reports it.
+ */
+export function forgetNeedsAuth(servers: string[], configDir = env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude")): void {
+  const file = join(configDir, "mcp-needs-auth-cache.json");
+  try {
+    const cache = JSON.parse(readFileSync(file, "utf8"));
+    if (!servers.some((s) => s in cache)) return;
+    for (const s of servers) delete cache[s];
+    writeFileSync(file, JSON.stringify(cache));
+  } catch { /* no cache yet: nothing to forget */ }
+}
+
 /** Run one turn of the org agent to completion. */
 export async function runAgent({ org, prompt, resume, files, effort, onMessage, signal }: RunInput): Promise<RunResult> {
   const abortController = new AbortController();
@@ -75,6 +90,7 @@ export async function runAgent({ org, prompt, resume, files, effort, onMessage, 
   let sessionId = resume ?? "";
   const apiErrors: string[] = []; // e.g. authentication_failed: the SDK still ends with a "success" result whose text is the error
   const opts = options(org, files ?? fileApi(checkOrg(org)), resume, effort);
+  forgetNeedsAuth(["keenable"]);
   for await (const m of query({ prompt, options: { ...opts, abortController } })) {
     onMessage?.(m);
     if (m.type === "system" && m.subtype === "init") {
@@ -83,7 +99,8 @@ export async function runAgent({ org, prompt, resume, files, effort, onMessage, 
       const missing = ALLOWED_TOOLS.filter((t) => !m.tools.includes(t));
       if (missing.length) {
         abortController.abort();
-        return { ok: false, text: "", sessionId, costUsd: 0, turns: 0, errors: [`tools did not load: ${missing.join(", ")}`] };
+        const servers = m.mcp_servers.filter((s) => s.status !== "connected").map((s) => `${s.name}: ${s.status}`);
+        return { ok: false, text: "", sessionId, costUsd: 0, turns: 0, errors: [`tools did not load: ${missing.join(", ")}${servers.length ? ` (${servers.join(", ")})` : ""}`] };
       }
     }
     if (m.type === "assistant" && m.error) apiErrors.push(m.error);

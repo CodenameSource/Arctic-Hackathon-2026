@@ -12,7 +12,7 @@ SUPABASE_URL=… SUPABASE_SECRET_KEY=… node api/server.ts   # :8789; GET /setu
 |---|---|
 | `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | required |
 | `PUBLIC_API_URL` | base written into `/setup.md`; default: the request's host |
-| `AGENT_API_URL`, `AGENT_API_KEY` | org agent server (#22); first search on complete. Unset: skipped, logged |
+| `AGENT_API_URL`, `AGENT_API_KEY` | org agent server (#22); first search on complete, tried 3 times over 35 s. If the agent never takes it, the next status read starts over (and sends another login link). Unset: skipped, logged |
 | `APP_URL` | where the magic link lands |
 | `WHATSAPP_NUMBER` | our WhatsApp number, digits (`15552044034`); unset: `POST /v1/whatsapp` answers `whatsapp_unavailable` |
 | `INTERNAL_API_KEY` | org agents and the WhatsApp bridge (`POST /internal/whatsapp`): this key + `X-Org-Id` act as that org. At least 32 characters; unset: disabled |
