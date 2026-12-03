@@ -33,27 +33,24 @@ The CEO can log in later in the browser with a magic link to the signup email an
 ## File API
 | Call | Does |
 |---|---|
-| `GET /files?prefix=tenders/` | list files under a folder: path, size, updated |
-| `GET /files/{path}` | text files (`.md`, `.txt`, `.json`): the content. Other files: a redirect to a signed URL valid 10 minutes |
-| `PUT /files/{path}` | create or replace a file; body is the file, `Content-Type` set. Up to 20 MB |
-| `DELETE /files/{path}` | delete a file |
+| `GET /v1/files?prefix=tenders/` | `{files: [{path, size, updated}]}` under a folder, recursively |
+| `GET /v1/files/{path}` | text files (`.md`, `.txt`, `.json`): the content. Other files: `302` to a signed URL valid 10 minutes |
+| `PUT /v1/files/{path}` | create or replace a file; the body is the file. Up to 20 MB |
+| `DELETE /v1/files/{path}` | delete a file; `204`, or `404` if it wasn't there |
+| `POST /v1/tenders {title}` | `201 {id, path}`: a tender row and `tenders/<id>/tender.md` starting with `# <title>` |
 
 ```sh
-curl -H "Authorization: Bearer $KEY" "$API/files?prefix=documents/"
-curl -H "Authorization: Bearer $KEY" "$API/files/profile.md"
-curl -X PUT -H "Authorization: Bearer $KEY" -H "Content-Type: text/markdown" \
-  --data-binary @profile.md "$API/files/profile.md"
+curl -H "Authorization: Bearer $KEY" "$API/v1/files?prefix=documents/"
+curl -H "Authorization: Bearer $KEY" "$API/v1/files/profile.md"
+curl -X PUT -H "Authorization: Bearer $KEY" --data-binary @notes.md "$API/v1/files/tenders/$ID/notes.md"
 ```
 
 Rules:
-- Paths are relative, without `..`; anything that would leave the org folder is refused.
+- Paths are relative: no `..`, `.` or empty segments, no dot files. Extensions are allow-listed: `.md .txt .json .pdf .png .jpg .jpeg .docx .xlsx`.
 - Writes replace the whole file; the last write wins. Keep files small and separate (one per tender) so two writers rarely collide.
 - Large files never stream through the API on the way out: clients download from the signed URL.
-
-**Documents and tenders** have a thin layer on top, because they need an id and a row:
-- `POST /documents` (multipart, field `file`) creates the id, stores the file at `documents/<id>/<filename>`, and returns the id and path.
-- `POST /tenders` creates the id and `tenders/<id>/tender.md`; after that, use the file API on its folder.
-- Deleting one removes its files and its row.
+- `documents/` is written only by `POST /v1/documents` ([onboarding.md](onboarding.md)), because a document needs a row and a kind; `PUT` there returns `409`. Deleting a document's file deletes its row too.
+- Org agents set `TENDORA_API_URL` to the API's `/v1` base and send the internal key with `X-Org-Id: <org id>`.
 
 ## Migrations
 Every schema change is a SQL file in `supabase/migrations/`, reviewed in a PR like code.

@@ -5,9 +5,12 @@
 //   GET  /v1/onboarding                 status from profile.md + documents
 //   PUT  /v1/profile/sections/{id}      one `## <id>` block of profile.md, revision-checked
 //   POST /v1/documents                  multipart file + kind, Idempotency-Key
+//   GET  /v1/files?prefix=              files in the org folder (docs/storage.md)
+//   GET|PUT|DELETE /v1/files/{path}     one file: text inline, other types via a signed URL
+//   POST /v1/tenders {title}            new tender id + tenders/<id>/tender.md
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { SECTIONS, parse, revision, setSection, status } from "./onboarding.ts";
@@ -24,6 +27,8 @@ const TYPES: Record<string, string> = {
   ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 };
+const FILE_TYPES: Record<string, string> = { ...TYPES, ".json": "application/json" };
+const TEXT = new Set([".md", ".txt", ".json"]);
 
 class ApiError extends Error {
   status: number; code: string; next: string | null; retryable: boolean; retry_after: number | null;
@@ -83,7 +88,25 @@ async function json(req: IncomingMessage): Promise<Record<string, unknown>> {
 
 // ── auth ──
 type Org = db.Row;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** Our own org agents: the internal key plus X-Org-Id. */
+async function internalOrg(req: IncomingMessage): Promise<Org | undefined> {
+  const internal = env.INTERNAL_API_KEY ?? "";
+  const given = (req.headers.authorization ?? "").replace(/^Bearer /, "");
+  if (internal.length < 32 || given.startsWith("tnd_")) return;
+  const a = Buffer.from(sha(given)), b = Buffer.from(sha(internal));
+  if (!timingSafeEqual(a, b)) throw unauthorized();
+  const id = String(req.headers["x-org-id"] ?? "");
+  if (!UUID.test(id)) throw bad("invalid_request", "X-Org-Id must be the org's id.");
+  const [org] = await db.select("orgs", `id=eq.${id}&select=*`);
+  if (!org) throw new ApiError(404, "not_found", `No org ${id}.`);
+  return org;
+}
+
 async function auth(req: IncomingMessage): Promise<Org> {
+  const internal = await internalOrg(req);
+  if (internal) return internal;
   const m = (req.headers.authorization ?? "").match(/^Bearer (tnd_[\w-]{20,100})$/);
   if (!m) throw unauthorized();
   const [k] = await db.select("api_keys", `key_hash=eq.${sha(m[1])}&revoked_at=is.null&select=org:orgs(*)`);
@@ -255,14 +278,75 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     return [201, { id, path, kind }];
   }
 
+  if (m === "GET" && p === "/v1/files") {
+    const prefix = url.searchParams.get("prefix") ?? "";
+    if (prefix) checkPath(prefix.replace(/\/$/, ""));
+    return [200, { files: await db.listFiles(org.id, prefix) }];
+  }
+
+  if (p.startsWith("/v1/files/")) {
+    let path: string;
+    try { path = decodeURIComponent(p.slice("/v1/files/".length)); } catch { throw bad("invalid_path", "Path is not valid URL encoding."); }
+    const ext = checkPath(path, true);
+
+    if (m === "GET") {
+      if (TEXT.has(ext)) {
+        const text = await db.readFile(org.id, path);
+        if (text === undefined) throw noFile(path);
+        return [200, text, { "content-type": `${FILE_TYPES[ext]}; charset=utf-8` }];
+      }
+      const link = await db.signedUrl(org.id, path);
+      if (!link) throw noFile(path);
+      return [302, "", { location: link }];
+    }
+
+    if (m === "PUT") {
+      if (path.startsWith("documents/")) throw new ApiError(409, "use_documents", "Documents need a row and a kind.", "POST /v1/documents with the file and its kind.");
+      const data = await body(req, MAX_FILE);
+      const write = () => db.writeFile(org.id, path, data, FILE_TYPES[ext]);
+      await (path === "profile.md" ? serial(org.id, write) : write()); // sections write profile.md too
+      log({ org: org.id, file: path, bytes: data.length });
+      return [200, { path, size: data.length }];
+    }
+
+    if (m === "DELETE") {
+      if (!(await db.deleteFile(org.id, path))) throw noFile(path);
+      if (path.startsWith("documents/")) await db.remove("documents", `org_id=eq.${org.id}&path=eq.${db.q(path)}`);
+      log({ org: org.id, deleted: path });
+      return [204, ""];
+    }
+  }
+
+  if (m === "POST" && p === "/v1/tenders") {
+    const title = String((await json(req)).title ?? "").trim();
+    if (!title || title.length > 300 || /[\r\n]/.test(title)) throw bad("invalid_request", "title is required (one line, up to 300 characters).");
+    const id = randomUUID(), path = `tenders/${id}/tender.md`;
+    await db.insert("tenders", { id, org_id: org.id });
+    await db.writeFile(org.id, path, `# ${title}\n`);
+    log({ org: org.id, tender: id });
+    return [201, { id, path }];
+  }
+
   throw new ApiError(404, "not_found", `${m} ${p} does not exist.`, "See /setup.md for the calls.");
+}
+
+const noFile = (path: string) => new ApiError(404, "not_found", `No file ${path}.`, "GET /v1/files to list what exists.");
+
+/** Relative to the org folder: no `..`, `.` or empty segments, no dot files, no control characters. Returns the extension. */
+function checkPath(path: string, file = false): string {
+  const segments = path.split("/");
+  if (!path || path.length > 300 || path.startsWith("/") || /[\\\x00-\x1f\x7f]/.test(path) ||
+      segments.some((s) => !s || s.startsWith("."))) throw bad("invalid_path", `Bad path: ${path}`, "Use a relative path like tenders/<id>/tender.md.");
+  const ext = extname(path).toLowerCase();
+  if (file && !FILE_TYPES[ext]) throw new ApiError(415, "unsupported_type", `${ext || "No extension"}: not allowed.`, `Use one of ${Object.keys(FILE_TYPES).join(", ")}.`);
+  return ext;
 }
 
 export function handler(req: IncomingMessage, res: ServerResponse) {
   // CORS for the platform UI (#9): bearer keys, no cookies.
   res.setHeader("access-control-allow-origin", "*");
-  res.setHeader("access-control-allow-headers", "authorization, content-type, idempotency-key");
-  res.setHeader("access-control-allow-methods", "GET, PUT, POST, OPTIONS");
+  res.setHeader("access-control-allow-headers", "authorization, content-type, idempotency-key, x-org-id");
+  res.setHeader("access-control-allow-methods", "GET, PUT, POST, DELETE, OPTIONS");
   if (req.method === "OPTIONS") return void res.writeHead(204).end();
   if (env.LOG_REQUESTS) res.on("finish", () => log({ req: `${req.method} ${req.url}`, status: res.statusCode }));
   route(req)

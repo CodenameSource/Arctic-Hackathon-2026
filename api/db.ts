@@ -25,6 +25,7 @@ export const insert = async (table: string, row: Row): Promise<Row> =>
 /** Rows the filter matched after the update; empty if none did. */
 export const update = async (table: string, query: string, patch: Row): Promise<Row[]> =>
   (await sb(`/rest/v1/${table}?${query}`, { method: "PATCH", headers: JSON_, body: JSON.stringify(patch) }))!.json();
+export const remove = async (table: string, query: string): Promise<void> => void await sb(`/rest/v1/${table}?${query}`, { method: "DELETE" });
 export { q };
 
 const objectPath = (org: string, path: string) => `${org}/${path}`.split("/").map(q).join("/");
@@ -33,8 +34,48 @@ export async function readFile(org: string, path: string): Promise<string | unde
   return (await sb(`/storage/v1/object/authenticated/${BUCKET}/${objectPath(org, path)}`))?.text();
 }
 
-export async function writeFile(org: string, path: string, data: Blob | string, type = "text/markdown; charset=utf-8") {
+export async function writeFile(org: string, path: string, data: Blob | string | Buffer, type = "text/markdown; charset=utf-8") {
   await sb(`/storage/v1/object/${BUCKET}/${objectPath(org, path)}`, { method: "POST", headers: { "content-type": type, "x-upsert": "true" }, body: data });
+}
+
+/** True if the file existed. */
+export async function deleteFile(org: string, path: string): Promise<boolean> {
+  const res = await sb(`/storage/v1/object/${BUCKET}`, {
+    method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ prefixes: [`${org}/${path}`] }),
+  });
+  return ((await res?.json()) ?? []).length > 0;
+}
+
+/** Download link valid for `seconds`; undefined if the file doesn't exist. */
+export async function signedUrl(org: string, path: string, seconds = 600): Promise<string | undefined> {
+  const res = await sb(`/storage/v1/object/sign/${BUCKET}/${objectPath(org, path)}`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ expiresIn: seconds }),
+  });
+  return res && `${URL_}/storage/v1${(await res.json()).signedURL}`;
+}
+
+export type FileInfo = { path: string; size: number; updated: string };
+
+/** Every file under `prefix` in the org's folder, recursively, sorted by path. */
+export async function listFiles(org: string, prefix = ""): Promise<FileInfo[]> {
+  const files: FileInfo[] = [];
+  const walk = async (folder: string) => {
+    for (let offset = 0; ; offset += 1000) {
+      const res = await sb(`/storage/v1/object/list/${BUCKET}`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ prefix: folder ? `${org}/${folder}` : org, limit: 1000, offset, sortBy: { column: "name", order: "asc" } }),
+      });
+      const items: Row[] = (await res?.json()) ?? [];
+      for (const it of items) {
+        const path = folder ? `${folder}/${it.name}` : it.name;
+        if (it.id === null) await walk(path); // folders have no id
+        else files.push({ path, size: it.metadata?.size ?? 0, updated: it.updated_at ?? it.created_at ?? "" });
+      }
+      if (items.length < 1000) break;
+    }
+  };
+  await walk(prefix.includes("/") ? prefix.slice(0, prefix.lastIndexOf("/")) : "");
+  return files.filter((f) => f.path.startsWith(prefix)).sort((a, b) => a.path.localeCompare(b.path));
 }
 
 /** Supabase Auth magic link to `email`; creates the login user on first use. */
