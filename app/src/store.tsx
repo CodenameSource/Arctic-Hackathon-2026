@@ -24,6 +24,7 @@ export type Onboarding = {
   org: { id: string; name: string; email: string; website: string | null }
   complete: boolean; claimed: boolean; progress: { done: number; required: number }
   sections: Section[]; documents: { id: string; kind: string; name: string }[]; next: { call: string; say: string } | null
+  whatsapp: string | null
 }
 type Row = { id: string; md: string; deal: Omit<Deal, "id" | "tenderId" | "drafts"> | null; files: string[] }
 

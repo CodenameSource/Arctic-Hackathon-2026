@@ -1,7 +1,7 @@
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { loggedIn, logout } from "./api"
-import { Px, Sq, Starburst, TextLink } from "./ds"
+import { Px, Sq, Starburst, TextLink, WhatsAppLogo, waLink } from "./ds"
 import { isClosed } from "./tenders"
 import { StoreProvider, useRoute, useStore } from "./store"
 import Deals from "./pages/Deals"
@@ -45,6 +45,7 @@ function Shell({ path, children }: { path: string; children: React.ReactNode }) 
               </span>
             </div>
           )}
+          {me?.whatsapp && <a href={waLink("Hi Tendora, what's new?")} target="_blank" rel="noreferrer" className="ap-side-wa"><WhatsAppLogo size={18} />Chat on WhatsApp</a>}
           {me && (
             <a href="#/profile" className="ap-side-org">
               <span className="ap-org" aria-hidden>{me.org.name[0]?.toUpperCase()}</span>

@@ -15,7 +15,7 @@ npm run dev     # http://localhost:5173
 | `#/tenders/{id}` | one tender: requirements, apply, people, source |
 | `#/deals` | Kanban: preparing, submitted, won, lost |
 | `#/profile` | company profile as markdown files, search terms |
-| `#/settings` | plan (CREEM), WhatsApp, API keys |
+| `#/settings` | plan (CREEM), WhatsApp (open chat or scan QR; `VITE_WHATSAPP_NUMBER`), API keys |
 
 ## Where things live
 | File | Holds |
