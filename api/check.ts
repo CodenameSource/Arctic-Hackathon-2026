@@ -23,6 +23,7 @@ globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
   checkouts.push(JSON.parse(String(init?.body)));
   return Response.json({ id: "ch_check", mode: "test", checkout_url: "https://creem.io/test/checkout/prod_check/ch_check" });
 }) as typeof fetch;
+process.env.SEND_EMAIL = "off"; // test addresses must not get real mail through our SMTP
 const { handler } = await import("./server.ts");
 const db = await import("./db.ts");
 const server = createServer(handler).listen(0, "127.0.0.1");
@@ -54,7 +55,7 @@ const key = s.body.key;
 assert.match(key, /^tnd_[\w-]{43}$/);
 assert.equal(s.body.claimed, false);
 assert.equal(s.body.next.call, "GET /v1/onboarding");
-assert.equal(s.body.emailed, false, ".example can't receive mail: the signup still works");
+assert.equal(s.body.emailed, false, "no email sent: the signup still works");
 
 // errors: shape, 401 points at the guide
 const no = await call("GET", "/v1/onboarding");

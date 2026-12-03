@@ -56,7 +56,12 @@ curl -s -X POST -H "Authorization: Bearer $(cat ~/.config/tendora/key)" \
 ```
 Check: the file appears under `documents` in the status.
 
-**5. Confirm the email.** Crispy Tenders emailed your user a login link. Ask them to open it: that logs them in and makes the account theirs. If their email shows a 6-digit code, you can send it instead: `POST /v1/signup/verify {"code"}` with your key.
+**5. Confirm the email.** Crispy Tenders emailed your user a login link and a 6-digit code. Either they open the link (logs them in, makes the account theirs), or they tell you the code:
+```sh
+curl -s -X POST -H "Authorization: Bearer $(cat ~/.config/tendora/key)" \
+  -H 'Content-Type: application/json' -d '{"code":"123456"}' \
+  https://api.tendora.app/v1/signup/verify
+```
 This can wait: until it's done the account works for 7 days, but can't apply to tenders.
 Check: the status shows `claimed: true`.
 
