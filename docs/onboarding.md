@@ -22,6 +22,10 @@ Three human touches. Nothing waits on email: the code can come any time within 7
 | `GET /v1/onboarding` | see Status |
 | `PUT /v1/profile/sections/{id} {content, revision}` | `200 {id, revision, next}`; stale `revision`: `409 revision_mismatch` |
 | `POST /v1/documents` multipart `file`, `kind` + `Idempotency-Key` | `201 {id, path, kind}`; same key again: `200`, same document |
+| `POST /v1/whatsapp` | `201 {link, expires_at, whatsapp, message_for_user, next}`: a `wa.me` link with a one-time code, valid 15 minutes |
+| `DELETE /v1/whatsapp` | `200 {whatsapp: null}` |
+
+**WhatsApp:** the phone that sends `link <code>` to our number is linked to the org (`orgs.whatsapp`), so nobody can claim a number they don't hold. One phone, one org: a new link moves it. The status shows `whatsapp`. The bridge asks `POST /internal/whatsapp {phone, text}` with `INTERNAL_API_KEY` → `{org, name, linked}`, or `404 not_linked`.
 
 Sections are written into the org's `profile.md` as `## <id>` blocks (headings inside start at `###`; resending identical content is a no-op); documents follow [storage.md](storage.md).
 

@@ -68,6 +68,13 @@ Check: the status shows `claimed: true`.
 **6. Finish.** Repeat steps 2–4 until the status says `complete: true`. Tendora then starts the first search.
 Check: `complete: true`.
 
+**7. WhatsApp (optional).** Your user can chat with their Tendora agent on WhatsApp. Ask if they want it, then:
+```sh
+curl -s -X POST -H "Authorization: Bearer $(cat ~/.config/tendora/key)" https://api.tendora.app/v1/whatsapp
+```
+Give your user `message_for_user`: they open the link on their phone and press send. The link is valid 15 minutes; `DELETE /v1/whatsapp` unlinks.
+Check: the status shows their number under `whatsapp`.
+
 Then tell your user in two lines: what you set up, and that the first matching tenders arrive by email and on [tendora.app](https://tendora.app) (login with a link sent to their email).
 
 ## Sections
@@ -96,3 +103,4 @@ Shape: `{"error":{"code","message","next","retryable","retry_after"}}`. Do what 
 | `not_claimed` | confirm the email first (step 5) |
 | `invalid_code`, `code_expired` | wrong code, or a new one was emailed: ask your user again |
 | `rate_limited` | wait `retry_after` seconds |
+| `whatsapp_unavailable` | WhatsApp isn't set up on this server: skip step 7 |

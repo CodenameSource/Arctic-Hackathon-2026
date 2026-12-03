@@ -15,7 +15,8 @@ node whatsapp/server.ts            # listens on :8787
 | `WHATSAPP_APP_SECRET` | Meta app → Settings → Basic; checks every webhook signature |
 | `WHATSAPP_ACCESS_TOKEN` | Meta → WhatsApp → API Setup. Empty = replies are logged, not sent |
 | `WHATSAPP_PHONE_NUMBER_ID` | Meta → WhatsApp → API Setup |
-| `WHATSAPP_ORGS` | `4917612345678:verda,4915112345678:acme`: sender phone (digits) → org |
+| `TENDORA_API_URL`, `INTERNAL_API_KEY` | the API (`api/`), which knows each org's linked phone and handles `link <code>` messages |
+| `WHATSAPP_ORGS` | only without the API: `4917612345678:<org uuid>`, sender phone (digits) → org |
 | `AGENT_URL`, `AGENT_API_KEY` | agent endpoint (#8). Empty = echo |
 | `PORT`, `WHATSAPP_API_VERSION` | default `8787`, `v23.0` |
 

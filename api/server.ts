@@ -5,6 +5,9 @@
 //   GET  /v1/onboarding                 status from profile.md + documents
 //   PUT  /v1/profile/sections/{id}      one `## <id>` block of profile.md, revision-checked
 //   POST /v1/documents                  multipart file + kind, Idempotency-Key
+//   POST /v1/whatsapp                   one-time wa.me link; the phone that sends it chats with this org's agent
+//   DELETE /v1/whatsapp                 unlink the phone
+//   POST /internal/whatsapp             bridge only (INTERNAL_API_KEY): phone + text → org, linking on "link <code>"
 //   GET  /v1/files?prefix=              files in the org folder (docs/storage.md)
 //   GET|PUT|DELETE /v1/files/{path}     one file: text inline, other types via a signed URL
 //   POST /v1/tenders {title}            new tender id + tenders/<id>/tender.md
@@ -18,7 +21,7 @@ import * as db from "./db.ts";
 
 const env = process.env;
 const SETUP = join(import.meta.dirname, "..", "app", "public", "setup.md");
-const DAY = 86_400_000, CODE_TTL = 10 * 60_000, CODE_TRIES = 5;
+const DAY = 86_400_000, CODE_TTL = 10 * 60_000, CODE_TRIES = 5, WA_TTL = 15 * 60_000;
 const MAX_FILE = 20 * 1024 * 1024;
 const KINDS = ["certificate", "annual_report", "register_extract", "insurance", "reference_letter", "other"];
 const TYPES: Record<string, string> = {
@@ -141,7 +144,7 @@ async function orgStatus(org: Org) {
   ]);
   const s = status(md ?? "", docs as { id: string; kind: string; name: string }[], !!org.claimed_at);
   if (s.complete && !org.search_started_at) onComplete(org).catch((e) => log({ org: org.id, onComplete: String(e) }));
-  return s;
+  return { ...s, whatsapp: org.whatsapp ?? null };
 }
 
 /** First complete profile: the org agent's first search (#8 / #22) and a login link for the platform. Runs once per org. */
@@ -225,7 +228,47 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     return [201, { key, claimed: true, next: { call: "GET /v1/onboarding", say: "Save the new key; older keys no longer work." } }];
   }
 
+  // The WhatsApp bridge (whatsapp/server.ts) asks which org a phone belongs to; "link <code>" from a phone links it.
+  if (m === "POST" && p === "/internal/whatsapp") {
+    if (!env.INTERNAL_API_KEY || sha(req.headers.authorization ?? "") !== sha(`Bearer ${env.INTERNAL_API_KEY}`)) throw unauthorized("Internal key required.");
+    const b = await json(req);
+    const phone = String(b.phone ?? ""), text = String(b.text ?? "");
+    if (!/^\d{6,20}$/.test(phone)) throw bad("invalid_request", "phone must be digits with country code.");
+    const code = text.trim().match(/^link ([\w-]{8})$/i)?.[1];
+    if (code) {
+      const [org] = await db.select("orgs", `whatsapp_code_hash=eq.${sha(code)}&select=id,name,whatsapp_code_expires_at`);
+      if (!org || Date.parse(org.whatsapp_code_expires_at) < Date.now())
+        throw bad("invalid_code", "That link has expired.", "Create a new one in Tendora Settings, or ask your agent for a WhatsApp link.");
+      await db.update("orgs", `whatsapp=eq.${phone}`, { whatsapp: null }); // a phone chats with one org: the latest link wins
+      await db.update("orgs", `id=eq.${org.id}`, { whatsapp: phone, whatsapp_code_hash: null, whatsapp_code_expires_at: null });
+      log({ org: org.id, whatsapp: "linked" });
+      return [200, { org: org.id, name: org.name, linked: true }];
+    }
+    const [org] = await db.select("orgs", `whatsapp=eq.${phone}&select=id,name`);
+    if (!org) throw new ApiError(404, "not_linked", "This number isn't linked to a company.", "Create a WhatsApp link in Tendora Settings, or ask your agent for one.");
+    return [200, { org: org.id, name: org.name, linked: false }];
+  }
+
   const org = await auth(req);
+
+  if (m === "POST" && p === "/v1/whatsapp") {
+    if (!/^\d{6,20}$/.test(env.WHATSAPP_NUMBER ?? "")) throw new ApiError(503, "whatsapp_unavailable", "WhatsApp isn't set up on this server yet.", null, true, 3600);
+    const code = randomBytes(6).toString("base64url"), expires = iso(Date.now() + WA_TTL);
+    await db.update("orgs", `id=eq.${org.id}`, { whatsapp_code_hash: sha(code), whatsapp_code_expires_at: expires });
+    const link = `https://wa.me/${env.WHATSAPP_NUMBER}?text=${encodeURIComponent(`link ${code}`)}`;
+    log({ org: org.id, whatsapp: "link created" });
+    return [201, {
+      link, expires_at: expires, whatsapp: org.whatsapp ?? null,
+      message_for_user: `Open this link on your phone and press send. Then you can chat with your Tendora agent on WhatsApp. Valid 15 minutes: ${link}`,
+      next: { call: "GET /v1/onboarding", say: "After your user sent the message, `whatsapp` shows their number." },
+    }];
+  }
+
+  if (m === "DELETE" && p === "/v1/whatsapp") {
+    await db.update("orgs", `id=eq.${org.id}`, { whatsapp: null, whatsapp_code_hash: null, whatsapp_code_expires_at: null });
+    log({ org: org.id, whatsapp: "unlinked" });
+    return [200, { whatsapp: null }];
+  }
 
   if (m === "GET" && p === "/v1/onboarding") return [200, await orgStatus(org)];
 
