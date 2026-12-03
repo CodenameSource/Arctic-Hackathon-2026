@@ -57,7 +57,7 @@ Run the local HTTP fixture with `node --test server/creem.test.mts` from the rep
 ## Agent loop
 1. Profile changes → derive search terms → set Keenable Monitors.
 2. Monitor hit or scheduled run → search Keenable + TED → score fit → store tender.
-3. New tender → fetch documents with schema → requirements: met / hard / likely.
+3. New tender → fetch documents with schema → requirements: met / likely / hard / unknown.
 4. Good match → WhatsApp message.
 5. Apply pressed → agent prepares the application; submits where it can.
 6. WhatsApp message in → agent answers with the same tools as the API.
