@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
-import { ArrowLeft, ArrowRight, ArrowUpRight, Building2, CalendarDays, ChevronRight, FileText, Link2, RefreshCw, UsersRound, X } from "lucide-react"
+import { ArrowLeft, ArrowRight, ArrowUpRight, Building2, CalendarDays, FileText, Link2, RefreshCw, UsersRound, X } from "lucide-react"
 import { toast } from "sonner"
 import { Popover } from "@base-ui/react/popover"
 import { Button } from "@/components/ui/button"
@@ -73,7 +73,7 @@ function PersonPreview({ person, map }: { person: BuyerPerson; map: BuyerMap }) 
     <Popover.Trigger className="bm-person-name bm-profile-trigger" openOnHover delay={180} closeDelay={100}
       aria-label={`Profile for ${person.name}`}>
       <Avatar person={person} />
-      <span><strong>{person.name}</strong><small>{person.role}</small></span>
+      <span><strong>{person.name}</strong><small>{person.role}{person.portrait?.placeholder && " · Stock photo"}</small></span>
       {(contact || person.linkedin || event) && <span className="bm-contact-hint">Contact</span>}
     </Popover.Trigger>
     <Popover.Portal>
@@ -179,7 +179,7 @@ function Diagram({ nodes, edges }: { nodes: Node[]; edges: Edge[] }) {
   </div>
 }
 
-function Graph({ map, tender, entries, authorityOrg }: { map: BuyerMap; tender: Tender; entries: BuyerPerson[]; authorityOrg?: string }) {
+function Graph({ map, tender, entries }: { map: BuyerMap; tender: Tender; entries: BuyerPerson[] }) {
   const stacked = useSyncExternalStore(subscribeToGraphWidth, () => stackedGraph().matches, () => false)
   const orgs = [...new Set(entries.map((p) => p.organization))]
   if (stacked) {
@@ -187,8 +187,8 @@ function Graph({ map, tender, entries, authorityOrg }: { map: BuyerMap; tender: 
     orgs.sort((a, b) => Number(actionable.has(b)) - Number(actionable.has(a)))
   }
   const people = orgs.flatMap((org) => entries.filter((p) => p.organization === org))
-  const nodes: Node[] = [{ id: "tender", row: `1 / ${people.length + 1}`, column: 1, className: "bm-tender",
-    contents: <><FileText size={16} aria-hidden /><strong title={tender.title}>This tender</strong></> }]
+  const nodes: Node[] = [{ id: "tender", row: `1 / ${people.length + 1}`, column: 1, className: "bm-tender", interactive: true,
+    contents: <Buyer t={tender}><ProcurementRoles map={map} /></Buyer> }]
   const edges: Edge[] = []
   const questions = map.questions
   let questionsAttached = false
@@ -196,15 +196,10 @@ function Graph({ map, tender, entries, authorityOrg }: { map: BuyerMap; tender: 
   orgs.forEach((org, index) => {
     const members = people.filter((p) => p.organization === org)
     const partner = members.every((p) => p.kind === "partner")
-    const authority = org === authorityOrg
     const id = `org-${index}`
     nodes.push({ id, row: `${people.indexOf(members[0]) + 1} / ${people.indexOf(members[members.length - 1]) + 2}`, column: 2,
-      className: authority ? "bm-org bm-org-action" : partner ? "bm-org bm-possible" : "bm-org",
-      interactive: authority,
-      contents: authority ? <Buyer t={tender} trigger={{ label: org, content: <>
-        <Building2 size={16} aria-hidden /><strong>{org}</strong><ChevronRight size={14} aria-hidden />
-      </> }}><ProcurementRoles map={map} /></Buyer>
-        : <><Building2 size={16} aria-hidden /><strong>{org}</strong>{partner && <small>Potential partner</small>}</> })
+      className: partner ? "bm-org bm-possible" : "bm-org",
+      contents: <><Building2 size={16} aria-hidden /><strong>{org}</strong>{partner && <small>Potential partner</small>}</> })
     edges.push({ from: "tender", to: id, style: partner ? "possible" : undefined })
 
     for (const person of members) {
@@ -281,11 +276,6 @@ function ProcurementRoles({ map }: { map: BuyerMap }) {
 export function BuyerMapSection({ tender, model, partnerShortcut }: { tender: Tender; model: Model; partnerShortcut: boolean }) {
   const { map, loadError, researching, error, researchError } = model
   const entries = map?.people.filter((person) => person.kind !== "market" || person.approach?.kind === "event") ?? []
-  const authorityName = map?.authority.name.toLowerCase()
-  const authorityOrg = entries.find(({ organization, kind }) => {
-    const org = organization.toLowerCase()
-    return kind !== "partner" && (org === authorityName || authorityName?.startsWith(`${org} (`) || authorityName?.startsWith(`${org},`))
-  })?.organization
   return <section className="ap-section bm-section" aria-labelledby="buyer-map-heading">
     <div className="bm-head">
       <h2 id="buyer-map-heading" tabIndex={-1}>Who to reach</h2>
@@ -294,13 +284,15 @@ export function BuyerMapSection({ tender, model, partnerShortcut }: { tender: Te
         <Button className="bm-link bm-quiet bm-refresh" aria-label="Refresh research" title="Refresh research"
           disabled={researching} onClick={model.research}><RefreshCw size={14} aria-hidden /></Button>
       </div>}
-      {(map || tender.odds) && !authorityOrg && <Buyer t={tender}>{map ? <ProcurementRoles map={map} /> : null}</Buyer>}
+      {(map || tender.odds) && entries.length === 0 && <div className="bm-tender bm-tender-inline">
+        <Buyer t={tender}>{map ? <ProcurementRoles map={map} /> : null}</Buyer>
+      </div>}
       {map && map.partners.length > 0 && !partnerShortcut && <a className="bm-link bm-quiet" href={partnersLink(tender.id)}>Partners<ArrowRight size={14} aria-hidden /></a>}
     </div>
     {loadError && <p role="alert">{loadError} <Button className="bm-link" onClick={model.reload}>Retry</Button></p>}
     {(error || researchError) && <p role="alert">{error || researchError}</p>}
     {map ? <>
-      {entries.length > 0 ? <Graph map={map} tender={tender} entries={entries} authorityOrg={authorityOrg} /> : <p className="bm-empty">No named people found in the sources.</p>}
+      {entries.length > 0 ? <Graph map={map} tender={tender} entries={entries} /> : <p className="bm-empty">No named people found in the sources.</p>}
       {map.questions && !entries.some((p) => p.kind === "clarification") && <div className="bm-bid-route"><Questions map={map} /></div>}
     </> : map === null ? <div className="bm-empty">
       {researching ? <p role="status">Researching this tender’s buyer and public contacts…</p>
