@@ -35,21 +35,29 @@
     }
   }
 
-  /* ---------- classic: tenders redrawn as coarse blocks on one grid, baked into each slide's background ---------- */
+  /* ---------- classic and its orange twin: tenders redrawn as coarse blocks on one grid, baked into each slide's background ---------- */
   // [x, y (centre), sprite, width, rotation]
   const PIXELS = {
     claim: [[1640, 400, "glazed", 520, -14], [1810, 250, "plain", 210, 18], [1180, 1000, "crumbly", 380, 8]],
     numbers: [[1700, 230, "grilled", 360, 12], [1180, 860, "cross", 420, -8]],
     demo: [[250, 770, "glazed", 300, -10]],
+    stack: [[1700, 250, "crumbly", 320, 10]],
   }
-  const BLOCK = 20, TONES = ["#c0baff", "#d6d1ff", "#e6e3ff", "#f1efff"]
+  // block tones from dark to light
+  const PIXEL_PALETTES = {
+    classic: ["#c0baff", "#d6d1ff", "#e6e3ff", "#f1efff"],
+    orange: ["#ffc2a3", "#ffd5c0", "#ffe4d6", "#fff1ea"],
+  }
+  const BLOCK = 20
+  const sprites = {}
+  const sprite = async (name) => { if (!sprites[name]) { const img = new Image(); img.src = `tenders/${name}.png`; await img.decode(); sprites[name] = img } return sprites[name] }
   async function pixelate() {
-    for (const [name, list] of Object.entries(PIXELS)) {
+    for (const [theme, TONES] of Object.entries(PIXEL_PALETTES)) for (const [name, list] of Object.entries(PIXELS)) {
       const slide = document.querySelector(`.slide[data-name="${name}"]`)
       const out = document.createElement("canvas"); out.width = W; out.height = H
       const o = out.getContext("2d")
-      for (const [x, y, sprite, w, rot] of list) {
-        const img = new Image(); img.src = `tenders/${sprite}.png`; await img.decode()
+      for (const [x, y, spriteName, w, rot] of list) {
+        const img = await sprite(spriteName)
         const n = Math.ceil((w * 1.25) / BLOCK), s = n / 1.25 / img.naturalWidth
         const c = document.createElement("canvas"); c.width = c.height = n
         const g = c.getContext("2d", { willReadFrequently: true })
@@ -69,7 +77,7 @@
           o.fillRect(gx + i * BLOCK + 1, gy + j * BLOCK + 1, BLOCK - 2, BLOCK - 2)
         }
       }
-      slide.style.setProperty("--pixels", `url(${out.toDataURL()})`)
+      slide.style.setProperty(`--pixels-${theme}`, `url(${out.toDataURL()})`)
     }
   }
   pixelate().catch((e) => console.warn("pixel tenders", e))
@@ -95,6 +103,7 @@
   const COVER_PALETTES = {
     pastel: { accent: "#b9a6f7", deep: "#927dd0", mid: "#d1c3fe", ice: "#ffffff", tones: ["#d1c3fe", "#d1c3fe", "#b9a6f7", "#fad779", "#a1e0a9", "#a2cfff", "#ffc19b"] },
     classic: { accent: "#2f0ac2", deep: "#000114", mid: "#6244f2", ice: "#c0baff", tones: ["#2f0ac2", "#2f0ac2", "#2f0ac2", "#6244f2", "#000114", "#c0baff"] },
+    orange: { accent: "#f25410", deep: "#000114", mid: "#ff7a3d", ice: "#ffd0b8", tones: ["#f25410", "#f25410", "#f25410", "#ff7a3d", "#000114", "#ffd0b8"] },
     soft: { accent: "#ffb000", deep: "#191f28", mid: "#ff6a00", ice: "#fff4dc", tones: ["#ffb000", "#ffb000", "#ff6a00", "#ffd36b", "#ffe7a8", "#191f28"] },
   }
   const NS = "http://www.w3.org/2000/svg"
@@ -207,7 +216,7 @@
   const go = (d) => show(cur + d)
 
   /* ---------- design explorations: D cycles, ?theme= picks one, the last choice is kept ---------- */
-  const THEMES = [["classic", "Classic"], ["pastel", "Pastel (Creem style)"], ["soft", "Soft"]]
+  const THEMES = [["classic", "Classic"], ["orange", "Classic orange"], ["pastel", "Pastel (Creem style)"], ["soft", "Soft"]]
   const tag = document.getElementById("theme-tag")
   let themeAt = Math.max(0, THEMES.findIndex(([id]) => id === (new URLSearchParams(location.search).get("theme") || localStorage.getItem("deck.theme"))))
   let tagT

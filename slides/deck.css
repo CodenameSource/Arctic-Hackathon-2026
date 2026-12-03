@@ -8,7 +8,7 @@
 @font-face { font-family: "JetBrains Mono Variable"; font-weight: 100 800; font-display: block; src: url("fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2"); }
 
 :root {
-  --ink: #000114; --ink-2: #12141b; --electric: #2f0ac2; --electric-2: #6244f2; --electric-3: #9c93ff; --lilac: #c0baff;
+  --ink: #000114; --ink-2: #12141b; --shade: #ffc39a; --electric: #2f0ac2; --electric-2: #6244f2; --electric-3: #9c93ff; --lilac: #c0baff;
   --g1: #e7e7e7; --g2: #a1a1a1; --g3: #4d4d4d; --muted: #5c5f67; --rule: rgb(0 1 20 / .12);
   --sans: "Inter Variable", -apple-system, "Helvetica Neue", sans-serif;
   --mono: "JetBrains Mono Variable", "SF Mono", ui-monospace, monospace;
@@ -100,6 +100,34 @@ body.pointer { cursor: default; }
 .kicker b { font-weight: 400; color: var(--ink-2); }
 .src { position: absolute; left: 144px; bottom: 44px; margin: 0; font: 400 14px/1.4 var(--mono); color: var(--g2); }
 
+/* 4 · architecture: plain boxes for our parts, accent boxes for the partners, wires that draw in */
+.s-stack { --partner: var(--electric); }
+.s-stack .h2 { margin-top: 64px; }
+.stack { position: absolute; inset: 0; pointer-events: none; }
+.wires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.wires path { fill: none; stroke: var(--g2); stroke-width: 2; stroke-dasharray: 1; stroke-dashoffset: 1; }
+.wires path.acc { stroke: var(--partner); stroke-width: 3; }
+.wires marker path { fill: var(--g2); stroke: none; stroke-dasharray: none; stroke-dashoffset: 0; }
+.wires #arr-acc path { fill: var(--partner); }
+.on .wires > path { animation: wire .8s var(--ease-io) var(--d, 0s) forwards; }
+@keyframes wire { to { stroke-dashoffset: 0; } }
+.node { position: absolute; box-sizing: border-box; height: 96px; padding: 0 26px; display: flex; flex-direction: column; justify-content: center; gap: 6px;
+  background: var(--card-bg); border: 1px solid var(--rule); border-radius: var(--card-radius); }
+.node.core { height: 150px; border-color: var(--ink); }
+.node b { font-weight: 600; font-size: 26px; letter-spacing: -.02em; color: var(--ink-2); }
+.node.core b { font-size: 32px; }
+.node small { font-size: 19px; color: var(--muted); }
+.wire-l { position: absolute; font: 400 15px/1 var(--mono); letter-spacing: .04em; color: var(--g2); white-space: nowrap; }
+.wire-l.acc { color: var(--partner); }
+.partner { position: absolute; box-sizing: border-box; padding: 26px 30px 30px; background: var(--card-bg); border: 2px solid var(--partner);
+  border-radius: var(--card-radius); box-shadow: 8px 8px 0 var(--partner); opacity: 0; }
+.partner .k { position: absolute; right: 26px; top: 28px; font: 400 15px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--partner); }
+.partner .tile { display: grid; place-items: center; width: 56px; height: 56px; box-sizing: border-box; border: 1px solid var(--ink); border-radius: var(--tile-radius); background: var(--tile-1); }
+.partner svg { width: 28px; height: 28px; fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.partner b { display: block; margin-top: 18px; font-weight: 600; font-size: 40px; line-height: 1; letter-spacing: -.03em; color: var(--ink-2); }
+.partner p { margin: 12px 0 0; font-size: 21px; line-height: 1.38; color: var(--muted); }
+.on .partner { animation: deal .9s var(--soft) calc(1.25s + var(--i) * .12s) both; }
+
 /* 3 · demo */
 .s-demo { padding: 64px 96px 72px; }
 .label.live { display: inline-flex; align-items: center; gap: 10px; }
@@ -160,7 +188,7 @@ body.pointer { cursor: default; }
 
 @media (prefers-reduced-motion: reduce) {
   .slide, .slide.on, .slide.out { transition: none; transform: none; }
-  .on .m > span, .on .fade, .on .num + .num::before, .on .card, .on .card * { animation-duration: .01s; animation-delay: 0s; animation-iteration-count: 1; }
+  .on .m > span, .on .fade, .on .num + .num::before, .on .card, .on .card *, .on .partner, .on .wires > path { animation-duration: .01s; animation-delay: 0s; animation-iteration-count: 1; }
 }
 
 /* theme explorations add their own decoration; without a theme it stays hidden */
@@ -180,7 +208,12 @@ body.moving .picker, .picker:hover { opacity: 1; pointer-events: auto; transform
 .picker i { width: 18px; height: 18px; border-radius: 50%; background: linear-gradient(135deg, var(--a) 50%, var(--b) 50%); box-shadow: 0 0 0 2px #fff; }
 
 /* classic: the pixel tenders are part of the slide's background */
-[data-theme="classic"] .slide { background: var(--pixels, none) 0 0 / 100% 100% no-repeat; }
+[data-theme="classic"] .slide { background: var(--pixels-classic, none) 0 0 / 100% 100% no-repeat; }
+[data-theme="orange"] .slide { background: var(--pixels-orange, none) 0 0 / 100% 100% no-repeat; }
+
+/* classic: the lifted card's shadow turns a light orange */
+:is([data-theme="classic"], [data-theme="orange"]) .on .card { animation-name: deal, lift-shade; }
+@keyframes lift-shade { 0%, 11%, 100% { transform: none; box-shadow: var(--card-shadow); } 2.5%, 8.5% { transform: translateY(-12px); box-shadow: 8px 18px 0 var(--shade); } }
 
 /* tenders: placed per theme, pop in with the slide, then bob */
 .tender { position: absolute; z-index: -1; display: none; pointer-events: none; transform: translate(-50%, -50%) rotate(var(--r)) scaleX(var(--f)); opacity: 0; }
