@@ -34,7 +34,7 @@ WhatsApp chat ─ provider ─┤
 
 ## CREEM test mode
 
-Tendora's product app serves Settings at `/#/settings`. Its Vite development and preview servers mount `POST /api/billing/checkout`, `GET /api/billing/status`, and `POST /webhooks/creem` from the repository's `server/` directory. Checkout uses CREEM's test API with a server-selected recurring product. Settings reads the status from the server. A successful redirect only brings the browser back to Settings.
+Crispy Tenders' product app serves Settings at `/#/settings`. Its Vite development and preview servers mount `POST /api/billing/checkout`, `GET /api/billing/status`, and `POST /webhooks/creem` from the repository's `server/` directory. Checkout uses CREEM's test API with a server-selected recurring product. Settings reads the status from the server. A successful redirect only brings the browser back to Settings.
 
 The server verifies `creem-signature` over the raw body before reading the event. `checkout.completed` links the server's checkout request to the subscription, and subscription events update its status using the provider's timestamps. The checkout request and subscription are stored in memory under a server-issued, anonymous HttpOnly browser session. Use the same browser and leave the server running during the demo. Account-linked persistence and subscription-based access checks belong with the future app backend.
 

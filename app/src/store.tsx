@@ -61,7 +61,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       })).sort((a, b) => (b.applied_at ?? "").localeCompare(a.applied_at ?? "")))
       setError(null)
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not reach Tendora")
+      setError(e instanceof Error ? e.message : "Could not reach Crispy Tenders")
     } finally {
       setReady(true)
     }

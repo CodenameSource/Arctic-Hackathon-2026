@@ -1,4 +1,4 @@
-# Org agent image: `docker build -t tendora-agent agent/`
+# Org agent image: `docker build -t crispy-tenders-agent agent/`
 FROM node:24-slim
 WORKDIR /app
 COPY package.json package-lock.json ./

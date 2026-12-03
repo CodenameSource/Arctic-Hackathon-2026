@@ -10,7 +10,7 @@ import Settings from "./pages/Settings"
 import Start from "./pages/Start"
 import TenderPage from "./pages/Tender"
 import Tenders from "./pages/Tenders"
-import "./tendora.css"
+import "./crispy-tenders.css"
 import "./app.css"
 
 const NAV = [["/", "Tenders", "globe"], ["/deals", "Deals", "stack"], ["/profile", "Profile", "doc"], ["/settings", "Settings", "key"]] as const
@@ -26,7 +26,7 @@ function Shell({ path, children }: { path: string; children: React.ReactNode }) 
   return (
     <div className="td ap-shell">
       <aside className="ap-side">
-        <a href="#/" className="td-logo ap-side-logo"><Px icon="mark" size={22} /><span>Tendora</span></a>
+        <a href="#/" className="td-logo ap-side-logo"><Px icon="mark" size={22} /><span>Crispy Tenders</span></a>
         <nav className="ap-side-nav" aria-label="Main">
           {NAV.map(([to, name, icon]) => (
             <a key={to} href={`#${to}`} aria-current={current === to ? "page" : undefined}>
@@ -45,7 +45,7 @@ function Shell({ path, children }: { path: string; children: React.ReactNode }) 
               </span>
             </div>
           )}
-          {me?.whatsapp && <a href={waLink("Hi Tendora, what's new?")} target="_blank" rel="noreferrer" className="ap-side-wa"><WhatsAppLogo size={18} />Chat on WhatsApp</a>}
+          {me?.whatsapp && <a href={waLink("Hi Crispy Tenders, what's new?")} target="_blank" rel="noreferrer" className="ap-side-wa"><WhatsAppLogo size={18} />Chat on WhatsApp</a>}
           {me && (
             <a href="#/profile" className="ap-side-org">
               <span className="ap-org" aria-hidden>{me.org.name[0]?.toUpperCase()}</span>

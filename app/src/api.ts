@@ -1,4 +1,4 @@
-/* The Tendora API (api/), same origin in dev (vite mounts it), VITE_API_URL elsewhere.
+/* The Crispy Tenders API (api/), same origin in dev (vite mounts it), VITE_API_URL elsewhere.
    Login: the magic link lands here with #access_token=…; the Supabase session is the bearer. */
 const BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "")
 const KEY = "tendora.session"

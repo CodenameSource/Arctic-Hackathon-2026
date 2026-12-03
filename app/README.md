@@ -1,4 +1,4 @@
-# Tendora app (UI)
+# Crispy Tenders app (UI)
 
 The platform screens on the design system (`../design`), on live data: `npm run dev` mounts the API (`../api`, `/v1/*` and `/setup.md`) on the app's own origin, against the Supabase project in the root `.env`. Its local server also supports [CREEM test-mode billing](../docs/architecture.md#creem-test-mode).
 
@@ -32,8 +32,8 @@ Elsewhere: `npm run build` and serve `dist/` with `VITE_API_URL` pointing at the
 | `src/data.ts` | types for tender.md and deal.json, markets |
 | `src/tenders.ts` | tender.md parser, days left, status, money |
 | `../api/seed.ts` | the Verda example data, written through the API |
-| `src/ds.tsx` | design system primitives (copied from `design/src/Tendora.tsx`) + world map |
-| `src/app.css` | page layouts, `ap-` prefix, on top of `tendora.css` |
+| `src/ds.tsx` | design system primitives (copied from `design/src/CrispyTenders.tsx`) + world map |
+| `src/app.css` | page layouts, `ap-` prefix, on top of `crispy-tenders.css` |
 | `src/world.json` | dotted world map, generated with `dotted-map` |
 
 ![Tenders](shots/tenders.png)
