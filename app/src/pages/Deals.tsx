@@ -4,13 +4,14 @@ import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
 import { Flag, Meter, Px, Sq, TextLink } from "../ds"
-import { appPath, progress } from "../application"
+import { appPath, isApproved, progress } from "../application"
 import type { Deal } from "../data"
 import { useStore } from "../store"
 import { deadline, go, isClosed, money, STAGES } from "../tenders"
 
 function reviewNote(d: Deal) {
   if (!d.application) return "Agent preparing the application"
+  if (isApproved(d)) return "Approved, ready to submit"
   const p = progress(d)
   return `${p.approved} of ${p.drafts} approved${p.needs ? ` · ${p.needs} from you` : ""}`
 }
@@ -76,10 +77,13 @@ export default function Deals() {
                           {preparing
                             ? <>
                                 <a href={`#${appPath(t.id)}`} className="ap-note ap-card-app">{reviewNote(d)}<span aria-hidden>→</span></a>
-                                <Button className="td-btn is-small is-go mt-3 w-full" onClick={() => void move(d.id, "submitted").then(() => toast.success(`Marked as submitted to ${t.buyer}`), () => {})}>Mark as submitted</Button>
+                                <Button className="td-btn is-small is-go mt-3 w-full" onClick={() => go(appPath(t.id))}>{isApproved(d) ? "Submit" : "Review and submit"}</Button>
                               </>
                               : d.stage === "won" || d.stage === "lost" ? null
-                              : <div className="mt-2 flex items-center gap-2"><Meter value={t.chance} max={100} segments={20} /><span className="font-mono text-[11px] whitespace-nowrap">{t.chance}% to win</span></div>}
+                              : <>
+                                  {d.reference && <small className="ap-ref">Ref. <code>{d.reference}</code></small>}
+                                  <div className="mt-2 flex items-center gap-2"><Meter value={t.chance} max={100} segments={20} /><span className="font-mono text-[11px] whitespace-nowrap">{t.chance}% to win</span></div>
+                                </>}
                         </div>
                       )
                     })}

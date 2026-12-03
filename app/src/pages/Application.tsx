@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { api, askAgent } from "../api"
 import { isApproved, language, METHOD, progress, review, REVIEW } from "../application"
@@ -51,6 +54,90 @@ function Where({ app }: { app: Application }) {
   if (app.method === "email") return <small><a className="ap-where" href={`mailto:${w}`}>{w}</a></small>
   if (/^https?:\/\//.test(w)) return <small><a className="ap-where" href={w} target="_blank" rel="noreferrer">{w.replace(/^https?:\/\/(www\.)?/, "").replace(/\/.*$/, "")}</a></small>
   return <small>{w}</small>
+}
+
+/** Saves an approved draft under its submission number, e.g. 01-cover-letter.md. */
+async function download(dir: string, doc: AppDoc, n: number) {
+  try {
+    const text = await api<unknown>(filePath(dir + doc.file))
+    const url = URL.createObjectURL(new Blob([typeof text === "string" ? text : JSON.stringify(text, null, 2)], { type: "text/plain;charset=utf-8" }))
+    const a = Object.assign(document.createElement("a"), { href: url, download: `${String(n).padStart(2, "0")}-${doc.file!.split("/").pop()}` })
+    a.click()
+    URL.revokeObjectURL(url)
+  } catch (e) { toast.error(e instanceof Error ? e.message : "Could not download the file") }
+}
+
+const HOW: Record<Application["method"], string> = {
+  portal: "You submit it on the buyer's portal.", email: "You send it to the buyer by email.", post: "You send it to the buyer by post.", unknown: "The notice doesn't say how to submit: check it before the deadline.",
+}
+
+/** Guided submission: we prepared everything, the company submits it itself and confirms with the receipt. */
+function Submit({ deal, app, title, dir }: { deal: Deal; app: Application; title: string; dir: string }) {
+  const { submitted } = useStore()
+  const [done, setDone] = useState<Set<number>>(new Set())
+  const [reference, setReference] = useState("")
+  const [saving, setSaving] = useState(false)
+  if (deal.submitted_at) return (
+    <Win title="submitted">
+      <div className="ap-submitted">
+        <Sq color="#34c759" />
+        <p><b>Submitted on {dateLong(deal.submitted_at)}.</b> {deal.reference ? <>Reference <code>{deal.reference}</code>. </> : null}We watch for the award and tell you.</p>
+      </div>
+    </Win>
+  )
+  const w = app.where
+  const cta = !w ? null
+    : app.method === "email" ? <a className="td-btn is-primary ap-go" href={`mailto:${w}?subject=${encodeURIComponent(title)}`}>Write the email</a>
+    : /^https?:\/\//.test(w) ? <a className="td-btn is-primary ap-go" href={w} target="_blank" rel="noreferrer">Open the portal</a>
+    : null
+  const confirm = () => {
+    if (!reference.trim()) return
+    setSaving(true)
+    submitted(deal.id, reference).then(() => toast.success("Marked as submitted"), () => {}).finally(() => setSaving(false))
+  }
+  return (
+    <Win title="submit" lead>
+      <div className="ap-submit-head">
+        <div>
+          <b>We prepared everything. {HOW[app.method]}</b>
+          <p>We don't log in or send anything for you. Once it's in, enter the receipt below.{w && !cta ? ` Address: ${w}.` : ""}</p>
+        </div>
+        {cta}
+      </div>
+      <div className="ap-submit-grid">
+        <div>
+          <span className="td-label">Steps</span>
+          <ol className="ap-steps-list">
+            {app.steps.map((s, i) => (
+              <li key={i}>
+                <label><Checkbox className="td-check mt-0.5" checked={done.has(i)} onCheckedChange={(v) => setDone((d) => { const n = new Set(d); if (v) n.add(i); else n.delete(i); return n })} /><span>{s}</span></label>
+              </li>
+            ))}
+            {app.steps.length === 0 && <li className="td-muted !text-[14px]">The agent listed no steps. Follow the notice.</li>}
+          </ol>
+        </div>
+        <div>
+          <span className="td-label">Files, in this order</span>
+          <ol className="ap-files">
+            {app.docs.map((d, i) => (
+              <li key={i}>
+                <span className="ap-doc-n">{String(i + 1).padStart(2, "0")}</span>
+                <span><b>{d.name}</b>{d.state === "needs-you" && <small>From you{d.note ? `: ${d.note}` : ""}</small>}</span>
+                {d.state === "drafted" && d.file ? <Button className="td-btn is-small" onClick={() => void download(dir, d, i + 1)}>Download</Button> : <span className="td-label !text-[#ff9f0a]">Yours</span>}
+              </li>
+            ))}
+          </ol>
+        </div>
+      </div>
+      <form className="ap-confirm" onSubmit={(e) => { e.preventDefault(); confirm() }}>
+        <div className="grid flex-1 gap-1.5">
+          <Label htmlFor="ap-reference">Receipt or reference number</Label>
+          <Input id="ap-reference" placeholder="From the portal's confirmation" value={reference} onChange={(e) => setReference(e.target.value)} autoComplete="off" />
+        </div>
+        <Button type="submit" className="td-btn is-primary" disabled={!reference.trim() || saving}>I submitted it</Button>
+      </form>
+    </Win>
+  )
 }
 
 export default function ApplicationPage({ id }: { id: string }) {
@@ -152,6 +239,12 @@ export default function ApplicationPage({ id }: { id: string }) {
           <div><dt>Approved</dt><dd>{p.approved} of {p.drafts}<small>{p.needs ? `${p.needs} document${p.needs > 1 ? "s" : ""} from you` : "Nothing needed from you"}</small></dd></div>
         </dl>
       </section>
+
+      {(isApproved(deal) || deal.submitted_at) && (
+        <section className="ap-section">
+          <Submit deal={deal} app={app} title={t.title} dir={dir} />
+        </section>
+      )}
 
       <section className="ap-section ap-app-grid">
         <div className="grid content-start gap-8">

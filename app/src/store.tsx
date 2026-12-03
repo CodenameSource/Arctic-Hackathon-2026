@@ -41,6 +41,7 @@ type Store = {
   move: (dealId: string, stage: Stage) => Promise<void>
   approve: (dealId: string, file: string) => Promise<void>
   approveAll: (dealId: string) => Promise<void>
+  submitted: (dealId: string, reference: string) => Promise<void>
   remove: (dealId: string) => Promise<Deal | undefined>
   restore: (deal: Deal) => Promise<void>
 }
@@ -141,6 +142,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     approved: [...(d.approved ?? []).filter((a) => a.file !== file), { file, at: new Date(Math.max(Date.now(), Date.parse(d.changed[file] ?? "") + 1 || 0)).toISOString() }],
   })), [update])
   const approveAll = useCallback((dealId: string) => update(dealId, () => ({ approved_at: new Date().toISOString() })), [update])
+  /** The company submitted on the buyer's portal (or by email, post) and has the receipt. */
+  const submitted = useCallback((dealId: string, reference: string) =>
+    update(dealId, () => ({ stage: "submitted", submitted_at: new Date().toISOString(), reference: reference.trim() })), [update])
   const remove = useCallback(async (dealId: string) => {
     const gone = deals.find((d) => d.id === dealId)
     if (gone) await change((ds) => ds.filter((d) => d.id !== dealId), () => api(dealPath(gone.tenderId), { method: "DELETE" }))
@@ -148,7 +152,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [deals, change])
   const restore = useCallback(async (deal: Deal) => { await change((ds) => [deal, ...ds], () => putDeal(deal)) }, [change])
 
-  return <Ctx.Provider value={{ ready, error, me, tenders, deals, reload, paywall, setPaywall, gate, apply, move, approve, approveAll, remove, restore }}>{children}</Ctx.Provider>
+  return <Ctx.Provider value={{ ready, error, me, tenders, deals, reload, paywall, setPaywall, gate, apply, move, approve, approveAll, submitted, remove, restore }}>{children}</Ctx.Provider>
 }
 export const useStore = () => {
   const s = useContext(Ctx)
