@@ -21,3 +21,4 @@ AI-first: agents do the work, and your own agent can set up and run everything t
 **For**: traditional small and mid-sized businesses.
 
 How it works: [docs/flow.md](docs/flow.md)
+Architecture: [docs/architecture.md](docs/architecture.md)
