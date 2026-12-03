@@ -30,7 +30,7 @@ whatsapp/start.sh                       # tmux session "wa": bridge + tunnel
 grep -o 'https://.*trycloudflare.com' tunnel.log | head -1
 ```
 
-Callback URL in Meta: `<that URL>/webhooks/whatsapp`, subscribe to `messages`. The URL changes whenever the tunnel restarts; update Meta then. Expects `node` and `cloudflared` in `~/.local/bin`.
+Callback URL in Meta: `<that URL>/webhooks/whatsapp`, subscribe to `messages`. The URL changes whenever the tunnel restarts; update Meta then. After an env change restart only the bridge, which keeps the URL: `tmux respawn-window -k -t wa:0`. Expects `node` and `cloudflared` in `~/.local/bin`.
 
 ## Limits
 - Text only. Replies only within 24 h of the user's last message; proactive alerts need approved templates.
