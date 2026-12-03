@@ -61,7 +61,7 @@ function Done({ deal }: { deal: Deal }) {
   return (
     <Win title="submitted" status={s ? "Submitted by your agent · submission.md" : undefined}>
       <div className="ap-submitted">
-        <Sq color="#34c759" />
+        <Sq color="#000114" />
         <p><b>Submitted{at ? ` on ${dateTime(at)}` : ""}.</b> {ref ? <>Reference <code>{ref}</code>. </> : null}We watch for the award and tell you.</p>
       </div>
       {s?.notes && <div className="ap-run-note"><Md text={s.notes} /></div>}
@@ -147,14 +147,14 @@ function Provide({ deal, doc }: { deal: Deal; doc: AppDoc }) {
 
   if (state === "provided" && got?.file) return (
     <div className="ap-needs">
-      <p className="ap-need-done"><Sq color="#34c759" /><span><b>Uploaded {fileName(got.file)}</b> on {dateLong(got.at)}. The agent sends it with your bid.</span></p>
+      <p className="ap-need-done"><Sq color="#000114" /><span><b>Uploaded {fileName(got.file)}</b> on {dateLong(got.at)}. The agent sends it with your bid.</span></p>
       <div className="ap-ask-row">{uploadBtn("Replace the file", false)}<TextLink onClick={undo}>Undo</TextLink></div>
       {picker}
     </div>
   )
   if (state === "yours") return (
     <div className="ap-needs">
-      <p className="ap-need-done"><Sq color="#34c759" /><span><b>You send this one yourself.</b> The agent leaves it out.</span></p>
+      <p className="ap-need-done"><Sq color="#000114" /><span><b>You send this one yourself.</b> The agent leaves it out.</span></p>
       <div className="ap-ask-row">{uploadBtn("Upload it instead", false)}<TextLink onClick={undo}>Undo</TextLink></div>
       {picker}
     </div>
@@ -352,7 +352,7 @@ function Submit({ deal, app, title, dir }: { deal: Deal; app: Application; title
     <Win title="submit" lead>
       {agent && why && (
         <div className="ap-outcome">
-          <Sq color="#ff9f0a" />
+          <Sq color="#f25410" />
           <div><b>{why.title}</b>{why.text && <Md text={why.text} />}</div>
         </div>
       )}
@@ -502,7 +502,7 @@ export default function ApplicationPage({ id }: { id: string }) {
                 <span className="font-mono text-[12px]">{p.approved} / {p.drafts} drafts approved</span>
               </div>
               {isApproved(deal)
-                ? <span className="td-label !text-[#34c759]">Approved {dateLong(deal.approved_at!)}</span>
+                ? <span className="td-label !text-[#000114]">Approved {dateLong(deal.approved_at!)}</span>
                 : <Button className="td-btn is-primary" disabled={!p.all} title={p.all ? undefined : "Approve each draft first"} onClick={() => void approveAll(deal.id).then(() => toast.success("Application approved"), () => {})}>Approve all</Button>}
             </div>
           </Win>

@@ -73,7 +73,7 @@ export default function Settings() {
               </DialogHeader>
               <code className="ap-secret">{secret}</code>
               <DialogFooter>
-                <Button className="bg-[#2f0ac2] text-white hover:bg-[#6244f2]" onClick={() => { navigator.clipboard?.writeText(secret).catch(() => {}); toast.success("Key copied"); setNaming(false); setSecret(null) }}>Copy and close</Button>
+                <Button className="bg-[#f25410] text-white hover:bg-[#ff7a3d]" onClick={() => { navigator.clipboard?.writeText(secret).catch(() => {}); toast.success("Key copied"); setNaming(false); setSecret(null) }}>Copy and close</Button>
               </DialogFooter>
             </div>
           ) : (
@@ -84,7 +84,7 @@ export default function Settings() {
               </DialogHeader>
               <DialogFooter>
                 <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
-                <Button type="submit" disabled={creating} className="bg-[#2f0ac2] text-white hover:bg-[#6244f2]">{creating ? "Creating…" : "Create key"}</Button>
+                <Button type="submit" disabled={creating} className="bg-[#f25410] text-white hover:bg-[#ff7a3d]">{creating ? "Creating…" : "Create key"}</Button>
               </DialogFooter>
             </form>
           )}

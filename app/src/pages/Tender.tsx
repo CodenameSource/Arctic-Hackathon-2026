@@ -86,13 +86,13 @@ export default function TenderPage({ id }: { id: string }) {
               const st = ok ? STATE.met : STATE[r.state]
               return (
                 <li key={r.name}>
-                  <i className="ap-state" style={{ background: st.color }} aria-label={st.label}>{st.glyph}</i>
+                  <i className="ap-state" style={{ background: st.color, color: st === STATE.likely ? "#000114" : undefined }} aria-label={st.label}>{st.glyph}</i>
                   <div>
                     <b>{r.name}</b>
                     <small>{r.note}</small>
                   </div>
                   <span className="ap-effort">{ok ? "" : r.effort}</span>
-                  {ok ? <span className="td-label !text-[#34c759]">Met</span>
+                  {ok ? <span className="td-label !text-[#000114]">Met</span>
                     : !closed ? (
                       <Button className={r.action?.auto ? "td-btn is-small is-go" : "td-btn is-small"} disabled={busy === r.name} onClick={() => act(r)}>
                         {busy === r.name ? <Starburst /> : r.action?.label ?? "Ask agent"}
@@ -169,7 +169,7 @@ export default function TenderPage({ id }: { id: string }) {
             <label className="flex items-start gap-3 text-sm"><Checkbox checked={confirmed} onCheckedChange={(v) => setConfirmed(!!v)} className="td-check mt-0.5" /> Our profile and documents are up to date</label>
             <DialogFooter>
               <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
-              <Button type="submit" disabled={!confirmed} className="bg-[#2f0ac2] text-white hover:bg-[#6244f2]">Start application</Button>
+              <Button type="submit" disabled={!confirmed} className="bg-[#f25410] text-white hover:bg-[#ff7a3d]">Start application</Button>
             </DialogFooter>
           </form>
         </DialogContent>

@@ -29,10 +29,10 @@ function cursor() {
   const style = document.createElement("style")
   style.textContent = `
 #td-demo-cursor { position: fixed; left: 0; top: 0; z-index: 2147483647; pointer-events: none; transform: translate(50vw, 110vh); transition: transform .42s steps(7, end); }
-#td-demo-cursor::after { content: ""; position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; border: 2px solid #2f0ac2; opacity: 0; }
+#td-demo-cursor::after { content: ""; position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; border: 2px solid #f25410; opacity: 0; }
 #td-demo-cursor.is-click::after { animation: td-demo-click .36s steps(3, end); }
 @keyframes td-demo-click { 0% { opacity: 1; transform: scale(.4); } 100% { opacity: 0; transform: scale(2); } }
-.td-demo-focus { outline: 2px solid #2f0ac2 !important; outline-offset: 4px; transition: outline-color .2s steps(2, end); }`
+.td-demo-focus { outline: 2px solid #f25410 !important; outline-offset: 4px; transition: outline-color .2s steps(2, end); }`
   document.head.append(style)
   el = Object.assign(document.createElement("div"), { id: "td-demo-cursor", innerHTML: CURSOR })
   document.body.append(el)

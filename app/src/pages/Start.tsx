@@ -94,7 +94,7 @@ export default function Start() {
                   <Label htmlFor="ap-email" className="td-field-label">Work email</Label>
                   <Input id="ap-email" type="email" required placeholder="ceo@company.com" value={email} onChange={(e) => setEmail(e.target.value)} className="td-input" />
                 </div>
-                {error && <p className="text-sm text-[#ff3b30]" role="alert">{error}</p>}
+                {error && <p className="text-sm text-[#f25410]" role="alert">{error}</p>}
                 <Button type="submit" disabled={sending} className="td-btn is-primary w-full">{sending ? "Sending…" : "Send login link"}</Button>
                 <p className="td-muted !text-[13px]">Use the email your agent signed up with. Agents use an API key instead.</p>
               </form>

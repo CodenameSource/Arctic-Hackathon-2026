@@ -121,7 +121,7 @@ export default function Tenders() {
                         </td>
                         <td><Fit value={t.fit} /></td>
                         <td className="font-mono text-[14px] whitespace-nowrap">{money(t)}</td>
-                        <td className="ap-deadline"><b className={cn("td-price", !closed && d <= 14 && "!text-[#ff3b30]")}>{deadline(t)}</b>{t.deadlineNote && !closed && <small title={t.deadlineNote}>{t.deadlineNote}</small>}</td>
+                        <td className="ap-deadline"><b className={cn("td-price", !closed && d <= 14 && "!text-[#f25410]")}>{deadline(t)}</b>{t.deadlineNote && !closed && <small title={t.deadlineNote}>{t.deadlineNote}</small>}</td>
                         <td className="whitespace-nowrap">{closed || !t.reqs.length ? <span className="inline-flex items-center gap-2 text-[13px]"><Sq color={s.color} />{s.label}</span> : (
                           <span className="grid gap-1.5" aria-label={`${counts(t).met} of ${t.reqs.length} requirements met, ${s.label}`}>
                             <span className="ap-reqbar">{[...t.reqs].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state)).map((r, i) => <i key={i} style={{ background: STATE[r.state].color }} />)}</span>
