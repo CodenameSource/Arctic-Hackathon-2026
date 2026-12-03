@@ -97,7 +97,7 @@ function Ask({ run, onSent }: { run: Run; onSent: () => void }) {
   return (
     <div className="ap-ask-you">
       <span className="ap-ask-flag"><Sq color="#fff" blink />The agent needs you</span>
-      {q.kind === "confirm" ? (
+      {q.kind === "confirm" || q.kind === "yesno" ? (
         <>
           <p className="ap-ask-summary">{q.text}</p>
           <div className="ap-ask-row">
@@ -115,6 +115,99 @@ function Ask({ run, onSent }: { run: Run; onSent: () => void }) {
           {q.secret && <small className="ap-ask-hint">Goes to the agent for this run only. Never saved, never shown again.</small>}
         </form>
       )}
+    </div>
+  )
+}
+
+const ACCEPT = ".pdf,.docx,.xlsx,.png,.jpg,.jpeg,.md,.txt"
+/** The documents kind when application.md doesn't give one. */
+const kindOf = (doc: AppDoc) => doc.kind ?? (/certif|iso|soc ?2|\bc5\b/i.test(doc.name) ? "certificate" : /annual|financial|accounts|balance/i.test(doc.name) ? "annual_report"
+  : /regist|extract/i.test(doc.name) ? "register_extract" : /insur/i.test(doc.name) ? "insurance" : /reference/i.test(doc.name) ? "reference_letter" : "other")
+const fileName = (path: string) => path.split("/").pop() ?? path
+
+/** A document only the company has: upload it (the agent sends it with the bid), or say you send it yourself. */
+function Provide({ deal, doc }: { deal: Deal; doc: AppDoc }) {
+  const { provide, unprovide } = useStore()
+  const input = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  const state = review(deal, doc)
+  const got = deal.provided?.find((x) => x.name === doc.name)
+  const choose = () => input.current?.click()
+  const upload = (f: File | undefined) => {
+    if (!f) return
+    setBusy(true)
+    provide(deal.id, doc.name, f, kindOf(doc)).then(() => toast.success(`Uploaded: ${doc.name}`), () => {})
+      .finally(() => { setBusy(false); if (input.current) input.current.value = "" })
+  }
+  const mine = () => void provide(deal.id, doc.name).then(() => toast.success("Noted: you send it yourself"), () => {})
+  const undo = () => void unprovide(deal.id, doc.name).catch(() => {})
+  const picker = <input ref={input} type="file" accept={ACCEPT} hidden onChange={(e) => upload(e.target.files?.[0])} />
+  const uploadBtn = (label: string, primary: boolean) =>
+    <Button className={primary ? "td-btn is-primary" : "td-btn is-small"} disabled={busy} onClick={choose}>{busy ? <Starburst /> : label}</Button>
+
+  if (state === "provided" && got?.file) return (
+    <div className="ap-needs">
+      <p className="ap-need-done"><Sq color="#34c759" /><span><b>Uploaded {fileName(got.file)}</b> on {dateLong(got.at)}. The agent sends it with your bid.</span></p>
+      <div className="ap-ask-row">{uploadBtn("Replace the file", false)}<TextLink onClick={undo}>Undo</TextLink></div>
+      {picker}
+    </div>
+  )
+  if (state === "yours") return (
+    <div className="ap-needs">
+      <p className="ap-need-done"><Sq color="#34c759" /><span><b>You send this one yourself.</b> The agent leaves it out.</span></p>
+      <div className="ap-ask-row">{uploadBtn("Upload it instead", false)}<TextLink onClick={undo}>Undo</TextLink></div>
+      {picker}
+    </div>
+  )
+  if (state === "later") return (
+    <div className="ap-needs">
+      <span className="ap-need-tag is-later">Only if the buyer asks</span>
+      <p><b>Nothing to do now.</b> The buyer asks for it only after the bids are in. If you already have it, upload it so it's ready.</p>
+      <div className="ap-ask-row">{uploadBtn("Upload it now", false)}</div>
+      {picker}
+    </div>
+  )
+  return (
+    <div className="ap-needs">
+      <span className="ap-need-tag">Needed to submit</span>
+      <p><b>Only your company has this.</b> Upload it and the agent sends it with your bid.</p>
+      <div className="ap-ask-row">
+        {uploadBtn("Upload the file", true)}
+        <Button className="td-btn is-small" disabled={busy} onClick={mine}>I'll send it myself</Button>
+      </div>
+      <small className="td-muted">PDF, Word, Excel, an image or text, up to 20 MB.</small>
+      {picker}
+    </div>
+  )
+}
+
+/** The one thing to do next, with its button: review a draft, provide a document, approve. Once approved, the submit box takes over. */
+function Next({ deal, docs, onPick }: { deal: Deal; docs: AppDoc[]; onPick: (i: number) => void }) {
+  const { approveAll } = useStore()
+  if (deal.approved_at || deal.submitted_at) return null
+  const states = docs.map((d) => review(deal, d))
+  const toReview = states.filter((r) => r === "drafted" || r === "changed").length
+  const open = states.filter((r) => r === "needs-you").length
+  const i = toReview ? states.findIndex((r) => r === "drafted" || r === "changed") : states.indexOf("needs-you")
+  const step = toReview ? {
+    title: `Review ${toReview} draft${toReview > 1 ? "s" : ""}`,
+    text: "Read each one, then approve it or ask the agent to change it.",
+    cta: <Button className="td-btn is-primary" onClick={() => onPick(i)}>Review the {docs[i].name.toLowerCase()}</Button>,
+  } : open ? {
+    title: `Provide ${open} document${open > 1 ? "s" : ""} only your company has`,
+    text: "Upload each one, or tell us you'll send it yourself.",
+    cta: <Button className="td-btn is-primary" onClick={() => onPick(i)}>Start with the {docs[i].name.toLowerCase()}</Button>,
+  } : !deal.approved_at && docs.some((d) => d.state === "drafted") ? {
+    title: "Approve the application",
+    text: "Every draft is approved. Approve the whole application, then the agent can submit it.",
+    cta: <Button className="td-btn is-primary" onClick={() => void approveAll(deal.id).then(() => toast.success("Application approved"), () => {})}>Approve the application</Button>,
+  } : null
+  if (!step) return null
+  return (
+    <div className="ap-next">
+      <span className="td-label">Next step</span>
+      <div><b>{step.title}</b><p>{step.text}</p></div>
+      {step.cta}
     </div>
   )
 }
@@ -210,7 +303,7 @@ function Manual({ deal, app, title, dir, alt }: { deal: Deal; app: Application; 
               <li key={i}>
                 <span className="ap-doc-n">{String(i + 1).padStart(2, "0")}</span>
                 <span><b>{d.name}</b>{d.state === "needs-you" && <small>From you{d.note ? `: ${d.note}` : ""}</small>}</span>
-                {d.state === "drafted" && d.file ? <Button className="td-btn is-small" onClick={() => void download(dir, d, i + 1)}>Download</Button> : <span className="td-label !text-[#ff9f0a]">Yours</span>}
+                {d.state === "drafted" && d.file ? <Button className="td-btn is-small" onClick={() => void download(dir, d, i + 1)}>Download</Button> : <span className="td-label" style={{ color: REVIEW[review(deal, d)].color }}>{REVIEW[review(deal, d)].label}</span>}
               </li>
             ))}
           </ol>
@@ -373,8 +466,9 @@ export default function ApplicationPage({ id }: { id: string }) {
           <div><dt>Submit on</dt><dd>{METHOD[app.method]}<Where app={app} /></dd></div>
           <div><dt>Language</dt><dd>{language(app.language)}{app.language && <small>Write the bid in this language</small>}</dd></div>
           <div><dt>Deadline</dt><dd>{deadline(t)}<small>{dateLong(t.deadline)}{t.deadlineNote ? ` · ${t.deadlineNote}` : ""}</small></dd></div>
-          <div><dt>Approved</dt><dd>{p.approved} of {p.drafts}<small>{p.needs ? `${p.needs} document${p.needs > 1 ? "s" : ""} from you` : "Nothing needed from you"}</small></dd></div>
+          <div><dt>Approved</dt><dd>{p.approved} of {p.drafts}<small>{p.open ? `${p.open} document${p.open > 1 ? "s" : ""} to provide` : "Nothing else needed from you"}</small></dd></div>
         </dl>
+        <Next deal={deal} docs={docs} onPick={(i) => { setPick(i); setAsking(false); requestAnimationFrame(() => document.querySelector(".ap-reader")?.scrollIntoView({ block: "nearest", behavior: "smooth" })) }} />
       </section>
 
       {(isApproved(deal) || deal.submitted_at || deal.submission?.status === "submitted") && (
@@ -427,12 +521,7 @@ export default function ApplicationPage({ id }: { id: string }) {
               <span className="td-label">{String(sel + 1).padStart(2, "0")} · {doc.name}</span>
               {doc.note && <p className="td-muted mt-1 !text-[14px]">{doc.note}</p>}
             </div>
-            {state === "needs-you" ? (
-              <div className="ap-needs">
-                <p><b>Only your company can provide this.</b> When you have it, give it to your agent: it goes in your deal room with your other documents.</p>
-                <TextLink href="#/profile">Your documents</TextLink>
-              </div>
-            ) : (
+            {doc.state === "needs-you" ? <Provide deal={deal} doc={doc} /> : (
               <>
                 <div className="ap-draft">
                   {!readable ? <p className="td-muted !text-[14px]">No preview for this file type.</p>

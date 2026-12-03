@@ -74,7 +74,7 @@ assert.equal(badFrontMatter("---\nsteps:\n  - Register\n  - \"Upload in this ord
 
 // prompts: the submit job logs in by asking, confirms before the final click, reports in every outcome
 const sp = submitPrompt("2026-12-03", "t1");
-for (const s of ["tenders/t1/application.md", "tenders/t1/deal.json", "kind login", "secret true", "type_secret", "kind confirm", "final: true", "Never invent", "tenders/t1/submission.md", "In every outcome"]) assert.ok(sp.includes(s), s);
+for (const s of ["tenders/t1/application.md", "tenders/t1/deal.json", "kind login", "secret true", "type_secret", "kind confirm", "kind yesno", "provided", "final: true", "Never invent", "tenders/t1/submission.md", "In every outcome"]) assert.ok(sp.includes(s), s);
 assert.match(SUBMISSION_FORMAT, /\nstatus: submitted .*\nreference: .*\nsubmitted_at: .*\nportal: /);
 assert.ok(!/\u2014/.test(sp), "no em dash");
 
@@ -172,6 +172,12 @@ const confirm = call("ask_user", { text: "Send 2 documents to portal.example?", 
 assert.equal(view.question?.secret, false, "a confirm is never secret");
 sub.answer(view.question!.id, "no, wait");
 assert.match((await confirm).text, /^not yes/);
+assert.match((await call("click", { ref: "e1", final: true })).text, /^refused/);
+// a yes to a yesno question (go on without a document) never opens the final click, and is never secret
+const go = call("ask_user", { text: "Go on without the insurance certificate?", kind: "yesno", secret: true });
+assert.equal(view.question?.secret, false, "a yesno is never secret");
+sub.answer(view.question!.id, "yes");
+assert.deepEqual(await go, { text: "yes", error: false });
 assert.match((await call("click", { ref: "e1", final: true })).text, /^refused/);
 assert.ok(YES.test("yes") && YES.test("Yes ") && ![" kyllä", "ok", "y", "yes!", "yes but change the price", "no"].some((a) => YES.test(a)));
 assert.match((await call("upload", { ref: "e1", files: ["profile.md"] })).text, /only files of tenders\/t9\/ and documents\//);

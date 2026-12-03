@@ -43,6 +43,9 @@ type Store = {
   move: (dealId: string, stage: Stage) => Promise<void>
   approve: (dealId: string, file: string) => Promise<void>
   approveAll: (dealId: string) => Promise<void>
+  /** A needs-you document: uploaded to the deal room (the agent sends it), or `file` undefined: the user sends it. */
+  provide: (dealId: string, name: string, file?: File, kind?: string) => Promise<void>
+  unprovide: (dealId: string, name: string) => Promise<void>
   submitted: (dealId: string, reference: string, at?: string) => Promise<void>
   submit: (dealId: string) => Promise<Started>
   remove: (dealId: string) => Promise<Deal | undefined>
@@ -149,6 +152,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     approved: [...(d.approved ?? []).filter((a) => a.file !== file), { file, at: new Date(Math.max(Date.now(), Date.parse(d.changed[file] ?? "") + 1 || 0)).toISOString() }],
   })), [update])
   const approveAll = useCallback((dealId: string) => update(dealId, () => ({ approved_at: new Date().toISOString() })), [update])
+  const provide = useCallback(async (dealId: string, name: string, file?: File, kind = "other") => {
+    let path: string | undefined
+    if (file) {
+      const form = new FormData()
+      form.set("file", file); form.set("kind", kind)
+      try {
+        path = (await api<{ path: string }>("/v1/documents", { body: form, headers: { "idempotency-key": crypto.randomUUID() } })).path
+      } catch (e) { toast.error(e instanceof Error ? e.message : "Could not upload the file. Try again."); throw e }
+    }
+    await update(dealId, (d) => ({ provided: [...(d.provided ?? []).filter((x) => x.name !== name), { name, ...(path ? { file: path } : {}), at: new Date().toISOString() }] }))
+  }, [update])
+  const unprovide = useCallback((dealId: string, name: string) => update(dealId, (d) => ({ provided: (d.provided ?? []).filter((x) => x.name !== name) })), [update])
   /** Submitted on the buyer's portal (or by email, post), by the company or its agent, with the receipt. */
   const submitted = useCallback((dealId: string, reference: string, at?: string) =>
     update(dealId, () => ({ stage: "submitted", submitted_at: at ?? new Date().toISOString(), reference: reference.trim() || undefined })), [update])
@@ -175,7 +190,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [deals, change])
   const restore = useCallback(async (deal: Deal) => { await change((ds) => [deal, ...ds], () => putDeal(deal)) }, [change])
 
-  return <Ctx.Provider value={{ ready, error, errorCode, me, tenders, deals, reload, paywall, setPaywall, gate, apply, move, approve, approveAll, submitted, submit, remove, restore }}>{children}</Ctx.Provider>
+  return <Ctx.Provider value={{ ready, error, errorCode, me, tenders, deals, reload, paywall, setPaywall, gate, apply, move, approve, approveAll, provide, unprovide, submitted, submit, remove, restore }}>{children}</Ctx.Provider>
 }
 export const useStore = () => {
   const s = useContext(Ctx)

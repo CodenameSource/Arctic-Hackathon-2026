@@ -3,6 +3,13 @@ import type { AppDoc, Application, Deal, Method, Submission } from "./data"
 import { frontMatter, line, list, text } from "./tenders"
 
 const METHODS: Method[] = ["portal", "email", "post", "unknown"]
+/** POST /v1/documents kinds. */
+export const KINDS = ["certificate", "annual_report", "register_extract", "insurance", "reference_letter", "other"]
+
+/** A note as people read it: documents/<id>/name.pdf → name.pdf, a bare documents/ folder → your documents. */
+const plain = (note?: string) => note
+  ?.replace(/(?:\.\/)?documents\/[0-9a-f-]{8,}\/([^\s/;,)]+)/gi, "$1")
+  .replace(/(?:\.\/)?documents\/(?:[0-9a-f-]{8,}\/?)?/gi, "your documents")
 
 /** The front matter the org agent's apply job writes, with defaults. Without front matter yet: null. */
 export function parseApplication(md: string): Application | null {
@@ -12,7 +19,8 @@ export function parseApplication(md: string): Application | null {
     method: METHODS.includes(f.method) ? f.method : "unknown", where: text(f.where) ?? null, language: text(f.language) ?? "",
     docs: list<Record<string, unknown>>(f.docs).map((d): AppDoc => {
       const file = text(d.file)?.replace(/^\.?\//, "") || null
-      return { name: text(d.name) ?? file ?? "Document", file, state: d.state === "drafted" && file ? "drafted" : "needs-you", note: text(d.note) }
+      const state = d.state === "drafted" && file ? "drafted" : "needs-you"
+      return { name: text(d.name) ?? file ?? "Document", file, state, note: plain(text(d.note)), needed: d.needed === "on-request" ? "on-request" : "now", kind: KINDS.includes(text(d.kind) ?? "") ? text(d.kind) : undefined }
     }),
     steps: list<unknown>(f.steps).map(line),
     notes: body.replace(/^\s*## Notes\s*\n/, "").trim(),
@@ -29,25 +37,31 @@ export function parseSubmission(md: string): Submission | null {
   return { status: f.status, reference: text(f.reference) ?? null, submitted_at: time(f.submitted_at), portal: text(f.portal) ?? null, notes: body.trim() }
 }
 
-export type Review = "drafted" | "changed" | "approved" | "needs-you"
+export type Review = "drafted" | "changed" | "approved" | "needs-you" | "later" | "provided" | "yours"
 export const REVIEW: Record<Review, { label: string; color: string }> = {
   drafted: { label: "To review", color: "#2f0ac2" }, changed: { label: "Changed", color: "#2f0ac2" },
   approved: { label: "Approved", color: "#34c759" }, "needs-you": { label: "Needs you", color: "#ff9f0a" },
+  later: { label: "If asked", color: "#8e8e93" }, provided: { label: "Uploaded", color: "#34c759" }, yours: { label: "You send it", color: "#34c759" },
 }
 
-/** A draft the user approved and that changed after that needs review again. */
+/** A draft the user approved and that changed after that needs review again. A needs-you doc: uploaded, sent by the user, only if the buyer asks, or still open. */
 export function review(d: Deal, doc: AppDoc): Review {
-  if (doc.state !== "drafted" || !doc.file) return "needs-you"
+  if (doc.state !== "drafted" || !doc.file) {
+    const p = d.provided?.find((x) => x.name === doc.name)
+    return p ? (p.file ? "provided" : "yours") : doc.needed === "on-request" ? "later" : "needs-you"
+  }
   const ok = d.approved?.find((a) => a.file === doc.file)
   if (!ok) return "drafted"
   return Date.parse(d.changed[doc.file] ?? "") > Date.parse(ok.at) ? "changed" : "approved"
 }
 
+/** `open`: documents only the company can provide that the bid needs and nobody dealt with yet. */
 export function progress(d: Deal) {
   const docs = d.application?.docs ?? []
   const drafts = docs.filter((x) => x.state === "drafted")
   const approved = drafts.filter((x) => review(d, x) === "approved").length
-  return { approved, drafts: drafts.length, needs: docs.length - drafts.length, all: drafts.length > 0 && approved === drafts.length }
+  const open = docs.filter((x) => review(d, x) === "needs-you").length
+  return { approved, drafts: drafts.length, open, all: drafts.length > 0 && approved === drafts.length }
 }
 
 /** Every draft approved, and the whole application too. */
