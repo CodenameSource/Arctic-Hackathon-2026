@@ -24,7 +24,7 @@ globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
   return Response.json({ id: "ch_check", mode: "test", checkout_url: "https://creem.io/test/checkout/prod_check/ch_check" });
 }) as typeof fetch;
 process.env.SEND_EMAIL = "off"; // test addresses must not get real mail through our SMTP
-const { handler } = await import("./server.ts");
+const { handler, searchAgain } = await import("./server.ts");
 const db = await import("./db.ts");
 const server = createServer(handler).listen(0, "127.0.0.1");
 await new Promise((r) => server.once("listening", r));
@@ -98,6 +98,7 @@ assert.equal(st.next.call, "PUT /v1/profile/sections/contact");
 const done = await put("contact", "Jana Roth, Head of Sales, jana@nordwind.example");
 st = (await call("GET", "/v1/onboarding", { key })).body;
 assert.deepEqual([st.complete, st.progress.done], [true, 6]);
+assert.deepEqual(st.search, { state: "offline" }, "no agent: the search waits for one");
 assert.equal(done.body.next.call, "POST /v1/documents");
 
 // documents: kind, types, idempotency
@@ -426,6 +427,62 @@ assert.equal((await internal({ phone, text: `link ${otherCode}` })).body.name, "
 assert.equal((await call("GET", "/v1/onboarding", { key: nk.body.key })).body.whatsapp, null);
 assert.equal((await call("DELETE", "/v1/whatsapp", { key: other })).status, 200);
 assert.equal((await internal({ phone, text: "hi" })).status, 404, "unlinked");
+
+// the first search: the API keeps the run id and asks the agent how it goes; a lost run without tenders starts over
+const searchRuns: Record<string, object> = {};
+let searchReply = 403, agentDown = false;
+const searchPosts: string[] = [];
+const searchAgent = createServer(async (req, res) => {
+  let b = ""; for await (const c of req) b += c;
+  if (req.method === "POST") searchPosts.push(JSON.parse(b).org);
+  if (req.method === "POST") return void res.writeHead(searchReply).end(JSON.stringify(searchReply < 300 ? { id: "q1", status: "running" } : { error: "no" }));
+  if (agentDown) return void res.writeHead(502).end("{}");
+  const found = searchRuns[req.url!.split("/")[3]];
+  res.writeHead(found ? 200 : 404).end(JSON.stringify(found ?? { error: "unknown run" }));
+}).listen(0, "127.0.0.1");
+await new Promise((r) => searchAgent.once("listening", r));
+process.env.AGENT_API_URL = `http://127.0.0.1:${(searchAgent.address() as { port: number }).port}`;
+const search = async () => (await call("GET", "/v1/onboarding", { key: other })).body.search;
+const until = async (want: string) => { for (let i = 0; i < 30; i++) { const s = await search(); if (s?.state === want) return s; await new Promise((r) => setTimeout(r, 100)); } return search(); };
+assert.equal(await search(), null, "profile not complete");
+for (const [id, content] of [["company", "Other Oy, Finland, founded 2020, 5 employees."], ["offer", "Accessible web services for cities."], ["contracts", "Software, EUR 50k-500k, FI, Finnish."],
+  ["references", "City of Turku, booking service, 2024, EUR 90k, public."], ["finance", "Revenue 2025 EUR 0.6M."], ["contact", "Ella Koski, CEO, ella@other.example"]] as const)
+  assert.equal((await put(id, content, null, other)).status, 200, id);
+const refused = await until("failed");
+assert.deepEqual([refused.state, refused.error], ["failed", "The agent refused the search (403)."], "refused: shown, not retried");
+await db.update("orgs", `id=eq.${otherOrg.id}`, { search_started_at: null, search_error: null });
+searchReply = 202;
+searchRuns.q1 = { id: "q1", org: otherOrg.id, job: "search", status: "running", files: [] };
+const running = await until("running");
+assert.deepEqual([running.state, running.run], ["running", "q1"]);
+agentDown = true;
+assert.equal((await search()).state, "unreachable");
+agentDown = false;
+searchRuns.q1 = { id: "q1", org: otherOrg.id, job: "search", status: "done", ended: "2026-12-03T12:00:00.000Z", files: ["search-terms.md", "tenders/a/tender.md", "tenders/b/tender.md"] };
+assert.deepEqual(await search(), { state: "done", run: "q1", started_at: running.started_at, ended_at: "2026-12-03T12:00:00.000Z", found: 2 });
+searchRuns.q1 = { id: "q1", org: otherOrg.id, job: "search", status: "failed", files: [], errors: ["tools did not load (keenable: 429)"] };
+assert.deepEqual([(await search()).state, (await search()).error], ["failed", "tools did not load (keenable: 429)"]);
+delete searchRuns.q1; // the agent restarted: no tenders to show for the run, so it starts over
+assert.equal((await search()).state, "starting");
+searchRuns.q1 = { id: "q1", org: otherOrg.id, job: "search", status: "running", files: [] };
+assert.equal((await until("running")).state, "running", "handed over again");
+// claimed long ago without a run (the API stopped halfway): starts over
+await db.update("orgs", `id=eq.${otherOrg.id}`, { search_run: null, search_started_at: new Date(Date.now() - 10 * 60_000).toISOString() });
+assert.equal((await search()).state, "starting");
+assert.equal((await until("running")).run, "q1", "handed over again");
+// repeat searches: a paid org searches again once its last search is a day old; a free one gets the first search only
+const posts = () => searchPosts.filter((o) => o === otherOrg.id).length, before = posts();
+await db.update("orgs", `id=eq.${otherOrg.id}`, { search_started_at: new Date(Date.now() - 25 * 3_600_000).toISOString() });
+await searchAgain();
+assert.equal(posts(), before, "free plan: no repeat search");
+await db.update("orgs", `id=eq.${otherOrg.id}`, { plan_status: "active" });
+await searchAgain();
+assert.equal(posts(), before + 1, "paid and a day old: searches again");
+const repeat = await search();
+assert.deepEqual([repeat.state, repeat.run, Date.now() - Date.parse(repeat.started_at) < 60_000], ["running", "q1", true]);
+await searchAgain();
+assert.equal(posts(), before + 1, "not due again yet");
+searchAgent.close();
 
 // signup rate limit: 5 per hour per IP (4 used above)
 const limited = await call("POST", "/v1/signup", { json: { email: `x+${run}@x.example`, company: "X" } });

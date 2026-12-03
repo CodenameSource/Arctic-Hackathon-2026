@@ -41,12 +41,26 @@ Sections are written into the org's `profile.md` as `## <id>` blocks (headings i
     { "id": "references", "status": "missing", "why": "Buyers ask for at least one delivered project" }
   ],
   "documents": [{ "id": "doc_1", "kind": "certificate", "name": "iso27001.pdf" }],
-  "next": { "call": "PUT /v1/profile/sections/references", "say": "Add at least one delivered project: client, what, year, value." }
+  "next": { "call": "PUT /v1/profile/sections/references", "say": "Add at least one delivered project: client, what, year, value." },
+  "search": null
 }
 ```
 Status is computed from `profile.md` and the documents table: no separate state. A section is `partial` when it is under 20 characters, or when `references` has no year, `finance` no amount, or `contact` no email.
 `revision`: first 16 hex characters of SHA-256 over the section content.
 `complete` = every required section `done` (required list in `setup.md`).
+
+`search`: the latest search on the org agent, `null` until `complete`. The first search starts on `complete`; paid orgs search again every `SEARCH_EVERY_HOURS` (24). The API keeps the run id (`orgs.search_run`) and asks the agent for its state on each read:
+
+| `state` | Means |
+|---|---|
+| `offline` | no agent connected (`AGENT_API_URL` unset): the search starts once one is |
+| `starting` | handing it to the agent (up to ~1 minute); a handover that never finished starts over after 3 minutes |
+| `running` | the agent is searching; `run`, `started_at` |
+| `done` | `found`: tenders written by the run, `ended_at` |
+| `failed` | `error`: the agent refused it or the run failed |
+| `unreachable` | a run exists but the agent doesn't answer right now |
+
+If the agent restarts and loses the run before any tender exists, the next read starts the search again.
 
 ## Keys
 - `tnd_` + 32 random bytes, base64url. Store SHA-256 and the first 12 characters for display; show the key once.

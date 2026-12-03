@@ -36,7 +36,7 @@ The agent runs in the background and keeps the CEO in the loop.
 - The platform shows the company profile and the search terms derived from it.
 - Every organisation gets its own agent, running in the cloud on an agent SDK/harness, with access to Keenable.
 
-**Search**: watches tender markets and sources worldwide. Lists the tenders the organisation should apply to, each with deadline, fit and status.
+**Search**: watches tender markets and sources worldwide. Lists the tenders the organisation should apply to, each with deadline, fit and status. The first search runs when the profile is complete; with a paid plan the agent searches again every day. The app shows what the agent is doing (searching, done, failed, not connected) from the run itself.
 
 **Alerts**: new matches and deadlines go to WhatsApp, so the CEO can decide from the phone. Deep work happens on the platform.
 

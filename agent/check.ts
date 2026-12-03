@@ -162,8 +162,9 @@ assert.ok(seen.includes(`PUT /files/tenders/a%20b/tender.md ${uuid} Bearer k`));
 // runs route: an apply run needs a tender id, and that tender of that org. No case here starts a run.
 process.env.TENDORA_API_URL = base;
 process.env.INTERNAL_API_KEY = "k";
+process.env.AGENT_RETRY_MINUTES = ""; // a run that fails before the agent ends at once, so the check doesn't wait
 const { app } = await import("./server.ts");
-const { getRun } = await import("./jobs.ts");
+const { getRun, restoreRuns } = await import("./jobs.ts");
 const post = async (body: object) => {
   const r = await app.request("/agent/runs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   return [r.status, (await r.json()).error];
@@ -198,6 +199,30 @@ for (let i = 0; getRun(runId)!.status === "running" && i < 100; i++) await sleep
 listDown = false;
 assert.equal(getRun(runId)!.status, "failed");
 assert.match(store.get("tenders/t9/submission.md")!, /^---\nstatus: failed\nreference: null\nsubmitted_at: null\nportal: https:\/\/portal\.example\/t9\n---\nThe agent stopped/);
+
+// runs survive a restart (runs.json): a cut-off search starts again under its id, apply and submit runs fail, old runs go.
+// The file API's list is still down, so the restarted search ends before the agent (no Claude call).
+const runsFile = join(mkdtempSync(join(tmpdir(), "agent-runs-")), "runs.json");
+const at = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString();
+listDown = true;
+writeFileSync(runsFile, JSON.stringify([
+  { id: "k-search", org: uuid, job: "search", status: "running", started: at(0), files: [] },
+  { id: "k-apply", org: uuid, job: "apply", tender: "t9", status: "running", started: at(0), files: [] },
+  { id: "k-submit", org: uuid, job: "submit", tender: "t9", status: "waiting", question: { id: "q1", text: "Password?" }, started: at(0), files: [] },
+  { id: "k-done", org: uuid, job: "search", status: "done", started: at(1), ended: at(1), files: ["tenders/t9/tender.md"] },
+  { id: "k-old", org: uuid, job: "search", status: "done", started: at(9), ended: at(9), files: [] },
+]));
+restoreRuns(runsFile);
+assert.deepEqual([getRun("k-apply")!.status, getRun("k-apply")!.errors], ["failed", ["The agent restarted during this run. Press Apply again."]]);
+assert.deepEqual([getRun("k-submit")!.status, getRun("k-submit")!.question], ["failed", undefined]);
+assert.deepEqual(getRun("k-done")!.files, ["tenders/t9/tender.md"]);
+assert.equal(getRun("k-old"), undefined, "ended over 7 days ago: dropped");
+assert.equal(getRun("k-search")!.status, "running", "started again under its id");
+for (let i = 0; getRun("k-search")!.status === "running" && i < 100; i++) await sleep(10);
+listDown = false;
+assert.equal(getRun("k-search")!.status, "failed", "list down: ended before the agent");
+const saved = JSON.parse(readFileSync(runsFile, "utf8")) as { id: string; status: string }[];
+assert.deepEqual(saved.map((r) => [r.id, r.status]).sort(), [["k-apply", "failed"], ["k-done", "done"], ["k-search", "failed"], ["k-submit", "failed"], [runId, "failed"]].sort(), "saved, with the runs started before");
 
 // secrets: the model only sees a handle, type_secret is the only reader, nothing public or logged holds the value
 const SECRET = 'hunter2 "pa$$"';

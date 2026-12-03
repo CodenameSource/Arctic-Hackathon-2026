@@ -7,7 +7,7 @@ import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { FileApiError, fileApi } from "./files.ts";
-import { activeSubmit, answer, chat, getRun, log, startRun } from "./jobs.ts";
+import { activeSubmit, answer, chat, getRun, log, restoreRuns, startRun } from "./jobs.ts";
 
 const env = process.env;
 const KEY = env.AGENT_API_KEY ?? "";
@@ -95,5 +95,6 @@ if (import.meta.main) {
   const port = Number(env.PORT ?? 8788);
   // No key → only this machine may call us.
   const hostname = env.HOST ?? (KEY ? "0.0.0.0" : "127.0.0.1");
+  restoreRuns(); // runs survive a restart: AGENT_STATE_DIR/runs.json
   serve({ fetch: app.fetch, port, hostname }, () => log({ listening: `${hostname}:${port}`, files: env.TENDORA_API_URL, auth: KEY ? "bearer" : "none (localhost only)" }));
 }

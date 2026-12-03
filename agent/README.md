@@ -26,7 +26,7 @@ node server.ts                       # HTTP on :8788
 | `POST /agent/runs/:id/answer` `{question, text}` → `{ok: true}` | the user's answer to the open question (`text` up to 2,000 characters). 404 unknown run, 409 if `question` is not the open one. Never logged or echoed |
 | `GET /healthz` | `{ok: true}` |
 
-Thread ids live in `AGENT_STATE_DIR/sessions.json`, transcripts in the SDK's own store (`~/.claude`). Runs are in memory. Logs are JSON lines on stdout.
+Thread ids live in `AGENT_STATE_DIR/sessions.json`, transcripts in the SDK's own store (`~/.claude`). Runs live in `AGENT_STATE_DIR/runs.json` (kept 7 days after they end): after a restart a search that was cut off starts again under its id, an apply or submit run fails and asks its user to start it again. Logs are JSON lines on stdout.
 
 ## Submit runs
 Once the user approved the application, the agent can send it on the buyer's portal itself; the user follows the run in the app and answers its questions. Guided manual submission stays the fallback.

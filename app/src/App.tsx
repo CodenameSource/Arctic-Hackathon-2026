@@ -3,6 +3,7 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 import { loggedIn, logout } from "./api"
 import { Px, Sq, Starburst, TextLink, WhatsAppLogo, waLink } from "./ds"
 import { isClosed } from "./tenders"
+import { agentState } from "./search"
 import { StoreProvider, useRoute, useStore } from "./store"
 import ApplicationPage from "./pages/Application"
 import { Paywall } from "./pages/Billing"
@@ -20,7 +21,7 @@ const NAV = [["/", "Tenders", "globe"], ["/deals", "Deals", "stack"], ["/profile
 
 function Shell({ path, children }: { path: string; children: React.ReactNode }) {
   const { deals, tenders, me, ready, error, errorCode } = useStore()
-  const searching = !!me?.complete && tenders.length === 0
+  const agent = me && agentState(me, tenders.length)
   const open = tenders.filter((t) => !isClosed(t))
   const markets = new Set(open.map((t) => t.market)).size
   const site = me?.org.website?.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")
@@ -40,11 +41,11 @@ function Shell({ path, children }: { path: string; children: React.ReactNode }) 
         </nav>
         <div className="ap-side-foot">
           {me && (
-            <div className={searching ? "ap-side-agent is-working" : "ap-side-agent"}>
+            <div className={agent?.working ? "ap-side-agent is-working" : "ap-side-agent"}>
               <span className="td-label">Agent</span>
               <span className="inline-flex items-center gap-2">
-                <Sq color={!me.complete || searching ? "#f25410" : "#000114"} blink={searching} />
-                {!me.complete ? "Waiting for your profile" : searching ? "Searching for tenders" : `${open.length} open in ${markets} market${markets === 1 ? "" : "s"}`}
+                <Sq color={agent!.color} blink={agent!.working} />
+                {agent!.ok && tenders.length ? `${open.length} open in ${markets} market${markets === 1 ? "" : "s"}` : agent!.line}
               </span>
             </div>
           )}
