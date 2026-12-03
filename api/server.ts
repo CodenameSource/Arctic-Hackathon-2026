@@ -13,8 +13,10 @@
 //   POST /v1/tenders {title}            new tender id + tenders/<id>/tender.md
 //   GET  /v1/tenders                    every tender: tender.md, deal.json, file paths (the app's Tenders and Deals)
 //   GET|POST /v1/keys, DELETE /v1/keys/{id}   the org's API keys
+//   POST /v1/tenders/{id}/apply {contact?}   deal.json (stage preparing) + the org agent's apply job (#44)
 //   POST /v1/agent/chat {text}          a chat turn with the org agent (#22), for the app
 //   POST /v1/billing/checkout           a CREEM checkout link for the org's plan; POST /webhooks/creem sets orgs.plan_status
+//   GET  /v1/agent/runs/{runId}         one of the org's agent runs: status, files written
 //   POST /v1/login, /v1/session/refresh  browser login: magic link → Supabase access token as the bearer
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -72,7 +74,8 @@ function rateLimit(bucket: string, ip: string, perHour: number) {
   hits.set(bucket + ip, [...recent, now]);
 }
 
-// One profile write per org at a time: sections share profile.md. ponytail: per process; one API instance for now
+// One write per file at a time: sections share profile.md (key: org id), apply and PUT share deal.json (key: org id/path).
+// ponytail: per process; one API instance for now
 const queues = new Map<string, Promise<unknown>>();
 function serial<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const next = (queues.get(key) ?? Promise.resolve()).catch(() => {}).then(fn);
@@ -184,14 +187,15 @@ async function onComplete(org: Org) {
   ]);
 }
 
+const agentHeaders = () => ({ "content-type": "application/json", ...(env.AGENT_API_KEY ? { authorization: `Bearer ${env.AGENT_API_KEY}` } : {}) });
+
 /** Hand the search to the org agent, which runs it in the background and retries it there. A few tries if it is down; throws if it never answers. */
 async function firstSearch(org: Org) {
   if (!env.AGENT_API_URL) return log({ org: org.id, search: "skipped: AGENT_API_URL not set" });
   for (const wait of [0, 5_000, 30_000]) {
     await new Promise((r) => setTimeout(r, wait));
     const r = await fetch(`${env.AGENT_API_URL}/agent/runs`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...(env.AGENT_API_KEY ? { authorization: `Bearer ${env.AGENT_API_KEY}` } : {}) },
+      method: "POST", headers: agentHeaders(),
       body: JSON.stringify({ org: org.id, job: "search" }),
       signal: AbortSignal.timeout(15_000),
     }).catch((e) => e as Error);
@@ -414,8 +418,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     if (!text || text.length > 8000) throw bad("invalid_request", "text is required (up to 8,000 characters).");
     if (!env.AGENT_API_URL) throw new ApiError(503, "agent_offline", "The agent is not connected yet.", "Set AGENT_API_URL on the API.", true, 60);
     const r = await fetch(`${env.AGENT_API_URL}/agent/chat`, {
-      method: "POST", signal: AbortSignal.timeout(300_000),
-      headers: { "content-type": "application/json", ...(env.AGENT_API_KEY ? { authorization: `Bearer ${env.AGENT_API_KEY}` } : {}) },
+      method: "POST", signal: AbortSignal.timeout(300_000), headers: agentHeaders(),
       body: JSON.stringify({ org: org.id, session: "app", text }),
     });
     const out = await r.json().catch(() => ({}));
@@ -444,6 +447,18 @@ export async function route(req: IncomingMessage): Promise<Reply> {
       message_for_user: `Subscribe to Crispy Tenders${cost ? ` (${cost})` : ""} to apply, get help with requirements and chat on WhatsApp: ${out.checkout_url}`,
       next: { call: "GET /v1/onboarding", say: "When your user has paid, billing.paid is true. Then retry the call that answered 402." },
     }];
+  }
+
+  // A run of the org agent (the apply job's progress). Runs carry their org: the caller sees only its own, without `org`.
+  const runId = p.match(/^\/v1\/agent\/runs\/([\w-]{1,100})$/);
+  if (m === "GET" && runId) {
+    if (!env.AGENT_API_URL) throw new ApiError(503, "agent_offline", "The agent is not connected yet.", "Set AGENT_API_URL on the API.", true, 60);
+    const r = await fetch(`${env.AGENT_API_URL}/agent/runs/${runId[1]}`, { headers: agentHeaders(), signal: AbortSignal.timeout(15_000) }).catch((e) => e as Error);
+    if (r instanceof Error) throw new ApiError(502, "agent_failed", "The agent did not answer.", "Retry in a minute.", true, 60);
+    const { org: owner, ...run } = await r.json().catch(() => ({}));
+    if (r.status === 404 || (r.ok && owner !== org.id)) throw new ApiError(404, "not_found", `No run ${runId[1]}.`, "Runs last until the agent restarts: apply again for a new one.");
+    if (!r.ok) throw new ApiError(502, "agent_failed", `Agent answered ${r.status}.`, "Retry in a minute.", true, 60);
+    return [200, run];
   }
 
   const keyId = p.match(/^\/v1\/keys\/([0-9a-f-]{36})$/);
@@ -551,7 +566,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
       if (path.startsWith("documents/")) throw new ApiError(409, "use_documents", "Documents need a row and a kind.", "POST /v1/documents with the file and its kind.");
       const data = await body(req, MAX_FILE);
       const write = () => db.writeFile(org.id, path, data, FILE_TYPES[ext]);
-      await (path === "profile.md" ? serial(org.id, write) : write()); // sections write profile.md too
+      await serial(path === "profile.md" ? org.id : `${org.id}/${path}`, write); // sections write profile.md, apply writes deal.json
       log({ org: org.id, file: path, bytes: data.length });
       return [200, { path, size: data.length }];
     }
@@ -572,6 +587,49 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     await db.writeFile(org.id, path, `# ${title}\n`);
     log({ org: org.id, tender: id });
     return [201, { id, path }];
+  }
+
+  // Apply: the deal starts (stage preparing) and the org agent drafts the application in the background (docs/flow.md).
+  const apply = p.match(/^\/v1\/tenders\/([^/]+)\/apply$/);
+  if (m === "POST" && apply) {
+    await requirePaid(org); // applying is what the plan pays for (docs/flow.md)
+    let id: string;
+    try { id = decodeURIComponent(apply[1]); } catch { throw bad("invalid_path", "Tender id is not valid URL encoding."); }
+    if (id.includes("/")) throw bad("invalid_path", `Bad tender id: ${id}`, "Use an id from GET /v1/tenders.");
+    const dir = `tenders/${id}`, dealPath = `${dir}/deal.json`;
+    checkPath(dir);
+    const contact = String((await json(req)).contact ?? "").trim();
+    if (contact.length > 200 || /[\r\n]/.test(contact)) throw bad("invalid_request", "contact is one line, up to 200 characters.");
+    const [md, existing] = await Promise.all([db.readFile(org.id, `${dir}/tender.md`), db.readFile(org.id, dealPath)]);
+    if (md === undefined) throw new ApiError(404, "not_found", `No tender ${id}.`, "GET /v1/tenders to list them.");
+    const dealOf = (raw: string): Record<string, unknown> => {
+      try { const d = JSON.parse(raw); if (d && typeof d === "object" && !Array.isArray(d)) return d; } catch {}
+      throw new ApiError(409, "invalid_deal", `${dealPath} is not a JSON object.`, "Fix or delete it, then apply again.");
+    };
+    if (existing !== undefined) dealOf(existing);
+
+    let run: { id: string } | null = null, agent: "started" | "offline" | "failed" = "offline";
+    if (env.AGENT_API_URL) {
+      const r = await fetch(`${env.AGENT_API_URL}/agent/runs`, {
+        method: "POST", headers: agentHeaders(), signal: AbortSignal.timeout(15_000),
+        body: JSON.stringify({ org: org.id, job: "apply", tender: id }),
+      }).catch((e) => e as Error);
+      const out: Record<string, unknown> = r instanceof Error ? {} : await r.json().catch(() => ({}));
+      if (!(r instanceof Error) && r.ok && typeof out.id === "string") run = { id: out.id };
+      agent = run ? "started" : "failed";
+      log({ org: org.id, apply: id, agent: r instanceof Error ? String(r) : r.status, run: run?.id ?? out.error });
+    } else log({ org: org.id, apply: id, agent: "skipped: AGENT_API_URL not set" });
+
+    // An existing deal is kept as is; only the run id moves on.
+    const deal = await serial(`${org.id}/${dealPath}`, async () => {
+      const raw = await db.readFile(org.id, dealPath), now = iso(Date.now());
+      const deal: Record<string, unknown> = raw === undefined ? { stage: "preparing", ...(contact ? { contact } : {}), applied_at: now, updated_at: now } : dealOf(raw);
+      if (raw !== undefined && !run) return deal;
+      if (run) deal.run = run.id;
+      await db.writeFile(org.id, dealPath, JSON.stringify(deal), FILE_TYPES[".json"]);
+      return deal;
+    });
+    return [202, { deal, run, agent }];
   }
 
   throw new ApiError(404, "not_found", `${m} ${p} does not exist.`, "See /setup.md for the calls.");

@@ -4,7 +4,7 @@ Three parts. The API covers all of them, so any agent can do what a human can.
 
 1. **Onboarding**: the customer's own agent sets up the company profile.
 2. **Search and requirements**: our cloud agent finds tenders and works out what each one takes.
-3. **Apply and track**: our agent applies where it can; applied tenders become open deals on a Kanban board.
+3. **Apply and track**: our agent drafts the application, the user approves and submits it; applied tenders become open deals on a Kanban board.
 
 ## 1. Onboarding (agent-first)
 
@@ -47,7 +47,12 @@ The agent runs in the background and keeps the CEO in the loop.
 
 ## 3. Apply and track
 
-- **Apply** button: our agent submits the application where it can.
+Our agent prepares, the human submits: it has no buyer portal logins and no browser.
+
+1. **Apply** (button, or the CEO's agent: `POST /v1/tenders/{id}/apply`): the deal starts (`deal.json`, stage preparing) and the org agent drafts in the background: `application.md` (how the buyer takes bids, every document needed, the steps) and the drafts in `drafts/`.
+2. **Review**: the user reads each draft on the application page, asks the agent for changes (a chat turn) or approves it. Documents only the company can provide (signature, certificates, guarantees) are marked as such.
+3. **Submit**: once every draft is approved, the page shows how and where to submit. The user submits on the buyer's portal (or by email) and confirms with the receipt reference: stage submitted.
+
 - Every applied tender is an open deal: a card on a Kanban board showing
   - status and progress
   - deadline
@@ -63,5 +68,5 @@ The agent runs in the background and keeps the CEO in the loop.
 
 ## Open
 - [ ] MCP in addition to the API?
-- [ ] Where our agents can apply on the customer's behalf
+- [x] Where our agents can apply on the customer's behalf: nowhere for now. Our agent prepares, the human submits on the portal
 - [ ] Kanban columns
