@@ -29,7 +29,8 @@ WhatsApp chat ─ provider ─┤
 ## API (agent-facing, mirrors the UI)
 - Onboarding: `POST /v1/signup`, `GET /v1/onboarding`, `PUT /v1/profile/sections/{id}`, `POST /v1/documents`. See [onboarding.md](onboarding.md)
 - `GET /tenders`, `GET /tenders/{id}`: matches with fit, deadline, requirements
-- `POST /tenders/{id}/apply`, `GET /deals`, `PATCH /deals/{id}`: applications and open deals
+- `POST /v1/tenders/{id}/apply {contact?}`: starts the deal (`deal.json`, stage preparing) and the org agent's apply job, which drafts the application. `GET /v1/agent/runs/{runId}` follows the job. See [flow.md](flow.md#3-apply-and-track), [api/README.md](../api/README.md)
+- `GET /deals`, `PATCH /deals/{id}`: open deals (for now `GET /v1/tenders` returns each tender with its `deal.json`)
 - Webhooks in: `/webhooks/creem`, `/webhooks/keenable`, `/webhooks/whatsapp`
 - Billing: `POST /v1/billing/checkout`; paid actions answer `402 payment_required` after the first search. See [CREEM test mode](#creem-test-mode)
 
@@ -54,7 +55,7 @@ The app opens one dialog on a paid action, sends the user to CREEM, and on the r
 2. Monitor hit or scheduled run → search Keenable + TED → score fit → store tender.
 3. New tender → fetch documents with schema → requirements: met / likely / hard / unknown.
 4. Good match → WhatsApp message.
-5. Apply pressed → agent prepares the application; submits where it can.
+5. Apply pressed → agent drafts the application; the user approves the drafts and submits on the buyer's portal.
 6. WhatsApp message in → agent answers with the same tools as the API.
 
 ## Open

@@ -165,6 +165,47 @@ const mine = all.tenders.find((x: any) => x.id === tender.id);
 assert.deepEqual([mine.md, mine.deal, mine.files], ["# IT support desk\n", { stage: "preparing" }, [`tenders/${tender.id}/deal.json`, tender.path]]);
 assert.deepEqual((await call("GET", "/v1/tenders", { key: other })).body.tenders, []);
 
+// apply: deal.json (an existing one is kept) + the agent's apply job; agent offline or down doesn't fail the call
+const apply = (id: string, json: object = {}, key = k) => call("POST", `/v1/tenders/${id}/apply`, { key, json });
+assert.equal((await apply("nope")).status, 404);
+assert.equal((await apply(tender.id, {}, other)).status, 404, "another org's tender");
+assert.equal((await apply(".hidden")).status, 400);
+assert.equal((await apply(tender.id, { contact: "x".repeat(201) })).body.error.code, "invalid_request");
+let a = await apply(tender.id);
+assert.deepEqual([a.status, a.body.deal, a.body.run, a.body.agent], [202, { stage: "preparing" }, null, "offline"], "existing deal kept");
+const t2 = (await call("POST", "/v1/tenders", { key: k, json: { title: "Cloud hosting" } })).body;
+a = await apply(t2.id, { contact: "  Jana Roth, jana@nordwind.example " });
+assert.deepEqual([a.status, a.body.deal.stage, a.body.deal.contact, a.body.agent], [202, "preparing", "Jana Roth, jana@nordwind.example", "offline"]);
+assert.ok(a.body.deal.applied_at && a.body.deal.updated_at);
+assert.deepEqual((await call("GET", `/v1/files/tenders/${t2.id}/deal.json`, { key: k })).body, a.body.deal);
+assert.equal((await call("GET", "/v1/agent/runs/r1", { key: k })).body.error.code, "agent_offline");
+
+// a stub org agent: starts apply runs, and knows a run of another org
+const [otherOrg] = await db.select("orgs", `email=eq.${encodeURIComponent(`ceo+${run}@other.example`)}&select=id`);
+const started: any[] = [];
+const stub = createServer(async (req, res) => {
+  let b = ""; for await (const c of req) b += c;
+  const runs: Record<string, object> = { r1: { id: "r1", org: org.id, job: "apply", tender: t2.id, status: "running", files: [] }, r2: { id: "r2", org: otherOrg.id, job: "search", status: "done", files: [] } };
+  if (req.method === "POST" && req.url === "/agent/runs") { started.push(JSON.parse(b)); return void res.writeHead(202).end(JSON.stringify({ id: "r1", status: "running" })); }
+  const r = runs[req.url!.split("/").pop()!];
+  res.writeHead(r ? 200 : 404).end(JSON.stringify(r ?? { error: "unknown run" }));
+}).listen(0, "127.0.0.1");
+await new Promise((r) => stub.once("listening", r));
+process.env.AGENT_API_URL = `http://127.0.0.1:${(stub.address() as { port: number }).port}`;
+a = await apply(tender.id);
+assert.deepEqual([a.body.run, a.body.agent, a.body.deal], [{ id: "r1" }, "started", { stage: "preparing", run: "r1" }]);
+assert.deepEqual(started, [{ org: org.id, job: "apply", tender: tender.id }]);
+const r1 = await call("GET", "/v1/agent/runs/r1", { key: k });
+assert.deepEqual([r1.status, r1.body], [200, { id: "r1", job: "apply", tender: t2.id, status: "running", files: [] }], "without org");
+assert.equal((await call("GET", "/v1/agent/runs/r1", { key: other })).status, 404, "another org's run");
+assert.equal((await call("GET", "/v1/agent/runs/r2", { key: k })).status, 404, "another org's run");
+assert.equal((await call("GET", "/v1/agent/runs/r9", { key: k })).status, 404);
+assert.equal((await call("GET", "/v1/agent/runs/r1")).status, 401);
+stub.close(); stub.closeAllConnections();
+a = await apply(t2.id);
+assert.deepEqual([a.status, a.body.agent, a.body.run, a.body.deal.contact], [202, "failed", null, "Jana Roth, jana@nordwind.example"], "agent down");
+delete process.env.AGENT_API_URL;
+
 // API keys: create, list, use, revoke; other orgs can't touch them
 const made = await call("POST", "/v1/keys", { key: k });
 assert.equal(made.status, 201);
