@@ -90,3 +90,6 @@ html[data-theme="soft"] { --card-bg: var(--f-surface); --card-edge: transparent;
 [data-theme="soft"] .s-claim .deco.chips li:nth-child(4) { left: auto; right: 400px; top: 74px; }
 [data-theme="soft"] .s-claim .deco.chips li:nth-child(5) { left: auto; right: 220px; top: 74px; }
 [data-theme="soft"] .s-claim .deco.chips li:nth-child(6) { left: auto; right: 0; top: 74px; }
+
+/* architecture: partners in the soft orange */
+[data-theme="soft"] .s-stack { --partner: var(--f-orange); }

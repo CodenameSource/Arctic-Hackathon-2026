@@ -1,6 +1,6 @@
 # Pitch slides
 
-Three HTML slides in the app's colours (ink and greys, electric only for the main action), kept light: lots of white space, thin rules, soft fades. The claim, the market numbers, and a live demo of the app.
+Four HTML slides in the app's colours (ink and greys, electric only for the main action), kept light: lots of white space, thin rules, soft fades. The claim, the market numbers, a live demo of the app, and the architecture with where our partners Creem (payments) and Keenable (the agent's web search) come in.
 
 ## Run
 
@@ -19,7 +19,7 @@ The scripted demo runs on a real workspace: before presenting, open http://local
 |---|---|
 | → / Space | Next slide. On the demo slide: next demo step (or next cue while live) |
 | ← | Previous slide |
-| 1 to 3 | Jump to a slide |
+| 1 to 4 | Jump to a slide |
 | Enter | Run the whole scripted demo |
 | 0 | Reset the demo |
 | L | Start or stop a live session |
@@ -31,7 +31,8 @@ The scripted demo runs on a real workspace: before presenting, open http://local
 
 Move the mouse to show the theme picker at the bottom, or press D. `?theme=` picks one in the URL, and the last choice is remembered.
 
-- **Classic**: the app's own palette, kept light. The tenders from `tenders/` are redrawn as coarse lilac blocks on one grid and baked into each slide's background, so they read as texture rather than objects.
+- **Classic**: the app's own palette, kept light. The lifted step card's shadow turns a light orange. The tenders from `tenders/` are redrawn as coarse lilac blocks on one grid and baked into each slide's background, so they read as texture rather than objects.
+- **Classic orange**: Classic with orange in place of electric. Lives in `themes/orange.css`.
 - **Pastel (Creem style)**: modelled on the Creem sponsor slides. Cream paper with drifting pastel blobs, a lavender title slide with white curves and comets, Gasoek One and Geist type, cards with a coloured 3D edge, and cover transitions between slides (curtain, mosaic, wipe; set per slide with `data-tr`). Our own code and open fonts, nothing copied from their deck.
 - **Soft (Toss style)**: the clean Korean product look. Rounded cards, bold friendly type, a golden gradient, floating chips for the portals we watch, and tenders with a soft shadow.
 

@@ -8,6 +8,7 @@
   <link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="deck.css" />
   <link rel="stylesheet" href="themes/soft.css" />
+  <link rel="stylesheet" href="themes/orange.css" />
   <link rel="stylesheet" href="themes/pastel.css" />
 </head>
 <body>
@@ -102,9 +103,52 @@
     </div>
   </section>
 
+  <!-- 4 · architecture -->
+  <section class="slide s-stack" data-name="stack" data-tr="mosaic">
+    <header class="hdr"><span class="logo"><i class="mark"></i>Crispy Tenders</span><span class="label">Architecture</span></header>
+    <h2 class="h2"><span class="m"><span>How it's built.</span></span></h2>
+    <div class="stack" aria-label="Architecture diagram">
+      <svg class="wires" viewBox="0 0 1920 1080" aria-hidden="true">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z"/></marker>
+          <marker id="arr-acc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z"/></marker>
+        </defs>
+        <path pathLength="1" style="--d:.7s" d="M444 438 H492 V558 H534"/>
+        <path pathLength="1" style="--d:.7s" d="M444 678 H492 V558"/>
+        <path pathLength="1" style="--d:.7s" d="M444 558 H534" marker-end="url(#arr)"/>
+        <path pathLength="1" style="--d:.9s" d="M940 558 H1014" marker-end="url(#arr)"/>
+        <path pathLength="1" style="--d:1.1s" d="M1420 558 H1494" marker-end="url(#arr)"/>
+        <path class="acc" pathLength="1" style="--d:1.3s" d="M740 633 V708" marker-end="url(#arr-acc)"/>
+        <path class="acc" pathLength="1" style="--d:1.3s" d="M1220 633 V708" marker-end="url(#arr-acc)"/>
+        <path class="acc" pathLength="1" style="--d:1.6s" d="M1420 800 H1638 V639" marker-end="url(#arr-acc)"/>
+      </svg>
+
+      <div class="node fade" style="left:144px;top:390px;width:300px;--d:.3s"><b>Web app</b><small>Magic-link login</small></div>
+      <div class="node fade" style="left:144px;top:510px;width:300px;--d:.38s"><b>WhatsApp</b><small>Meta Cloud API</small></div>
+      <div class="node fade" style="left:144px;top:630px;width:300px;--d:.46s"><b>Your own agent</b><small>Our API · MCP</small></div>
+      <div class="node core fade" style="left:540px;top:483px;width:400px;--d:.6s"><b>Crispy Tenders API</b><small>Supabase: auth, Postgres, files</small></div>
+      <div class="node core fade" style="left:1020px;top:483px;width:400px;--d:.8s"><b>Org agent</b><small>One per company · Claude Agent SDK</small></div>
+      <div class="node core fade" style="left:1500px;top:483px;width:276px;--d:1s"><b>Tender portals</b><small>TED and national portals</small></div>
+
+      <span class="wire-l fade" style="left:948px;top:528px;--d:1s">jobs</span>
+      <span class="wire-l fade" style="left:1428px;top:528px;--d:1.2s">submit</span>
+      <span class="wire-l acc fade" style="left:754px;top:660px;--d:1.4s">checkout · webhook</span>
+      <span class="wire-l acc fade" style="left:1234px;top:660px;--d:1.4s">search · fetch</span>
+      <span class="wire-l acc fade" style="left:1436px;top:816px;--d:1.7s">finds and reads notices</span>
+
+      <div class="partner" style="left:540px;top:716px;width:400px;--i:0"><span class="k">Partner</span>
+        <span class="tile"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M2.5 10 H21.5 M6 15 H10"/></svg></span>
+        <b>Creem</b><p>Checkout and subscriptions. Its webhook unlocks Apply after the free search.</p></div>
+      <div class="partner" style="left:1020px;top:716px;width:400px;--i:1"><span class="k">Partner</span>
+        <span class="tile"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 L21 21"/></svg></span>
+        <b>Keenable</b><p>The agent's eyes on the web: finds tenders and reads every notice.</p></div>
+    </div>
+  </section>
+
   <div class="theme-tag" id="theme-tag" aria-live="polite"></div>
   <nav class="picker" id="picker" aria-label="Theme">
     <button type="button" data-theme-id="classic"><i style="--a:#000114;--b:#2f0ac2"></i>Classic</button>
+    <button type="button" data-theme-id="orange"><i style="--a:#000114;--b:#f25410"></i>Orange</button>
     <button type="button" data-theme-id="pastel"><i style="--a:#d1c3fe;--b:#fad779"></i>Pastel</button>
     <button type="button" data-theme-id="soft"><i style="--a:#191f28;--b:#ffb000"></i>Soft</button>
   </nav>

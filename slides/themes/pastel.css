@@ -129,3 +129,6 @@ html[data-theme="pastel"] {
 [data-theme="pastel"] .btn:hover { background: #b4e9bb; }
 [data-theme="pastel"] .link { font-family: var(--p-text); color: var(--p-sub); text-decoration-color: var(--p-lav-d); }
 [data-theme="pastel"] .label.live { color: var(--p-grey); }
+
+/* architecture: partners in the deep lavender */
+[data-theme="pastel"] .s-stack { --partner: var(--p-lav-d); }
