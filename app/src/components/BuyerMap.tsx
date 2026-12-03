@@ -290,7 +290,7 @@ export function BuyerMapSection({ tender, model, partnerShortcut }: { tender: Te
       </div>}
       {map && map.partners.length > 0 && !partnerShortcut && <a className="bm-link bm-quiet" href={partnersLink(tender.id)}>Partners<ArrowRight size={14} aria-hidden /></a>}
     </div>
-    {loadError && <p role="alert">{loadError} <Button className="bm-link" onClick={model.reload}>Retry</Button></p>}
+    {loadError && !map && <p role="alert">{loadError} <Button className="bm-link" onClick={model.reload}>Retry</Button></p>}
     {(error || researchError) && <p role="alert">{error || researchError}</p>}
     {map ? <>
       {entries.length > 0 ? <Graph map={map} tender={tender} entries={entries} /> : <p className="bm-empty">No named people found in the sources.</p>}

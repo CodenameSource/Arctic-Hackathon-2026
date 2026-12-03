@@ -11,6 +11,15 @@ const startResearch = (id: string, ifMissing = false) => api<{ run: { id: string
   `${pathFor(id)}/research${ifMissing ? "?if_missing=1" : ""}`, { method: "POST" },
 )
 const message = (e: unknown) => e instanceof Error ? e.message : "Something went wrong. Try again."
+/** A dropped connection ("Failed to fetch") is retried a few times before the map shows an error. */
+async function load(path: string): Promise<MapData> {
+  for (let i = 0; ; i++) {
+    try { return await api<MapData>(path) } catch (e) {
+      if (i >= 3 || !(e instanceof TypeError)) throw e
+      await new Promise((r) => setTimeout(r, 600 * 2 ** i))
+    }
+  }
+}
 
 export function useBuyerMap(id: string | undefined) {
   const [data, setData] = useState<MapData>()
@@ -29,7 +38,7 @@ export function useBuyerMap(id: string | undefined) {
   useEffect(() => {
     if (!id) return
     let stale = false
-    api<MapData>(pathFor(id)).then(async (result) => {
+    load(pathFor(id)).then(async (result) => {
       if (stale) return
       setData(result)
       setLoadError("")
@@ -48,6 +57,14 @@ export function useBuyerMap(id: string | undefined) {
     }, (e) => { if (!stale) setLoadError(message(e)) })
     return () => { stale = true }
   }, [id, key, version, complete])
+
+  // Back on the tab after an error: try again by itself.
+  useEffect(() => {
+    if (!loadError) return
+    const again = () => setVersion((n) => n + 1)
+    window.addEventListener("focus", again)
+    return () => window.removeEventListener("focus", again)
+  }, [loadError])
 
   useEffect(() => {
     if (complete || run?.status === "failed" || lost === "gone") sessionStorage.removeItem(key)
