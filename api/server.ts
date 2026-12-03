@@ -26,6 +26,7 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { readFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { SECTIONS, parse, revision, setSection, status } from "./onboarding.ts";
+import { buyerPortraitSchema, type BuyerPortrait, type StoredBuyerMap, type Outreach } from "../agent/buyer-map.ts";
 import * as db from "./db.ts";
 
 const env = process.env;
@@ -563,6 +564,10 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     let path: string;
     try { path = decodeURIComponent(p.slice("/v1/files/".length)); } catch { throw bad("invalid_path", "Path is not valid URL encoding."); }
     const ext = checkPath(path, true);
+    const managedMap = /^tenders\/[^/]+\/(?:buyer-map\.json|portraits\.json|portraits\/[^/]+)$/.test(path);
+    if ((managedMap || /^tenders\/[^/]+\/outreach\.json$/.test(path)) && m !== "GET" &&
+        !(managedMap && org.internal && m === "PUT"))
+      throw new ApiError(403, "managed_file", "Use the buyer map endpoint to update this tender.");
 
     if (m === "GET") {
       if (TEXT.has(ext)) {
@@ -601,6 +606,49 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     await db.writeFile(org.id, path, `# ${title}\n`);
     log({ org: org.id, tender: id });
     return [201, { id, path }];
+  }
+
+  const buyerMap = p.match(/^\/v1\/tenders\/([^/]+)\/buyer-map(\/research|\/outreach)?$/);
+  if (buyerMap) {
+    const id = tenderId(buyerMap[1]), dir = `tenders/${id}`;
+    const mapPath = `${dir}/buyer-map.json`, outreachPath = `${dir}/outreach.json`;
+    if ((await db.readFile(org.id, `${dir}/tender.md`)) === undefined) throw noTender(id);
+    if (m === "GET" && !buyerMap[2]) {
+      const [map, outreach] = await Promise.all([liveBuyerMap(org.id, mapPath), db.readFile(org.id, outreachPath)]);
+      return [200, { map: map && await withBuyerPortraits(org.id, dir, map),
+        outreach: JSON.parse(outreach ?? "{}"), canResearch: org.internal === true || PAID.has(org.plan_status) }];
+    }
+    if (m === "POST" && buyerMap[2] === "/research") {
+      await requirePaid(org);
+      const ifMissing = url.searchParams.get("if_missing") === "1";
+      if (ifMissing && await liveBuyerMap(org.id, mapPath)) return [200, { run: null }];
+      const { run, agent } = await startRun(org, "research", id, ifMissing);
+      if (agent === "offline") throw agentOffline();
+      if (!run) throw new ApiError(502, "agent_failed", "The agent could not start buyer research.", "Retry in a minute.", true, 60);
+      return [202, { run }];
+    }
+    if (m === "POST" && buyerMap[2] === "/outreach") {
+      if (org.internal) throw new ApiError(403, "user_action", "Outreach tracking requires a user action.");
+      const { personId, action } = await json(req);
+      if (typeof personId !== "string" || !["start", "sent", "pause", "resume"].includes(action))
+        throw bad("invalid_request", "Select a person and an outreach action.");
+      const map = await liveBuyerMap(org.id, mapPath);
+      if (!map?.people.some((person) => person.id === personId && person.approach?.kind === "partner"))
+        throw new ApiError(404, "no_approach", "This person has no teaming plan.");
+      const outreach = await serial(`${org.id}/${outreachPath}`, async () => {
+        const plans = JSON.parse((await db.readFile(org.id, outreachPath)) ?? "{}") as Outreach;
+        const current = Object.hasOwn(plans, personId) ? plans[personId] : undefined;
+        if (!current && action !== "start") throw new ApiError(409, "plan_required", "Start the plan first.");
+        if (action === "sent" && current?.paused && !current.sentAt) throw new ApiError(409, "plan_paused", "Resume the plan first.");
+        const next = { ...(current ?? { startedAt: iso(Date.now()), paused: false }) };
+        if (action === "sent") next.sentAt ??= iso(Date.now());
+        if (action === "pause" || action === "resume") next.paused = action === "pause";
+        plans[personId] = next;
+        await db.writeFile(org.id, outreachPath, JSON.stringify(plans), FILE_TYPES[".json"]);
+        return plans;
+      });
+      return [200, { outreach }];
+    }
   }
 
   // Apply: the deal starts (stage preparing) and the org agent drafts the application in the background (docs/flow.md).
@@ -666,15 +714,51 @@ function dealOf(raw: string, path: string): Record<string, unknown> {
   throw new ApiError(409, "invalid_deal", `${path} is not a JSON object.`, "Fix or delete it, then try again.");
 }
 
+async function liveBuyerMap(org: string, path: string): Promise<StoredBuyerMap | null> {
+  type StoredLead = Omit<StoredBuyerMap["partners"][number], "checks"> & { checks?: string[]; verify?: string };
+  const map = JSON.parse((await db.readFile(org, path)) ?? "null") as
+    (Omit<StoredBuyerMap, "partners"> & { partners?: StoredLead[] }) | null;
+  if (map?.origin !== "keenable") return null;
+  return {
+    ...map, sharedPartnerCheck: map.sharedPartnerCheck ?? null,
+    partners: (map.partners ?? []).map(({ checks, verify, ...lead }) => ({
+      ...lead, checks: checks ?? (verify ? [verify] : []),
+    })),
+  };
+}
+
+async function withBuyerPortraits(org: string, dir: string, map: StoredBuyerMap): Promise<StoredBuyerMap> {
+  const raw = await db.readFile(org, `${dir}/portraits.json`);
+  let entries: unknown;
+  try { entries = JSON.parse(raw ?? "null"); } catch { return map; }
+  if (!Array.isArray(entries)) return map;
+  const portraits = new Map<string, BuyerPortrait>();
+  for (const entry of entries) {
+    const parsed = buyerPortraitSchema.safeParse(entry);
+    if (parsed.success) portraits.set(parsed.data.id, parsed.data);
+  }
+  const links = new Map<string, Promise<string | undefined>>();
+  const people = await Promise.all(map.people.map(async (person) => {
+    const portrait = portraits.get(person.id);
+    if (!portrait || portrait.name !== person.name || portrait.organization !== person.organization) return person;
+    const { file, source, placeholder, x, y, size, aspect } = portrait;
+    const link = links.get(file) ?? db.signedUrl(org, `${dir}/portraits/${file}`).catch(() => undefined);
+    links.set(file, link);
+    const url = await link;
+    return url ? { ...person, portrait: { url, source, placeholder, x, y, size, aspect } } : person;
+  }));
+  return { ...map, people };
+}
+
 /** Starts an org agent job on a tender. An agent that is unset (`offline`) or does not take it (`failed`) does not fail the call. */
-async function startRun(org: Org, job: "apply" | "submit", tender: string) {
+async function startRun(org: Org, job: "apply" | "submit" | "research", tender: string, ifMissing = false) {
   if (!env.AGENT_API_URL) {
     log({ org: org.id, [job]: tender, agent: "skipped: AGENT_API_URL not set" });
     return { run: null, agent: "offline" as const };
   }
   const r = await fetch(`${env.AGENT_API_URL}/agent/runs`, {
     method: "POST", headers: agentHeaders(), signal: AbortSignal.timeout(15_000),
-    body: JSON.stringify({ org: org.id, job, tender }),
+    body: JSON.stringify({ org: org.id, job, tender, ...(ifMissing ? { ifMissing } : {}) }),
   }).catch((e) => e as Error);
   const out: Record<string, unknown> = r instanceof Error ? {} : await r.json().catch(() => ({}));
   const run = !(r instanceof Error) && r.ok && typeof out.id === "string" ? { id: out.id } : null;

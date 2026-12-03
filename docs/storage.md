@@ -89,3 +89,11 @@ After the PR merges, its author runs `supabase db push --remote` from an up-to-d
 | `SUPABASE_PUBLISHABLE_KEY` | browser | login only |
 | `SUPABASE_SECRET_KEY` | API | never in the browser or the repo |
 | `INTERNAL_API_KEY` | API, org agent runner | |
+### Tender people and outreach
+
+- `tenders/<id>/buyer-map.json` holds the most recent sourced authority, award role, formal questions channel, people, projects and partner leads. A paid research run reuses the org agent's existing Keenable search and fetch MCP tools and validates structured output before replacing this file. A failed refresh leaves the previous map available. The app displays only maps with `origin: "keenable"`. First viewing a tender on a paid plan starts research if no live map is stored.
+- The shortlist shows `sharedPartnerCheck` once above the leads. Each lead has its own `checks` list. The API reads older maps that contain a single `verify` field.
+- Optional `tenders/<id>/portraits.json` holds verified portrait crops with a credited source, the person's ID, name and organization, and normalized crop coordinates. Images are stored under that tender's `portraits/` folder. The API signs matching images for the app. A research refresh leaves the portrait files available.
+- `tenders/<id>/outreach.json` holds the org's user-recorded tracking state by person ID. The API serializes updates to the file. The research job has no write access to this file.
+- `GET /v1/tenders/{id}/buyer-map` loads the map, portraits and outreach. `POST /v1/tenders/{id}/buyer-map/research` starts or returns the active research run. With `?if_missing=1`, it returns `{run: null}` when a live map already exists. The UI follows runs via `GET /v1/agent/runs/{id}`.
+- `POST /v1/tenders/{id}/buyer-map/outreach` accepts `{personId, action}` for a teaming plan, with `start`, `sent`, `pause` or `resume`. Recording an intro is a state change only.

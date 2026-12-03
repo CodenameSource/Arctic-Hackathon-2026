@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { fileApi } from "./files.ts";
+import { FileApiError, fileApi } from "./files.ts";
 import type { FileApi } from "./files.ts";
 import { applyPrompt, searchPrompt, submitPrompt } from "./prompts.ts";
 import { STATE_DIR, runAgent } from "./runtime.ts";
@@ -11,6 +11,7 @@ import type { RunResult } from "./runtime.ts";
 import { Submit } from "./submit.ts";
 import type { Question } from "./submit.ts";
 import { frontMatter, readOnly } from "./tools.ts";
+import { researchBuyer } from "./buyer-research.ts";
 
 export const log = (o: object) => console.log(JSON.stringify({ t: new Date().toISOString(), ...o }));
 
@@ -49,7 +50,7 @@ export function chat(org: string, session: string, text: string): Promise<string
 }
 
 // ── background runs ──
-export type Job = "search" | "apply" | "submit";
+export type Job = "search" | "apply" | "submit" | "research";
 export type Run = {
   id: string; org: string; job: Job; tender?: string; status: "running" | "waiting" | "done" | "failed"; started: string; ended?: string;
   summary?: string; errors?: string[]; costUsd?: number; turns?: number; files: string[]; retries?: number;
@@ -76,12 +77,16 @@ export function answer(id: string, question: string, text: string): "ok" | "unkn
 }
 
 /** A background run; `tender` is the tender id for an apply or submit run. One run per org at a time. */
-export function startRun(org: string, job: Job = "search", tender?: string): Run {
+export function startRun(org: string, job: Job = "search", tender?: string, ifMissing = false): Run {
+  if (job === "research") {
+    const active = [...runs.values()].find((r) => r.org === org && r.job === job && r.tender === tender && r.status === "running");
+    if (active) return active;
+  }
   const run: Run = { id: randomUUID(), org, job, ...(tender ? { tender } : {}), status: "running", started: new Date().toISOString(), files: [] };
   runs.set(run.id, run);
   serial(org, async () => {
     for (let n = 0; ; n++) {
-      const retry = await attempt(run);
+      const retry = await attempt(run, ifMissing);
       if (!retry || n >= RETRY_MINUTES.length) return;
       log({ run: run.id, org, retryInMinutes: RETRY_MINUTES[n], errors: run.errors });
       Object.assign(run, { status: "running", retries: n + 1 });
@@ -94,8 +99,24 @@ export function startRun(org: string, job: Job = "search", tender?: string): Run
 }
 
 /** One attempt. True when it failed before the agent spent anything, so trying again is free. */
-async function attempt(run: Run): Promise<boolean> {
+async function attempt(run: Run, ifMissing: boolean): Promise<boolean> {
   const today = new Date().toISOString().slice(0, 10);
+  if (run.job === "research") {
+    if (ifMissing) {
+      try {
+        const stored = JSON.parse(await fileApi(run.org).read(`tenders/${run.tender}/buyer-map.json`));
+        if (stored?.origin === "keenable") { run.status = "done"; return false; }
+      } catch (e) {
+        if (!(e instanceof FileApiError) || e.status !== 404) throw e;
+      }
+    }
+    const result = await researchBuyer(run.org, run.tender!, today);
+    Object.assign(run, { status: result.ok ? "done" : "failed", costUsd: result.costUsd, turns: result.turns,
+      errors: result.ok ? [] : ["Research did not finish. Check the notice or try again."],
+      files: result.ok ? [`tenders/${run.tender}/buyer-map.json`] : [] });
+    if (!result.ok) log({ run: run.id, researchErrors: result.errors });
+    return false;
+  }
   const prompt = run.job === "apply" ? applyPrompt(today, run.tender!) : run.job === "submit" ? submitPrompt(today, run.tender!) : searchPrompt(today);
   const files = fileApi(run.org);
   const abort = new AbortController();

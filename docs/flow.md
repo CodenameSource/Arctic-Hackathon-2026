@@ -73,3 +73,9 @@ Our agent prepares and, once the user approved, submits on the buyer's portal wi
 - [ ] MCP in addition to the API?
 - [x] Where our agents can apply on the customer's behalf: on buyer portals, once the user approved, with the user giving the login live and confirming the final submit. Email and post bids stay guided, by hand
 - [ ] Kanban columns
+
+### Who to reach
+
+The bottom of each tender shows sourced people, their organizations, relevant past projects, and verified public engagement opportunities. On a paid plan, first opening a tender starts research if there is no live result yet. Hover over a name or open it with a click, tap, or Enter to see the person's role, evidence, and published contact routes. Shared office lines are labeled separately from direct contacts. **Buyer details** identifies the contracting authority, award decision-maker, and review body. Tender questions go through the published bidder channel.
+
+Use **Plan approach** for a possible teaming partner or **See event plan** for a public speaker. A teaming plan lets you copy an intro, record that you sent it, and pause or resume tracking. The plan shows a suggested check-in date after the user records the intro. The app does not send messages or register users for events. The shortlist explains which capability or reference to confirm with each partner.

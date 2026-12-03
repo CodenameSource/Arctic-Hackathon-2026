@@ -13,6 +13,8 @@ import { Submit, YES } from "./submit.ts";
 import type { RunView } from "./submit.ts";
 import { badFrontMatter, frontMatter, readOnly, withId } from "./tools.ts";
 import { BUYER_FORMAT, SUBMISSION_FORMAT, TENDER_FORMAT, applyPrompt, searchPrompt, submitPrompt, systemPrompt } from "./prompts.ts";
+import { buyerMapSchema } from "./buyer-map.ts";
+import { linkedinHeadshot } from "./profile-photo.ts";
 
 // paths
 assert.equal(cleanPath("profile.md"), "profile.md");
@@ -39,6 +41,25 @@ const os = options(uuid, fileApi(uuid, "http://x", "k"), undefined, "high", port
 assert.deepEqual([os.tools, os.permissionMode, os.strictMcpConfig, os.persistSession], [[], "dontAsk", true, false]);
 assert.deepEqual(os.allowedTools, [...ALLOWED_TOOLS, ...PORTAL_TOOLS]);
 assert.deepEqual(Object.keys(os.mcpServers ?? {}), ["tendora", "keenable", "portal"]);
+const research = options(uuid, fileApi(uuid, "http://x", "k"), undefined, "medium", undefined, true);
+assert.deepEqual(Object.keys(research.mcpServers ?? {}), ["keenable"]);
+assert.deepEqual(research.allowedTools, ["mcp__keenable__search_web_pages", "mcp__keenable__fetch_page_content"]);
+
+// An official contact cannot be promoted to an award decision-maker by a structured result.
+const notice = { label: "Official notice", url: "https://example.com/notice" };
+const buyerMap = {
+  authority: { name: "Example buyer", source: notice },
+  award: { status: "undisclosed", role: null, personId: null, source: notice },
+  reviewBody: null, questions: null, people: [], projects: [], partners: [], sharedPartnerCheck: null, requirement: null,
+};
+assert.ok(buyerMapSchema.safeParse(buyerMap).success);
+assert.ok(!buyerMapSchema.safeParse({ ...buyerMap, award: { ...buyerMap.award, status: "named", personId: "unknown" } }).success);
+assert.ok(!buyerMapSchema.safeParse({ ...buyerMap, projects: [{ name: "Unproven project", people: ["unknown"], source: notice }] }).success);
+assert.ok(!buyerMapSchema.safeParse({ ...buyerMap, questions: { deadline: null, channel: { label: "Questions", url: "mailto:test@example.com" } } }).success);
+const portrait = "https://media.licdn.com/dms/image/v2/fixture/profile-displayphoto-shrink_200_200.png";
+assert.equal(linkedinHeadshot(`<meta content="${portrait}?a=1&amp;b=2" property="og:image">`), `${portrait}?a=1&b=2`);
+assert.equal(linkedinHeadshot('<meta property="og:image" content="https://media.licdn.com/default-share.jpg">'), undefined);
+assert.equal(linkedinHeadshot(`<meta property="og:image" content="${portrait.replace("media.licdn.com", "example.com")}">`), undefined);
 
 // front matter
 const md = "---\nid: wrong\ntitle: X\nfit: 4\n---\n\n## Summary\nhi";
@@ -54,7 +75,7 @@ assert.match(searchPrompt("2026-12-03"), /buyers\/[\s\S]*90 days[\s\S]*checked: 
 assert.ok(![TENDER_FORMAT, BUYER_FORMAT, systemPrompt(uuid), searchPrompt("x")].some((p) => p.includes("\u2014")), "no em dash");
 
 // the agent never writes the deal room or deal.json (the app's and the API's)
-for (const p of ["documents/d1/a.pdf", "tenders/t1/deal.json", "./tenders/t1/deal.json"]) assert.ok(readOnly(p), p);
+for (const p of ["documents/d1/a.pdf", "tenders/t1/deal.json", "./tenders/t1/deal.json", "tenders/t1/buyer-map.json", "tenders/t1/outreach.json"]) assert.ok(readOnly(p), p);
 for (const p of ["profile.md", "tenders/t1/tender.md", "tenders/t1/application.md", "tenders/t1/drafts/cover-letter.md", "tenders/t1/drafts/deal.json"]) assert.equal(readOnly(p), null, p);
 assert.throws(() => readOnly("tenders/../deal.json"));
 
@@ -114,7 +135,7 @@ const post = async (body: object) => {
   const r = await app.request("/agent/runs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   return [r.status, (await r.json()).error];
 };
-assert.deepEqual(await post({ org: uuid, job: "apply" }), [400, "tender: required when job is apply or submit"]);
+assert.deepEqual(await post({ org: uuid, job: "apply" }), [400, "tender: required for a tender job"]);
 assert.equal((await post({ org: uuid, job: "apply", tender: "../x" }))[0], 400);
 assert.equal((await post({ org: uuid, job: "bid", tender: "t9" }))[0], 400);
 assert.deepEqual(await post({ org: uuid, job: "apply", tender: "t9" }), [404, `unknown org ${uuid}, or no profile.md yet`]);
@@ -122,7 +143,9 @@ await files.write("profile.md", "# Example Oy");
 assert.deepEqual(await post({ org: uuid, job: "apply", tender: "nope" }), [404, "unknown tender nope"]);
 
 // submit runs: a tender whose application the user approved (deal.json approved_at) and application.md, else 409
-assert.deepEqual(await post({ org: uuid, job: "submit" }), [400, "tender: required when job is apply or submit"]);
+assert.deepEqual(await post({ org: uuid, job: "submit" }), [400, "tender: required for a tender job"]);
+assert.deepEqual(await post({ org: uuid, job: "research" }), [400, "tender: required for a tender job"]);
+assert.deepEqual(await post({ org: uuid, job: "research", tender: "missing" }), [404, "unknown tender missing"]);
 assert.deepEqual(await post({ org: uuid, job: "submit", tender: "t9" }), [409, "tender t9: the application is not approved (deal.json has no approved_at)"]);
 await files.write("tenders/t9/deal.json", JSON.stringify({ stage: "preparing", approved: [{ file: "drafts/cover-letter.md", at: "2026-12-03T10:00:00Z" }] }));
 assert.equal((await post({ org: uuid, job: "submit", tender: "t9" }))[0], 409);

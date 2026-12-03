@@ -47,6 +47,7 @@ export function readOnly(path: string): string | null {
   const p = cleanPath(path);
   if (p.startsWith("documents/")) return "documents/ is the company's deal room: read only for the agent";
   if (/^tenders\/[^/]+\/deal\.json$/.test(p)) return "deal.json is the platform's record of the bid: read only for the agent";
+  if (/^tenders\/[^/]+\/(buyer-map|outreach)\.json$/.test(p)) return "The buyer map and outreach state are read only for this agent";
   return null;
 }
 
