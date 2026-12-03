@@ -47,7 +47,7 @@ curl -s -X PUT -H "Authorization: Bearer $(cat ~/.config/tendora/key)" \
 Use `revision: null` for a new section and the `revision` from the status to change an existing one.
 Check: the section shows `done` in the status.
 
-**4. Upload documents.** Certificates, last annual report, trade register extract, insurance, reference letters. Ask before each upload.
+**4. Upload documents.** Certificates, last annual report, trade register extract, insurance, reference letters. Ask before each upload. `kind`: `certificate`, `annual_report`, `register_extract`, `insurance`, `reference_letter` or `other`.
 ```sh
 curl -s -X POST -H "Authorization: Bearer $(cat ~/.config/tendora/key)" \
   -H "Idempotency-Key: $(uuidgen)" \
