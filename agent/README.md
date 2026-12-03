@@ -67,7 +67,7 @@ node agent/cli.ts search <org_id>                 # an orgs row with profile.md,
 One container per VM serves every org. Org data stays behind the file API (`api/`); the container only keeps runtime state.
 
 ```sh
-docker build -t tendora-agent agent/
+docker build -t crispy-tenders-agent agent/
 # agent.env: ANTHROPIC_API_KEY, KEENABLE_API_KEY, TENDORA_API_URL, INTERNAL_API_KEY, AGENT_API_KEY
 # tendora-agent-state: chat thread ids; tendora-claude: chat transcripts. Both keep threads alive across a new image
 docker run -d --name agent --restart unless-stopped \
@@ -75,7 +75,7 @@ docker run -d --name agent --restart unless-stopped \
   -p 127.0.0.1:8788:8788 \
   -v tendora-agent-state:/data/state \
   -v tendora-claude:/home/node/.claude \
-  tendora-agent
+  crispy-tenders-agent
 curl localhost:8788/healthz
 ```
 

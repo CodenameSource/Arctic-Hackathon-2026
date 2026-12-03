@@ -9,11 +9,11 @@ const VERSION = env.WHATSAPP_API_VERSION ?? "v23.0";
 const PHONE_ID = env.WHATSAPP_PHONE_NUMBER_ID ?? "";
 const TOKEN = env.WHATSAPP_ACCESS_TOKEN ?? ""; // empty → sends are logged, not sent (local testing)
 const AGENT_URL = env.AGENT_URL ?? ""; // empty → echo until the agent API (#8) exists
-// Which org a phone belongs to: the Tendora API (POST /internal/whatsapp), where phones are linked with a one-time code.
+// Which org a phone belongs to: the Crispy Tenders API (POST /internal/whatsapp), where phones are linked with a one-time code.
 const API_URL = env.TENDORA_API_URL ?? "";
 // Without the API: a fixed list, sender phone (digits, no +) → org id, e.g. "4917612345678:<org uuid>".
 const ORGS = new Map((env.WHATSAPP_ORGS ?? "").split(",").filter(Boolean).map((p) => p.split(":") as [string, string]));
-const NOT_LINKED = "This number isn't linked to a company yet. In Tendora, open Settings → WhatsApp, or ask your agent for a WhatsApp link.";
+const NOT_LINKED = "This number isn't linked to a company yet. In Crispy Tenders, open Settings → WhatsApp, or ask your agent for a WhatsApp link.";
 
 type Resolved = { org: string; name?: string; linked?: boolean } | { reply: string };
 
@@ -31,7 +31,7 @@ async function resolve(msg: Inbound): Promise<Resolved> {
   });
   if (res.ok) return res.json();
   if (res.status === 404) return { reply: NOT_LINKED };
-  if (res.status === 400) return { reply: `${(await res.json()).error?.message ?? "That didn't work."} Create a new link in Tendora Settings.` };
+  if (res.status === 400) return { reply: `${(await res.json()).error?.message ?? "That didn't work."} Create a new link in Crispy Tenders Settings.` };
   throw new Error(`api ${res.status}`);
 }
 

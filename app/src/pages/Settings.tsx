@@ -44,7 +44,7 @@ export default function Settings() {
 
       <section className="ap-section ap-settings">
         <Win title="plan" status="Checkout by CREEM · Test mode">
-          <div><b className="text-[21px] font-normal tracking-[-0.015em]">Tendora</b><p className="td-muted !text-[14px]">All markets, unlimited tenders, WhatsApp alerts</p></div>
+          <div><b className="text-[21px] font-normal tracking-[-0.015em]">Crispy Tenders</b><p className="td-muted !text-[14px]">All markets, unlimited tenders, WhatsApp alerts</p></div>
           <BillingSettings />
         </Win>
 
@@ -81,7 +81,7 @@ export default function Settings() {
             <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); if (!creating) void create() }}>
               <DialogHeader>
                 <DialogTitle>New API key</DialogTitle>
-                <DialogDescription>A key gives an agent full access to your Tendora account. Revoke it here any time.</DialogDescription>
+                <DialogDescription>A key gives an agent full access to your Crispy Tenders account. Revoke it here any time.</DialogDescription>
               </DialogHeader>
               <DialogFooter>
                 <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>

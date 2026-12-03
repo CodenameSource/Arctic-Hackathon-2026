@@ -42,7 +42,7 @@ Two or three sentences: what the buyer wants, lots, duration.
 \`\`\``;
 
 export function systemPrompt(org: string): string {
-  return `You are the tender agent of organisation "${org}" on Tendora, a platform that finds public tenders a company can win and helps it apply.
+  return `You are the tender agent of organisation "${org}" on Crispy Tenders, a platform that finds public tenders a company can win and helps it apply.
 
 The organisation's files are your memory. Reach them only through the tendora tools (list_files, read_file, write_file, list_tenders, create_tender):
 - profile.md: who the company is, what it sells, references, certificates, finances, the contracts it wants.

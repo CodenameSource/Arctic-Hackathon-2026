@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label"
 import { api, apiBase, loggedIn } from "../api"
 import { PixelField, Px, TextLink, Win } from "../ds"
 
-const PROMPT = `Set up my company on Tendora so it can find public tenders we can win.
+const PROMPT = `Set up my company on Crispy Tenders so it can find public tenders we can win.
 Follow ${apiBase()}/setup.md?via=start step by step.
 Show me each part before you send it.`
 const toLogin = () => document.getElementById("login")?.scrollIntoView({ behavior: "smooth" })
@@ -34,7 +34,7 @@ export default function Start() {
     <div className="td">
       <header className="td-nav">
         <div className="td-container td-nav-inner">
-          <a href="#/start" className="td-logo"><Px icon="mark" size={22} /><span>Tendora</span></a>
+          <a href="#/start" className="td-logo"><Px icon="mark" size={22} /><span>Crispy Tenders</span></a>
           <div className="td-nav-right ml-auto">
             {loggedIn() ? <a href="#/" className="td-link">Open workspace</a> : <button type="button" onClick={toLogin} className="td-link">Log in</button>}
           </div>
@@ -75,7 +75,7 @@ export default function Start() {
               <div className="td-empty !py-6">
                 <Px icon="doc" size={36} />
                 <b>Check your inbox</b>
-                <p className="td-muted -mt-2 text-center !text-[14px]">If {email} has a Tendora account, a login link is on its way.</p>
+                <p className="td-muted -mt-2 text-center !text-[14px]">If {email} has a Crispy Tenders account, a login link is on its way.</p>
                 <TextLink onClick={() => setSent(false)}>Use another email</TextLink>
               </div>
             ) : (
@@ -94,7 +94,7 @@ export default function Start() {
       </main>
 
       <footer className="td-container td-foot">
-        <span>Tendora</span>
+        <span>Crispy Tenders</span>
         {loggedIn() && <a href="#/" className="font-mono">Open your workspace →</a>}
       </footer>
     </div>

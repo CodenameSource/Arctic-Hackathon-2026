@@ -1,4 +1,4 @@
-// Tendora API, onboarding part (#4): `node api/server.ts`. Contract: docs/onboarding.md; agent guide: app/public/setup.md.
+// Crispy Tenders API, onboarding part (#4): `node api/server.ts`. Contract: docs/onboarding.md; agent guide: app/public/setup.md.
 //   GET  /setup.md                      the guide, with this server as the API base
 //   POST /v1/signup                     → tnd_ key at once, account unclaimed for 7 days, 6-digit code emailed
 //   POST /v1/signup/verify              claim with the code (bearer), or get a new key with it (no bearer)
@@ -120,7 +120,7 @@ async function userOrg(token: string): Promise<Org> {
     sessions.set(token, s = { email: String(user.email).toLowerCase(), until: Date.now() + 60_000 });
   }
   const [org] = await db.select("orgs", `email=eq.${db.q(s.email)}&select=*`);
-  if (!org) throw new ApiError(403, "no_account", `No Tendora account for ${s.email}.`, "Let your agent sign up first: /setup.md.");
+  if (!org) throw new ApiError(403, "no_account", `No Crispy Tenders account for ${s.email}.`, "Let your agent sign up first: /setup.md.");
   if (!org.claimed_at) { // the magic link proved the email: same as the 6-digit code
     org.claimed_at = iso(Date.now());
     await db.update("orgs", `id=eq.${org.id}`, { claimed_at: org.claimed_at, expires_at: null, code_hash: null, code_expires_at: null });
@@ -143,8 +143,8 @@ async function auth(req: IncomingMessage): Promise<Org> {
 async function issueCode(org: Org) {
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   await db.update("orgs", `id=eq.${org.id}`, { code_hash: sha(code), code_expires_at: iso(Date.now() + CODE_TTL), code_tries: 0 });
-  mail(org.email, `Your Tendora code: ${code}`,
-    `Your agent is setting up ${org.name} on Tendora. Give it this code to confirm the account is yours: ${code}\nValid 10 minutes. Didn't ask for this? Ignore this email.`);
+  mail(org.email, `Your Crispy Tenders code: ${code}`,
+    `Your agent is setting up ${org.name} on Crispy Tenders. Give it this code to confirm the account is yours: ${code}\nValid 10 minutes. Didn't ask for this? Ignore this email.`);
 }
 
 /** Throws unless `code` is the org's current code; an expired or exhausted code is replaced by a new one. */
@@ -218,7 +218,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     log({ signup: org.id });
     return [201, {
       key, claimed: false, expires_at: expires,
-      message_for_user: `Tendora account created for ${company}. Tendora emailed a 6-digit code to ${email}: tell me the code when you have it, so the account becomes yours. Until then it works for 7 days.`,
+      message_for_user: `Crispy Tenders account created for ${company}. Crispy Tenders emailed a 6-digit code to ${email}: tell me the code when you have it, so the account becomes yours. Until then it works for 7 days.`,
       next: { call: "GET /v1/onboarding", say: "Save the key to a file (never print it), then read the status." },
     }];
   }
@@ -279,14 +279,14 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     if (code) {
       const [org] = await db.select("orgs", `whatsapp_code_hash=eq.${sha(code)}&select=id,name,whatsapp_code_expires_at`);
       if (!org || Date.parse(org.whatsapp_code_expires_at) < Date.now())
-        throw bad("invalid_code", "That link has expired.", "Create a new one in Tendora Settings, or ask your agent for a WhatsApp link.");
+        throw bad("invalid_code", "That link has expired.", "Create a new one in Crispy Tenders Settings, or ask your agent for a WhatsApp link.");
       await db.update("orgs", `whatsapp=eq.${phone}`, { whatsapp: null }); // a phone chats with one org: the latest link wins
       await db.update("orgs", `id=eq.${org.id}`, { whatsapp: phone, whatsapp_code_hash: null, whatsapp_code_expires_at: null });
       log({ org: org.id, whatsapp: "linked" });
       return [200, { org: org.id, name: org.name, linked: true }];
     }
     const [org] = await db.select("orgs", `whatsapp=eq.${phone}&select=id,name`);
-    if (!org) throw new ApiError(404, "not_linked", "This number isn't linked to a company.", "Create a WhatsApp link in Tendora Settings, or ask your agent for one.");
+    if (!org) throw new ApiError(404, "not_linked", "This number isn't linked to a company.", "Create a WhatsApp link in Crispy Tenders Settings, or ask your agent for one.");
     return [200, { org: org.id, name: org.name, linked: false }];
   }
 
@@ -350,7 +350,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     log({ org: org.id, whatsapp: "link created" });
     return [201, {
       link, expires_at: expires, whatsapp: org.whatsapp ?? null,
-      message_for_user: `Open this link on your phone and press send. Then you can chat with your Tendora agent on WhatsApp. Valid 15 minutes: ${link}`,
+      message_for_user: `Open this link on your phone and press send. Then you can chat with your Crispy Tenders agent on WhatsApp. Valid 15 minutes: ${link}`,
       next: { call: "GET /v1/onboarding", say: "After your user sent the message, `whatsapp` shows their number." },
     }];
   }

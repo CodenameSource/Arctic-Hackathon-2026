@@ -9,7 +9,7 @@ const ROOT = path.resolve(import.meta.dirname, "..")
 /** The API (api/server.ts) on the app's own origin: /v1/* and /setup.md. Needs SUPABASE_URL and SUPABASE_SECRET_KEY in the root .env. */
 async function apiMiddleware(env: Record<string, string>): Promise<Connect.NextHandleFunction> {
   if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) {
-    console.warn("[tendora] SUPABASE_URL / SUPABASE_SECRET_KEY not set in .env: the API is off, the app can't log in")
+    console.warn("[crispy-tenders] SUPABASE_URL / SUPABASE_SECRET_KEY not set in .env: the API is off, the app can't log in")
     return (_req, _res, next) => next()
   }
   for (const [k, v] of Object.entries(env)) process.env[k] ??= v
@@ -22,7 +22,7 @@ export default defineConfig(async ({ mode }) => {
   const api = await apiMiddleware(env)
   return {
     plugins: [react(), tailwindcss(), ({
-      name: "tendora-api-and-billing",
+      name: "crispy-tenders-api-and-billing",
       configureServer(server) {
         server.middlewares.use(api)
         server.middlewares.use(createCreemMiddleware(env))

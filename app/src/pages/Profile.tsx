@@ -43,7 +43,7 @@ export default function Profile() {
   const content = sectionsOf(md ?? "")
   const open = me.sections.find((s) => s.required && s.status !== "done")
   const ask = () => {
-    navigator.clipboard?.writeText(`Update our Tendora profile: ${me.next?.say ?? "check it is complete and current"} Follow ${window.location.origin}/setup.md.`).catch(() => {})
+    navigator.clipboard?.writeText(`Update our Crispy Tenders profile: ${me.next?.say ?? "check it is complete and current"} Follow ${window.location.origin}/setup.md.`).catch(() => {})
     toast.success("Prompt copied. Paste it into your agent.")
   }
   return (

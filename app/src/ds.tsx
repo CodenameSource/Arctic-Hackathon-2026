@@ -1,4 +1,4 @@
-/* Design system primitives, taken from design/src/Tendora.tsx. Keep them in sync. */
+/* Design system primitives, taken from design/src/CrispyTenders.tsx. Keep them in sync. */
 import { useEffect, useRef, useState } from "react"
 import { cn } from "@/lib/utils"
 import world from "./world.json"

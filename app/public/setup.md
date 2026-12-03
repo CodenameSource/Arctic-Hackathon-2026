@@ -1,11 +1,11 @@
 ---
-name: tendora-setup
-description: Use when your user asks you to set up their company on Tendora. You create the account, fill the company profile from their files and upload documents, until Tendora says the profile is complete.
+name: crispy-tenders-setup
+description: Use when your user asks you to set up their company on Crispy Tenders. You create the account, fill the company profile from their files and upload documents, until Crispy Tenders says the profile is complete.
 ---
 
-# Set up a company on Tendora
+# Set up a company on Crispy Tenders
 
-Tendora finds public tenders worldwide that a company can win, and helps it apply. It needs a company profile to search with. You know your user's company and files better than any form, so you fill the profile. Your user approves what you send.
+Crispy Tenders finds public tenders worldwide that a company can win, and helps it apply. It needs a company profile to search with. You know your user's company and files better than any form, so you fill the profile. Your user approves what you send.
 
 API: `https://api.tendora.app/v1` · JSON in and out · auth: `Authorization: Bearer <key>`
 
@@ -65,10 +65,10 @@ curl -s -X POST -H "Authorization: Bearer $(cat ~/.config/tendora/key)" \
 This can wait: until it's done the account works for 7 days, but can't apply to tenders.
 Check: the status shows `claimed: true`.
 
-**6. Finish.** Repeat steps 2–4 until the status says `complete: true`. Tendora then starts the first search.
+**6. Finish.** Repeat steps 2–4 until the status says `complete: true`. Crispy Tenders then starts the first search.
 Check: `complete: true`.
 
-**7. WhatsApp (optional).** Your user can chat with their Tendora agent on WhatsApp. Ask if they want it, then:
+**7. WhatsApp (optional).** Your user can chat with their Crispy Tenders agent on WhatsApp. Ask if they want it, then:
 ```sh
 curl -s -X POST -H "Authorization: Bearer $(cat ~/.config/tendora/key)" https://api.tendora.app/v1/whatsapp
 ```

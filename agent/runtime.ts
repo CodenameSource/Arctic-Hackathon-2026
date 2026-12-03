@@ -64,7 +64,7 @@ export function options(org: string, files: FileApi, resume?: string, effort?: E
     maxTurns: 60,
     maxBudgetUsd: MAX_BUDGET_USD,
     resume,
-    env: { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: "tendora-agent/0.1" },
+    env: { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: "crispy-tenders-agent/0.1" },
   };
 }
 
