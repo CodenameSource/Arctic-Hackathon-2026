@@ -42,7 +42,7 @@ export default function Tenders() {
       </section>
 
       <section className="ap-map-row">
-        <Win title="markets.map" status={market ? `Showing ${MARKETS.find((m) => m.id === market)?.name} · click again to clear` : "Click a market to filter"} bodyClassName="ap-map-body">
+        <Win title="markets.map" status={market ? `Showing ${MARKETS.find((m) => m.id === market)?.name} · click again to clear` : undefined} bodyClassName="ap-map-body">
           <WorldMap pins={pins} active={market} onPick={setMarket} />
           <ul className="ap-markets">
             {MARKETS.map((m) => {
@@ -58,7 +58,7 @@ export default function Tenders() {
             })}
           </ul>
         </Win>
-        <Win title="agent.log" status="Runs every hour and on every new notice" bodyClassName="!p-0">
+        <Win title="agent.log" bodyClassName="!p-0">
           <ol className="ap-log">
             {AGENT_LOG.map(([time, line]) => <li key={time + line}><time>{time}</time><span>{line}</span></li>)}
             <li className="is-live"><time>now</time><span>Watching {MARKETS.length} markets<i className="ap-caret" /></span></li>
@@ -67,12 +67,10 @@ export default function Tenders() {
       </section>
 
       <section className="ap-section">
-        <Win title={`Tenders (${shown.length})`} status="Fit, effort and status come from your profile. Values as published.">
-          <div className="td-plans is-band" role="radiogroup" aria-label="View">
+        <Win title={`Tenders (${shown.length})`}>
+          <div className="ap-tabs" role="tablist" aria-label="View">
             {VIEWS.map((v) => (
-              <button key={v.id} type="button" role="radio" aria-checked={view === v.id} className="td-plan" onClick={() => setView(v.id)}>
-                <span className="td-radio" aria-hidden /><span><b>{v.name}</b><small>{v.note}</small></span>
-              </button>
+              <button key={v.id} type="button" role="tab" aria-selected={view === v.id} title={v.note} onClick={() => setView(v.id)}>{v.name}</button>
             ))}
           </div>
           {shown.length === 0 ? (
@@ -84,13 +82,12 @@ export default function Tenders() {
           ) : (
             <div className="overflow-x-auto">
               <table className="td-table ap-tenders">
-                <thead><tr><th className="w-14" /><th>Tender</th><th>Fit</th><th>Value</th><th>Deadline</th><th>Status</th><th>Effort</th></tr></thead>
+                <thead><tr><th>Tender</th><th>Fit</th><th>Value</th><th>Deadline</th><th>Status</th><th>Effort</th></tr></thead>
                 <tbody>
                   {shown.map((t) => {
                     const s = status(t), closed = isClosed(t), d = daysLeft(t)
                     return (
                       <tr key={t.id} className={cn("cursor-pointer", closed && "is-closed")} onClick={() => go(`/tenders/${t.id}`)}>
-                        <td><Px icon="doc" size={26} /></td>
                         <td>
                           <a href={`#/tenders/${t.id}`} onClick={(e) => e.stopPropagation()}><b>{t.title}</b></a>
                           <small>{t.buyer} · {t.country} · {t.type}{applied.has(t.id) && <span className="td-tag is-ink">In deals</span>}</small>

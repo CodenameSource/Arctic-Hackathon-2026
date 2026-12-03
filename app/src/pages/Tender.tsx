@@ -62,7 +62,7 @@ export default function TenderPage({ id }: { id: string }) {
       </section>
 
       <section className="ap-section ap-tender-grid">
-        <Win title={`requirements · ${t.reqs.length}`} status={`${c.met + done.length} met · ${c.likely - done.filter((n) => t.reqs.find((r) => r.name === n)?.state === "likely").length} likely · ${c.hard} hard`}>
+        <Win title={`requirements · ${t.reqs.length}`}>
           <div className="flex items-center gap-3">
             <Meter value={c.met + done.length} max={t.reqs.length} segments={t.reqs.length * 4} />
             <span className="font-mono text-[12px]">{c.met + done.length} / {t.reqs.length} met</span>
@@ -92,8 +92,7 @@ export default function TenderPage({ id }: { id: string }) {
         </Win>
 
         <div className="grid content-start gap-8">
-          <Win title="apply" lead={deal?.stage === "preparing" && !deal.ready}
-            status={closed ? "This tender is closed" : deal ? "You applied. Track it on the deal board." : "The agent prepares everything. You submit."}>
+          <Win title="apply" lead={deal?.stage === "preparing" && !deal.ready}>
             {closed ? (
               <p className="td-muted !text-[14px]">Closed on {dateLong(t.deadline)}. We watch for the award and the next round.</p>
             ) : deal ? (
@@ -113,7 +112,7 @@ export default function TenderPage({ id }: { id: string }) {
             <ul className="td-bullets">{t.why.map((w) => <li key={w}>{w}</li>)}</ul>
           </Win>
 
-          <Win title="people" status="Public information only">
+          <Win title="people">
             <ul className="ap-people">
               {t.people.map((p) => (
                 <li key={p.role + p.org}>
