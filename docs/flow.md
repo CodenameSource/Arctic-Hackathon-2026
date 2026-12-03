@@ -56,7 +56,9 @@ The agent runs in the background and keeps the CEO in the loop.
 - Lost deals stay visible.
 
 ## Settings
-- Subscription, paid via CREEM
+- Open **Settings → Subscription** and select **Start test checkout** to open CREEM's hosted subscription checkout.
+- After a test payment, CREEM returns you to Settings. The page shows **Awaiting confirmation** until a verified webhook supplies the subscription status, then updates automatically.
+- The prototype tracks one test subscription per browser session. See [CREEM test-mode setup](architecture.md#creem-test-mode).
 - WhatsApp number for alerts
 
 ## Open
