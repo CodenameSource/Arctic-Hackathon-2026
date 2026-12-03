@@ -210,3 +210,16 @@
 .ap-chip.is-on { box-shadow: none; }
 .ap-chip.is-off { background: none; padding-left: 0; }
 .ap-certs span { border: 0; box-shadow: none; padding: 4px 10px 4px 0; }
+
+/* WhatsApp: the logo and green say what it is before anyone reads */
+.td .ap-wa-btn, .ap-wa-btn { display: inline-flex; align-items: center; justify-content: center; background: #25d366; color: var(--ink); border-color: var(--ink); box-shadow: 2px 2px 0 var(--ink); text-decoration: none; }
+.td .ap-wa-btn:hover, .ap-wa-btn:hover { background: #1ebe5b; }
+.ap-wa-btn:active { transform: translate(2px, 2px); box-shadow: 0 0 0 var(--ink); }
+.ap-wa { display: grid; gap: 24px; grid-template-columns: 1fr auto; align-items: start; }
+.ap-wa-qr { display: grid; gap: 6px; justify-items: center; margin: 0; font-size: 12px; color: var(--muted); }
+.ap-qr { width: 132px; height: 132px; background: #fff; }
+@media (width < 1200px) { .ap-wa { grid-template-columns: 1fr; } .ap-wa-qr { display: none; } }
+.ap-chat.is-wa { margin: 0; background: #efeae2; }
+.ap-chat.is-wa .is-me { background: #d9fdd3; color: var(--ink); border-color: var(--ink); }
+.ap-side-wa { display: flex; align-items: center; gap: 8px; padding: 8px 10px; font-size: 13px; font-weight: 500; color: var(--ink); }
+.ap-side-wa:hover { background: rgb(37 211 102 / .14); }
