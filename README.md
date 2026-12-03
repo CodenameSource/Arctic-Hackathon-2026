@@ -22,4 +22,5 @@ AI-first: agents do the work, and your own agent can set up and run everything t
 
 How it works: [docs/flow.md](docs/flow.md)
 Architecture: [docs/architecture.md](docs/architecture.md)
+Storage: [docs/storage.md](docs/storage.md)
 Design system: [design/README.md](design/README.md)

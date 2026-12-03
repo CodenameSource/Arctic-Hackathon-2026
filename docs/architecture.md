@@ -5,7 +5,7 @@ CEO's agent ── API / MCP ─┐
 Browser ─── magic link ───┤
 WhatsApp chat ─ provider ─┤
                           ▼
-                    App + API ──── Org files (markdown)
+                    App + API ──── Supabase: Auth, Postgres, Storage
                      │    ├── CREEM: checkout, subscription webhooks
                      │    └── Email: magic links
                      ▼
@@ -18,13 +18,13 @@ WhatsApp chat ─ provider ─┤
 | Component | Does | Built with |
 |---|---|---|
 | App + API | platform UI, public API for agents, webhooks | open |
-| Auth | agents: API key from signup; humans: email magic link | own code + email provider |
+| Auth | agents: API key from signup; humans: email magic link | Supabase Auth + our API keys |
 | Payment | subscription checkout, status via webhook | CREEM |
 | AI search | find tenders, read notices and documents, extract requirements as JSON, watch portals | Keenable |
 | Tender data | EU notices with CPV, value, deadline; free, no key | TED API |
 | Agent runtime | one agent per organisation: search, requirements, help with documents, apply, chat | Claude Agent SDK in a VM |
 | WhatsApp | a chat with the org agent: we receive each message, pass it to the agent, send its reply | open |
-| Storage | markdown files per organisation; one file or section per topic (profile, references, finance, documents, tenders, deals) | files |
+| Storage | orgs, tenders and the deal room (company documents): ids and paths in Postgres, content in files. See [storage.md](storage.md) | Supabase Postgres + Storage |
 
 ## API (agent-facing, mirrors the UI)
 - `POST /signup`: email → API key
@@ -45,6 +45,5 @@ WhatsApp chat ─ provider ─┤
 ## Open
 - [ ] App stack
 - [ ] WhatsApp provider: Twilio sandbox vs. Meta Cloud API test number
-- [ ] Email provider for magic links
 - [ ] VM provider for org agents (boat?)
 - [ ] MCP next to the API
