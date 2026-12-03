@@ -48,7 +48,7 @@ export function parseTender(id: string, md: string): Tender | null {
   const { f } = frontMatter(md)
   if (!f || !f.title) return null
   return {
-    id, title: String(f.title), buyer: text(f.buyer) ?? "Buyer unknown", country: text(f.country) ?? "",
+    id, title: String(f.title), titleOriginal: text(f.titleOriginal), buyer: text(f.buyer) ?? "Buyer unknown", country: text(f.country) ?? "",
     market: (text(f.market) ?? "eu") as MarketId, type: text(f.type) ?? "Services",
     value: typeof f.value === "number" ? f.value : null, currency: /^[A-Z]{3}$/.test(f.currency) ? f.currency : "EUR", valueNote: text(f.valueNote),
     deadline: f.deadline instanceof Date ? f.deadline.toISOString().slice(0, 10) : String(f.deadline ?? ""), deadlineNote: text(f.deadlineNote),

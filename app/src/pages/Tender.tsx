@@ -60,6 +60,7 @@ export default function TenderPage({ id }: { id: string }) {
           <a href="#/" className="ap-back">← Tenders</a>
           <span className="td-label inline-flex items-center gap-1.5">{t.buyer} · <Flag code={t.country} />{t.country} · {t.type}</span>
           <h1 className="ap-h1">{t.title}</h1>
+          {t.titleOriginal && <p className="td-muted mt-2 !text-[15px]">{t.titleOriginal}</p>}
         </div>
       </section>
 

@@ -5,7 +5,8 @@ export const TENDER_FORMAT = `\`tenders/<id>/tender.md\`. The platform assigns \
 
 \`\`\`markdown
 ---
-title: Cloud GPU capacity for research computing
+title: Cloud GPU capacity for research computing   # in English; translate it if the notice is in another language
+titleOriginal: Pilvipalveluiden GPU-kapasiteetti tutkimuslaskentaan   # optional: the notice's own title, only when it is not in English
 buyer: CSC, IT Center for Science
 country: FI               # ISO code of the buyer's country, or EU for EU institutions
 market: nordics           # eu | de | ch | uk | us | ca | nordics (FI SE DK NO IS); eu for EU institutions and other EU countries

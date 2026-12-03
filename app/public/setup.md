@@ -7,7 +7,7 @@ description: Use when your user asks you to set up their company on Crispy Tende
 
 Crispy Tenders finds public tenders worldwide that a company can win, and helps it apply. It needs a company profile to search with. You know your user's company and files better than any form, so you fill the profile. Your user approves what you send.
 
-API: `https://api.tendora.app/v1` · JSON in and out · auth: `Authorization: Bearer <key>`
+API: `https://crispytenders.app/v1` · JSON in and out · auth: `Authorization: Bearer <key>`
 
 ## Rules
 - **Show before you send.** Summarise each section in a few lines and get your user's OK first.
@@ -20,39 +20,39 @@ API: `https://api.tendora.app/v1` · JSON in and out · auth: `Authorization: Be
 
 **1. Sign up.** Ask your user for their work email.
 ```sh
-curl -s -X POST https://api.tendora.app/v1/signup \
+curl -s -X POST https://crispytenders.app/v1/signup \
   -H 'Content-Type: application/json' \
   -d '{"email":"ceo@company.com","company":"Company Ltd","website":"https://company.com"}'
 ```
 The response has `key` (shown once), `message_for_user` and `next`. Save the key and tell your user the message:
 ```sh
-mkdir -p ~/.config/tendora && (umask 077; printf %s "$KEY" > ~/.config/tendora/key)
+mkdir -p ~/.config/crispy-tenders && (umask 077; printf %s "$KEY" > ~/.config/crispy-tenders/key)
 ```
 Check: `GET /v1/onboarding` with the key returns `200`.
 
 **2. Read the status.**
 ```sh
-curl -s -H "Authorization: Bearer $(cat ~/.config/tendora/key)" https://api.tendora.app/v1/onboarding
+curl -s -H "Authorization: Bearer $(cat ~/.config/crispy-tenders/key)" https://crispytenders.app/v1/onboarding
 ```
 It lists the sections, which are `missing`, and `next`. Work through `missing` in order.
 Check: you know which section comes first.
 
 **3. Fill each section.** Draft it from the company's website and files, show your user, then send:
 ```sh
-curl -s -X PUT -H "Authorization: Bearer $(cat ~/.config/tendora/key)" \
+curl -s -X PUT -H "Authorization: Bearer $(cat ~/.config/crispy-tenders/key)" \
   -H 'Content-Type: application/json' \
   -d '{"content":"…markdown…","revision":null}' \
-  https://api.tendora.app/v1/profile/sections/offer
+  https://crispytenders.app/v1/profile/sections/offer
 ```
 Use `revision: null` for a new section and the `revision` from the status to change an existing one.
 Check: the section shows `done` in the status.
 
 **4. Upload documents.** Certificates, last annual report, trade register extract, insurance, reference letters. Ask before each upload. `kind`: `certificate`, `annual_report`, `register_extract`, `insurance`, `reference_letter` or `other`.
 ```sh
-curl -s -X POST -H "Authorization: Bearer $(cat ~/.config/tendora/key)" \
+curl -s -X POST -H "Authorization: Bearer $(cat ~/.config/crispy-tenders/key)" \
   -H "Idempotency-Key: $(uuidgen)" \
   -F kind=certificate -F file=@iso27001.pdf \
-  https://api.tendora.app/v1/documents
+  https://crispytenders.app/v1/documents
 ```
 Check: the file appears under `documents` in the status.
 
@@ -70,14 +70,14 @@ Check: `complete: true`.
 
 **7. WhatsApp (optional).** Your user can chat with their Crispy Tenders agent on WhatsApp. Ask if they want it, then:
 ```sh
-curl -s -X POST -H "Authorization: Bearer $(cat ~/.config/tendora/key)" https://api.tendora.app/v1/whatsapp
+curl -s -X POST -H "Authorization: Bearer $(cat ~/.config/crispy-tenders/key)" https://crispytenders.app/v1/whatsapp
 ```
 Give your user `message_for_user`: they open the link on their phone and press send. The link is valid 15 minutes; `DELETE /v1/whatsapp` unlinks.
 Check: the status shows their number under `whatsapp`.
 
 **8. After the first search.** The first search is free. Applying, the agent chat and WhatsApp then need a subscription: those calls answer `402 payment_required`. Call `POST /v1/billing/checkout`, give your user `message_for_user` (it has the checkout link), and retry once `GET /v1/onboarding` shows `billing.paid: true`.
 
-Then tell your user in two lines: what you set up, and that the first matching tenders arrive by email and on [tendora.app](https://tendora.app) (login with a link sent to their email).
+Then tell your user in two lines: what you set up, and that the first matching tenders arrive by email and on [crispytenders.app](https://crispytenders.app) (login with a link sent to their email).
 
 ## Sections
 | id | What to write | Where you usually find it |
@@ -108,3 +108,4 @@ Shape: `{"error":{"code","message","next","retryable","retry_after"}}`. Do what 
 | `whatsapp_unavailable` | WhatsApp isn't set up on this server: skip step 7 |
 | `payment_required` | the first search is done: step 8 |
 | `billing_unavailable` | payments aren't set up on this server: tell your user |
+| `error code: 1010` (plain text, 403) | the firewall blocked your HTTP client's default User-Agent: send any other one, e.g. `-H "User-Agent: my-agent/1.0"`, or use curl |

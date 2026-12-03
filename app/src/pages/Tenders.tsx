@@ -116,7 +116,7 @@ export default function Tenders() {
                     return (
                       <tr key={t.id} className={cn("cursor-pointer", closed && "is-closed")} onClick={() => go(`/tenders/${t.id}`)}>
                         <td>
-                          <a href={`#/tenders/${t.id}`} onClick={(e) => e.stopPropagation()}><b>{t.title}</b></a>
+                          <a href={`#/tenders/${t.id}`} onClick={(e) => e.stopPropagation()}><b title={t.titleOriginal}>{t.title}</b></a>
                           <small>{t.buyer} · <Flag code={t.country} />{t.country} · {t.type}{applied.has(t.id) && <span className="td-tag is-ink">In deals</span>}</small>
                         </td>
                         <td><Fit value={t.fit} /></td>
