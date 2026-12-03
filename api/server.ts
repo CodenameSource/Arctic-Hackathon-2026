@@ -1,4 +1,4 @@
-// Tendora API, onboarding part (#4): `node api/server.ts`. Contract: docs/onboarding.md; agent guide: app/public/setup.md.
+// Crispy Tenders API, onboarding part (#4): `node api/server.ts`. Contract: docs/onboarding.md; agent guide: app/public/setup.md.
 //   GET  /setup.md                      the guide, with this server as the API base
 //   POST /v1/signup                     → tnd_ key at once, account unclaimed for 7 days, 6-digit code emailed
 //   POST /v1/signup/verify              claim with the code (bearer), or get a new key with it (no bearer)
@@ -11,6 +11,10 @@
 //   GET  /v1/files?prefix=              files in the org folder (docs/storage.md)
 //   GET|PUT|DELETE /v1/files/{path}     one file: text inline, other types via a signed URL
 //   POST /v1/tenders {title}            new tender id + tenders/<id>/tender.md
+//   GET  /v1/tenders                    every tender: tender.md, deal.json, file paths (the app's Tenders and Deals)
+//   GET|POST /v1/keys, DELETE /v1/keys/{id}   the org's API keys
+//   POST /v1/agent/chat {text}          a chat turn with the org agent (#22), for the app
+//   POST /v1/login, /v1/session/refresh  browser login: magic link → Supabase access token as the bearer
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
@@ -91,28 +95,46 @@ async function json(req: IncomingMessage): Promise<Record<string, unknown>> {
 
 // ── auth ──
 type Org = db.Row;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** Our own org agents: the internal key plus X-Org-Id. */
-async function internalOrg(req: IncomingMessage): Promise<Org | undefined> {
+async function internalOrg(given: string, id: string): Promise<Org> {
   const internal = env.INTERNAL_API_KEY ?? "";
-  const given = (req.headers.authorization ?? "").replace(/^Bearer /, "");
-  if (internal.length < 32 || given.startsWith("tnd_")) return;
-  const a = Buffer.from(sha(given)), b = Buffer.from(sha(internal));
-  if (!timingSafeEqual(a, b)) throw unauthorized();
-  const id = String(req.headers["x-org-id"] ?? "");
+  if (internal.length < 32 || !timingSafeEqual(Buffer.from(sha(given)), Buffer.from(sha(internal)))) throw unauthorized();
   if (!UUID.test(id)) throw bad("invalid_request", "X-Org-Id must be the org's id.");
   const [org] = await db.select("orgs", `id=eq.${id}&select=*`);
   if (!org) throw new ApiError(404, "not_found", `No org ${id}.`);
   return org;
 }
 
+// Humans in the browser: a Supabase access token from the magic link. The org is the one signed up with that email.
+// ponytail: token → email cached 60 s per process; one owner per org (orgs.email), `members` for teams later.
+const sessions = new Map<string, { email: string; until: number }>();
+async function userOrg(token: string): Promise<Org> {
+  let s = sessions.get(token);
+  if (!s || s.until < Date.now()) {
+    const user = await db.getUser(token);
+    if (!user?.email) throw new ApiError(401, "session_expired", "Your login expired.", "Log in again with your email.");
+    if (sessions.size > 1000) sessions.clear();
+    sessions.set(token, s = { email: String(user.email).toLowerCase(), until: Date.now() + 60_000 });
+  }
+  const [org] = await db.select("orgs", `email=eq.${db.q(s.email)}&select=*`);
+  if (!org) throw new ApiError(403, "no_account", `No Crispy Tenders account for ${s.email}.`, "Let your agent sign up first: /setup.md.");
+  if (!org.claimed_at) { // the magic link proved the email: same as the 6-digit code
+    org.claimed_at = iso(Date.now());
+    await db.update("orgs", `id=eq.${org.id}`, { claimed_at: org.claimed_at, expires_at: null, code_hash: null, code_expires_at: null });
+    log({ claimed: org.id, via: "magic link" });
+  }
+  return org;
+}
+
 async function auth(req: IncomingMessage): Promise<Org> {
-  const internal = await internalOrg(req);
-  if (internal) return internal;
-  const m = (req.headers.authorization ?? "").match(/^Bearer (tnd_[\w-]{20,100})$/);
-  if (!m) throw unauthorized();
-  const [k] = await db.select("api_keys", `key_hash=eq.${sha(m[1])}&revoked_at=is.null&select=org:orgs(*)`);
+  const token = (req.headers.authorization ?? "").replace(/^Bearer /, "");
+  if (req.headers["x-org-id"] !== undefined) return internalOrg(token, String(req.headers["x-org-id"]));
+  if (/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) return userOrg(token);
+  if (!/^tnd_[\w-]{20,100}$/.test(token)) throw unauthorized();
+  const [k] = await db.select("api_keys", `key_hash=eq.${sha(token)}&revoked_at=is.null&select=org:orgs(*)`);
   if (!k) throw unauthorized();
   if (!k.org.claimed_at && Date.parse(k.org.expires_at) < Date.now()) throw unauthorized("This unclaimed account expired after 7 days.");
   return k.org;
@@ -121,8 +143,8 @@ async function auth(req: IncomingMessage): Promise<Org> {
 async function issueCode(org: Org) {
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   await db.update("orgs", `id=eq.${org.id}`, { code_hash: sha(code), code_expires_at: iso(Date.now() + CODE_TTL), code_tries: 0 });
-  mail(org.email, `Your Tendora code: ${code}`,
-    `Your agent is setting up ${org.name} on Tendora. Give it this code to confirm the account is yours: ${code}\nValid 10 minutes. Didn't ask for this? Ignore this email.`);
+  mail(org.email, `Your Crispy Tenders code: ${code}`,
+    `Your agent is setting up ${org.name} on Crispy Tenders. Give it this code to confirm the account is yours: ${code}\nValid 10 minutes. Didn't ask for this? Ignore this email.`);
 }
 
 /** Throws unless `code` is the org's current code; an expired or exhausted code is replaced by a new one. */
@@ -151,16 +173,33 @@ async function orgStatus(org: Org) {
 async function onComplete(org: Org) {
   const [first] = await db.update("orgs", `id=eq.${org.id}&search_started_at=is.null`, { search_started_at: iso(Date.now()) });
   if (!first) return;
-  if (env.AGENT_API_URL) {
+  await Promise.all([
+    firstSearch(org).catch(async (e) => {
+      // Nothing was searched: the next status read starts over (and sends another login link).
+      await db.update("orgs", `id=eq.${org.id}`, { search_started_at: null });
+      log({ org: org.id, search: "failed, retried on the next status read", error: String(e) });
+    }),
+    db.sendMagicLink(org.email, env.APP_URL).then(() => log({ org: org.id, magicLink: org.email })),
+  ]);
+}
+
+/** Hand the search to the org agent, which runs it in the background and retries it there. A few tries if it is down; throws if it never answers. */
+async function firstSearch(org: Org) {
+  if (!env.AGENT_API_URL) return log({ org: org.id, search: "skipped: AGENT_API_URL not set" });
+  for (const wait of [0, 5_000, 30_000]) {
+    await new Promise((r) => setTimeout(r, wait));
     const r = await fetch(`${env.AGENT_API_URL}/agent/runs`, {
       method: "POST",
       headers: { "content-type": "application/json", ...(env.AGENT_API_KEY ? { authorization: `Bearer ${env.AGENT_API_KEY}` } : {}) },
       body: JSON.stringify({ org: org.id, job: "search" }),
-    });
-    log({ org: org.id, search: r.status, run: await r.text() });
-  } else log({ org: org.id, search: "skipped: AGENT_API_URL not set" });
-  await db.sendMagicLink(org.email, env.APP_URL);
-  log({ org: org.id, magicLink: org.email });
+      signal: AbortSignal.timeout(15_000),
+    }).catch((e) => e as Error);
+    const body = r instanceof Error ? String(r) : await r.text();
+    log({ org: org.id, search: r instanceof Error ? "unreachable" : r.status, run: body });
+    if (!(r instanceof Error) && r.ok) return;
+    if (!(r instanceof Error) && r.status < 500) return; // refused (bad key, unknown org): a retry would not help, see the log
+  }
+  throw new Error("agent unreachable");
 }
 
 export async function route(req: IncomingMessage): Promise<Reply> {
@@ -179,7 +218,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     rateLimit("signup", ip, Number(env.SIGNUPS_PER_HOUR ?? 5));
     const b = await json(req);
     const email = String(b.email ?? "").trim().toLowerCase(), company = String(b.company ?? "").trim(), website = String(b.website ?? "").trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) throw bad("invalid_request", "email must be an email address.", "Ask your user for their work email.");
+    if (!EMAIL.test(email) || email.length > 200) throw bad("invalid_request", "email must be an email address.", "Ask your user for their work email.");
     if (!company || company.length > 120 || /[\r\n]/.test(company)) throw bad("invalid_request", "company is required (one line, up to 120 characters).");
     if (website && (!/^https?:\/\/\S+$/.test(website) || website.length > 200)) throw bad("invalid_request", "website must be an http(s) URL.");
     const [taken] = await db.select("orgs", `email=eq.${db.q(email)}&select=*`);
@@ -196,7 +235,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     log({ signup: org.id });
     return [201, {
       key, claimed: false, expires_at: expires,
-      message_for_user: `Tendora account created for ${company}. Tendora emailed a 6-digit code to ${email}: tell me the code when you have it, so the account becomes yours. Until then it works for 7 days.`,
+      message_for_user: `Crispy Tenders account created for ${company}. Crispy Tenders emailed a 6-digit code to ${email}: tell me the code when you have it, so the account becomes yours. Until then it works for 7 days.`,
       next: { call: "GET /v1/onboarding", say: "Save the key to a file (never print it), then read the status." },
     }];
   }
@@ -228,6 +267,25 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     return [201, { key, claimed: true, next: { call: "GET /v1/onboarding", say: "Save the new key; older keys no longer work." } }];
   }
 
+  // Browser login: a magic link to the email the agent signed up with. Same answer whether or not the account exists.
+  if (m === "POST" && p === "/v1/login") {
+    rateLimit("login", ip, 10);
+    const email = String((await json(req)).email ?? "").trim().toLowerCase();
+    if (!EMAIL.test(email) || email.length > 200) throw bad("invalid_request", "email must be an email address.");
+    const [org] = await db.select("orgs", `email=eq.${db.q(email)}&select=id`);
+    if (org) await db.sendMagicLink(email, env.APP_URL);
+    log({ login: org?.id ?? "no account" });
+    return [200, { sent: true }];
+  }
+
+  if (m === "POST" && p === "/v1/session/refresh") {
+    rateLimit("refresh", ip, 120);
+    const token = String((await json(req)).refresh_token ?? "");
+    const s = token ? await db.refreshSession(token) : undefined;
+    if (!s) throw new ApiError(401, "session_expired", "Your login expired.", "Log in again with your email.");
+    return [200, { access_token: s.access_token, refresh_token: s.refresh_token, expires_at: s.expires_at }];
+  }
+
   // The WhatsApp bridge (whatsapp/server.ts) asks which org a phone belongs to; "link <code>" from a phone links it.
   if (m === "POST" && p === "/internal/whatsapp") {
     if (!env.INTERNAL_API_KEY || sha(req.headers.authorization ?? "") !== sha(`Bearer ${env.INTERNAL_API_KEY}`)) throw unauthorized("Internal key required.");
@@ -238,18 +296,68 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     if (code) {
       const [org] = await db.select("orgs", `whatsapp_code_hash=eq.${sha(code)}&select=id,name,whatsapp_code_expires_at`);
       if (!org || Date.parse(org.whatsapp_code_expires_at) < Date.now())
-        throw bad("invalid_code", "That link has expired.", "Create a new one in Tendora Settings, or ask your agent for a WhatsApp link.");
+        throw bad("invalid_code", "That link has expired.", "Create a new one in Crispy Tenders Settings, or ask your agent for a WhatsApp link.");
       await db.update("orgs", `whatsapp=eq.${phone}`, { whatsapp: null }); // a phone chats with one org: the latest link wins
       await db.update("orgs", `id=eq.${org.id}`, { whatsapp: phone, whatsapp_code_hash: null, whatsapp_code_expires_at: null });
       log({ org: org.id, whatsapp: "linked" });
       return [200, { org: org.id, name: org.name, linked: true }];
     }
     const [org] = await db.select("orgs", `whatsapp=eq.${phone}&select=id,name`);
-    if (!org) throw new ApiError(404, "not_linked", "This number isn't linked to a company.", "Create a WhatsApp link in Tendora Settings, or ask your agent for one.");
+    if (!org) throw new ApiError(404, "not_linked", "This number isn't linked to a company.", "Create a WhatsApp link in Crispy Tenders Settings, or ask your agent for one.");
     return [200, { org: org.id, name: org.name, linked: false }];
   }
 
   const org = await auth(req);
+
+  if (m === "GET" && p === "/v1/onboarding") {
+    const { id, name, email, website } = org;
+    return [200, { org: { id, name, email, website }, ...(await orgStatus(org)) }];
+  }
+
+  // Every tender of the org in one call: tender.md as written by the agent, deal.json once applied, and the files next to them.
+  if (m === "GET" && p === "/v1/tenders") {
+    const files = await db.listFiles(org.id, "tenders/");
+    const ids = [...new Set(files.map((f) => f.path.split("/")[1]))];
+    const tenders = await Promise.all(ids.map(async (id) => {
+      const [md, deal] = await Promise.all([db.readFile(org.id, `tenders/${id}/tender.md`), db.readFile(org.id, `tenders/${id}/deal.json`)]);
+      let parsed = null;
+      try { parsed = deal ? JSON.parse(deal) : null; } catch {}
+      return { id, md: md ?? "", deal: parsed, files: files.filter((f) => f.path.startsWith(`tenders/${id}/`)).map((f) => f.path) };
+    }));
+    return [200, { tenders }];
+  }
+
+  if (p === "/v1/keys" && m === "GET")
+    return [200, { keys: await db.select("api_keys", `org_id=eq.${org.id}&revoked_at=is.null&select=id,prefix,created_at&order=created_at.desc`) }];
+  if (p === "/v1/keys" && m === "POST") {
+    const key = newKey();
+    const row = await db.insert("api_keys", { org_id: org.id, key_hash: sha(key), prefix: key.slice(0, 12) });
+    log({ org: org.id, key: row.id });
+    return [201, { id: row.id, prefix: row.prefix, created_at: row.created_at, key }];
+  }
+  // The org agent (#22) for the app: one chat turn in the org's "app" thread. Unset AGENT_API_URL: 503, the app says so.
+  if (m === "POST" && p === "/v1/agent/chat") {
+    const text = String((await json(req)).text ?? "").trim();
+    if (!text || text.length > 8000) throw bad("invalid_request", "text is required (up to 8,000 characters).");
+    if (!env.AGENT_API_URL) throw new ApiError(503, "agent_offline", "The agent is not connected yet.", "Set AGENT_API_URL on the API.", true, 60);
+    const r = await fetch(`${env.AGENT_API_URL}/agent/chat`, {
+      method: "POST", signal: AbortSignal.timeout(300_000),
+      headers: { "content-type": "application/json", ...(env.AGENT_API_KEY ? { authorization: `Bearer ${env.AGENT_API_KEY}` } : {}) },
+      body: JSON.stringify({ org: org.id, session: "app", text }),
+    });
+    const out = await r.json().catch(() => ({}));
+    log({ org: org.id, agentChat: r.status });
+    if (!r.ok) throw new ApiError(502, "agent_failed", String(out.error ?? `Agent answered ${r.status}.`), "Retry in a minute.", true, 60);
+    return [200, { reply: String(out.reply ?? "") }];
+  }
+
+  const keyId = p.match(/^\/v1\/keys\/([0-9a-f-]{36})$/);
+  if (m === "DELETE" && keyId) {
+    const [k] = await db.update("api_keys", `id=eq.${keyId[1]}&org_id=eq.${org.id}&revoked_at=is.null`, { revoked_at: iso(Date.now()) });
+    if (!k) throw new ApiError(404, "not_found", "No such key.", "GET /v1/keys to list them.");
+    log({ org: org.id, revoked: k.id });
+    return [204, ""];
+  }
 
   if (m === "POST" && p === "/v1/whatsapp") {
     if (!/^\d{6,20}$/.test(env.WHATSAPP_NUMBER ?? "")) throw new ApiError(503, "whatsapp_unavailable", "WhatsApp isn't set up on this server yet.", null, true, 3600);
@@ -259,7 +367,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     log({ org: org.id, whatsapp: "link created" });
     return [201, {
       link, expires_at: expires, whatsapp: org.whatsapp ?? null,
-      message_for_user: `Open this link on your phone and press send. Then you can chat with your Tendora agent on WhatsApp. Valid 15 minutes: ${link}`,
+      message_for_user: `Open this link on your phone and press send. Then you can chat with your Crispy Tenders agent on WhatsApp. Valid 15 minutes: ${link}`,
       next: { call: "GET /v1/onboarding", say: "After your user sent the message, `whatsapp` shows their number." },
     }];
   }
@@ -270,7 +378,6 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     return [200, { whatsapp: null }];
   }
 
-  if (m === "GET" && p === "/v1/onboarding") return [200, await orgStatus(org)];
 
   const sec = p.match(/^\/v1\/profile\/sections\/([^/]+)$/);
   if (m === "PUT" && sec) {

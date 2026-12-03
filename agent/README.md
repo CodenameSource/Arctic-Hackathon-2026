@@ -17,8 +17,8 @@ node server.ts                       # HTTP on :8788
 | Route | |
 |---|---|
 | `POST /agent/chat` `{org, session, text}` → `{reply}` | one chat turn, the WhatsApp bridge contract (#17). `session` (the sender's phone) keeps its own thread; turns of one thread run one at a time |
-| `POST /agent/runs` `{org, job: "search"}` → `202 {id, status: "running"}` | tender search in the background, one run per org at a time |
-| `GET /agent/runs/:id` | `status` (running, done, failed), `summary`, `files` written, `costUsd`, `turns`, `errors` |
+| `POST /agent/runs` `{org, job: "search"}` → `202 {id, status: "running"}` | tender search in the background, one run per org at a time. A run that fails before the agent spends anything (tools did not load, file API down) is retried after 1, 5 and 15 min |
+| `GET /agent/runs/:id` | `status` (running, done, failed), `summary`, `files` written, `costUsd`, `turns`, `errors`, `retries` |
 | `GET /healthz` | `{ok: true}` |
 
 Thread ids live in `AGENT_STATE_DIR/sessions.json`, transcripts in the SDK's own store (`~/.claude`). Runs are in memory. Logs are JSON lines on stdout.
@@ -28,7 +28,7 @@ Thread ids live in `AGENT_STATE_DIR/sessions.json`, transcripts in the SDK's own
 |---|---|
 | Org files | `tendora` tools ([`tools.ts`](tools.ts)): `list_files`, `read_file`, `write_file` (not `documents/`), `list_tenders`, `create_tender`. Each call goes to the file API with `INTERNAL_API_KEY` and `X-Org-Id: <org id>`, bound when the run starts, so the API keeps it in that org's folder. A new tender is `POST /v1/tenders` first; its id names the folder |
 | Web | Keenable `search_web_pages`, `fetch_page_content` |
-| Everything else | denied: no built-in tools at all (no Bash, no disk, no built-in web), no host settings, `CLAUDE.md`, MCP servers or claude.ai connectors (`settingSources: []`, `strictMcpConfig`, `disableClaudeAiConnectors`). If any allowed tool fails to load (Keenable's keyless rate limit does this), the run stops at $0 with `tools did not load` instead of answering without the web |
+| Everything else | denied: no built-in tools at all (no Bash, no disk, no built-in web), no host settings, `CLAUDE.md`, MCP servers or claude.ai connectors (`settingSources: []`, `strictMcpConfig`, `disableClaudeAiConnectors`). If any allowed tool fails to load (Keenable down, rate-limited or refusing the key), the run stops at $0 with `tools did not load (keenable: <status>)` instead of answering without the web. Claude Code caches a 401 from Keenable as `needs-auth` in its config dir (`~/.claude/mcp-needs-auth-cache.json`) and would skip Keenable from then on, so the agent forgets that entry before each run |
 
 ## Org files
 Layout from [docs/storage.md](../docs/storage.md#org-folder):
@@ -38,7 +38,7 @@ Layout from [docs/storage.md](../docs/storage.md#org-folder):
 | `profile.md` | company profile, read |
 | `documents/` | deal room, read only |
 | `search-terms.md` | markets, CPV codes and queries the agent derived, written |
-| `tenders/<id>/tender.md` | one per tender, id from `POST /v1/tenders`. YAML front matter in the shape of the app's `Tender` (`id title buyer country market type value currency deadline fit chance effort source why reqs found`), then Summary and Risks and gaps. Format in [`prompts.ts`](prompts.ts) |
+| `tenders/<id>/tender.md` | one per tender, id from `POST /v1/tenders`. YAML front matter in the shape of the app's `Tender` (`id title buyer country market type value currency deadline fit chance effort source why reqs people found`; `currency` is the notice's ISO 4217 code, `reqs[].state` is met, likely, hard or unknown), then Summary and Risks and gaps. Format in [`prompts.ts`](prompts.ts) |
 
 ## Env
 | Var | |
@@ -50,6 +50,7 @@ Layout from [docs/storage.md](../docs/storage.md#org-folder):
 | `AGENT_MODEL` | default `claude-haiku-5-5` ([why](../docs/agent-model-eval.md)) |
 | `AGENT_EFFORT` | overrides the per-job effort (search `high`, chat `low`) |
 | `AGENT_MAX_BUDGET_USD` | stop a run above this spend; default `5` |
+| `AGENT_RETRY_MINUTES` | waits before retrying a search that failed at $0; default `1,5,15` |
 | `AGENT_API_KEY` | bearer key for the HTTP API |
 | `PORT`, `HOST` | default `8788`, `0.0.0.0` with a key (else `127.0.0.1`) |
 
@@ -67,7 +68,7 @@ node agent/cli.ts search <org_id>                 # an orgs row with profile.md,
 One container per VM serves every org. Org data stays behind the file API (`api/`); the container only keeps runtime state.
 
 ```sh
-docker build -t tendora-agent agent/
+docker build -t crispy-tenders-agent agent/
 # agent.env: ANTHROPIC_API_KEY, KEENABLE_API_KEY, TENDORA_API_URL, INTERNAL_API_KEY, AGENT_API_KEY
 # tendora-agent-state: chat thread ids; tendora-claude: chat transcripts. Both keep threads alive across a new image
 docker run -d --name agent --restart unless-stopped \
@@ -75,7 +76,7 @@ docker run -d --name agent --restart unless-stopped \
   -p 127.0.0.1:8788:8788 \
   -v tendora-agent-state:/data/state \
   -v tendora-claude:/home/node/.claude \
-  tendora-agent
+  crispy-tenders-agent
 curl localhost:8788/healthz
 ```
 

@@ -1,6 +1,9 @@
-/* App state (deals) and a tiny hash router. Swap for the API (#4) later. */
+/* App state from the API: the org and its onboarding status, tenders (tender.md) and deals (deal.json). Tiny hash router. */
 import { createContext, useCallback, useContext, useEffect, useState } from "react"
-import { SEED_DEALS, type Deal, type Stage } from "./data"
+import { toast } from "sonner"
+import { api, loggedIn } from "./api"
+import type { Deal, Stage, Tender } from "./data"
+import { parseTender } from "./tenders"
 
 export function useRoute() {
   const read = () => {
@@ -16,31 +19,90 @@ export function useRoute() {
   return path
 }
 
+export type Section = { id: string; required: boolean; status: "missing" | "partial" | "done"; why?: string; revision?: string }
+export type Onboarding = {
+  org: { id: string; name: string; email: string; website: string | null }
+  complete: boolean; claimed: boolean; progress: { done: number; required: number }
+  sections: Section[]; documents: { id: string; kind: string; name: string }[]; next: { call: string; say: string } | null
+  whatsapp: string | null
+}
+type Row = { id: string; md: string; deal: Omit<Deal, "id" | "tenderId" | "drafts"> | null; files: string[] }
+
 type Store = {
-  deals: Deal[]
-  apply: (tenderId: string) => void
-  move: (dealId: string, stage: Stage) => void
-  remove: (dealId: string) => Deal | undefined
-  restore: (deal: Deal) => void
+  ready: boolean; error: string | null
+  me: Onboarding | null; tenders: Tender[]; deals: Deal[]
+  reload: () => Promise<void>
+  apply: (tenderId: string, contact: string) => Promise<void>
+  move: (dealId: string, stage: Stage) => Promise<void>
+  remove: (dealId: string) => Promise<Deal | undefined>
+  restore: (deal: Deal) => Promise<void>
 }
 const Ctx = createContext<Store | null>(null)
 
+const dealPath = (tenderId: string) => `/v1/files/tenders/${encodeURIComponent(tenderId)}/deal.json`
+const putDeal = ({ id: _id, tenderId, drafts: _d, ...deal }: Deal) =>
+  api(dealPath(tenderId), { method: "PUT", body: JSON.stringify({ ...deal, updated_at: new Date().toISOString() }), headers: { "content-type": "application/json" } })
+
 export function StoreProvider({ children }: { children: React.ReactNode }) {
-  const [deals, setDeals] = useState<Deal[]>(SEED_DEALS)
-  const apply = useCallback((tenderId: string) => {
-    const id = `d-${tenderId}`
-    setDeals((ds) => ds.some((d) => d.id === id) ? ds : [{ id, tenderId, stage: "preparing", ready: false }, ...ds])
-    // the agent prepares the application; a human submits it from the board
-    window.setTimeout(() => setDeals((ds) => ds.map((d) => d.id === id ? { ...d, ready: true } : d)), 3200)
+  const [me, setMe] = useState<Onboarding | null>(null)
+  const [tenders, setTenders] = useState<Tender[]>([])
+  const [deals, setDeals] = useState<Deal[]>([])
+  const [ready, setReady] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const reload = useCallback(async () => {
+    if (!loggedIn()) return setReady(true)
+    try {
+      const [status, { tenders: rows }] = await Promise.all([api<Onboarding>("/v1/onboarding"), api<{ tenders: Row[] }>("/v1/tenders")])
+      setMe(status)
+      setTenders(rows.map((r) => parseTender(r.id, r.md)).filter((t): t is Tender => !!t))
+      setDeals(rows.filter((r) => r.deal?.stage).map((r) => ({
+        ...r.deal!, id: r.id, tenderId: r.id, drafts: r.files.filter((f) => f.startsWith(`tenders/${r.id}/drafts/`)).length,
+      })).sort((a, b) => (b.applied_at ?? "").localeCompare(a.applied_at ?? "")))
+      setError(null)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not reach Crispy Tenders")
+    } finally {
+      setReady(true)
+    }
   }, [])
-  const move = useCallback((dealId: string, stage: Stage) => setDeals((ds) => ds.map((d) => d.id === dealId ? { ...d, stage } : d)), [])
-  const remove = useCallback((dealId: string) => {
+
+  // The agent writes in the background: refresh on focus and every 30 s.
+  useEffect(() => {
+    void reload()
+    const t = window.setInterval(() => document.visibilityState === "visible" && void reload(), 30_000)
+    const on = () => void reload()
+    window.addEventListener("focus", on)
+    return () => { window.clearInterval(t); window.removeEventListener("focus", on) }
+  }, [reload])
+
+  /** Optimistic: show it now, write it, roll back with a toast if the write fails. */
+  const change = useCallback(async (next: (ds: Deal[]) => Deal[], write: () => Promise<unknown>) => {
+    let before: Deal[] = []
+    setDeals((ds) => { before = ds; return next(ds) })
+    try { await write() } catch (e) {
+      setDeals(before)
+      toast.error(e instanceof Error ? e.message : "Could not save. Try again.")
+      throw e
+    }
+  }, [])
+
+  const apply = useCallback(async (tenderId: string, contact: string) => {
+    const deal: Deal = { id: tenderId, tenderId, stage: "preparing", contact: contact.trim() || undefined, applied_at: new Date().toISOString(), drafts: 0 }
+    await change((ds) => [deal, ...ds.filter((d) => d.id !== tenderId)], () => putDeal(deal))
+  }, [change])
+  const move = useCallback(async (dealId: string, stage: Stage) => {
+    const deal = deals.find((d) => d.id === dealId)
+    if (deal) await change((ds) => ds.map((d) => d.id === dealId ? { ...d, stage } : d), () => putDeal({ ...deal, stage }))
+  }, [deals, change])
+  const remove = useCallback(async (dealId: string) => {
     const gone = deals.find((d) => d.id === dealId)
-    setDeals((ds) => ds.filter((d) => d.id !== dealId))
+    if (gone) await change((ds) => ds.filter((d) => d.id !== dealId), () => api(dealPath(gone.tenderId), { method: "DELETE" }))
     return gone
-  }, [deals])
-  const restore = useCallback((deal: Deal) => setDeals((ds) => [deal, ...ds]), [])
-  return <Ctx.Provider value={{ deals, apply, move, remove, restore }}>{children}</Ctx.Provider>
+  }, [deals, change])
+  const restore = useCallback(async (deal: Deal) => { await change((ds) => [deal, ...ds], () => putDeal(deal)) }, [change])
+
+  return <Ctx.Provider value={{ ready, error, me, tenders, deals, reload, apply, move, remove, restore }}>{children}</Ctx.Provider>
 }
 export const useStore = () => {
   const s = useContext(Ctx)

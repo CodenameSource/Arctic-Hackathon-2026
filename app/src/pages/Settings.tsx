@@ -1,30 +1,36 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import QRCode from "qrcode"
-import claude from "../brands/claude.svg"
+import { api, ApiError } from "../api"
 import { Px, Starburst, Win, WhatsAppLogo, waLink } from "../ds"
+import { useStore } from "../store"
 import BillingSettings from "./BillingSettings"
 
-type Key = { id: string; name: string; created: string; used: string }
+type Key = { id: string; prefix: string; created_at: string }
+const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
 
 export default function Settings() {
-  const [keys, setKeys] = useState<Key[]>([
-    { id: "k1", name: "Claude Code · CEO laptop", created: "3 Dec", used: "2 min ago" },
-    { id: "k2", name: "WhatsApp bridge", created: "3 Dec", used: "1 h ago" },
-  ])
+  const [keys, setKeys] = useState<Key[] | null>(null)
   const [naming, setNaming] = useState(false)
-  const [keyName, setKeyName] = useState("")
+  const [creating, setCreating] = useState(false)
   const [secret, setSecret] = useState<string | null>(null)
+  useEffect(() => { api<{ keys: Key[] }>("/v1/keys").then((r) => setKeys(r.keys), (e) => { setKeys([]); toast.error(e.message) }) }, [])
 
-  const create = () => {
-    const name = keyName.trim() || "New agent"
-    setKeys((ks) => [{ id: `k${Date.now()}`, name, created: "Today", used: "Never" }, ...ks])
-    setSecret(`td_live_${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 10)}`)
-    setKeyName("")
+  const create = async () => {
+    setCreating(true)
+    try {
+      const k = await api<Key & { key: string }>("/v1/keys", { method: "POST" })
+      setKeys((ks) => [k, ...(ks ?? [])])
+      setSecret(k.key)
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Could not create a key") }
+    finally { setCreating(false) }
+  }
+  const revoke = async (k: Key) => {
+    setKeys((ks) => ks?.filter((x) => x.id !== k.id) ?? null)
+    try { await api(`/v1/keys/${k.id}`, { method: "DELETE" }); toast(`Key ${k.prefix}… revoked. Agents using it are locked out.`) }
+    catch (e) { setKeys((ks) => [k, ...(ks ?? [])]); toast.error(e instanceof Error ? e.message : "Could not revoke") }
   }
 
   return (
@@ -38,7 +44,7 @@ export default function Settings() {
 
       <section className="ap-section ap-settings">
         <Win title="plan" status="Checkout by CREEM · Test mode">
-          <div><b className="text-[21px] font-normal tracking-[-0.015em]">Tendora</b><p className="td-muted !text-[14px]">All markets, unlimited tenders, WhatsApp alerts</p></div>
+          <div><b className="text-[21px] font-normal tracking-[-0.015em]">Crispy Tenders</b><p className="td-muted !text-[14px]">All markets, unlimited tenders, WhatsApp alerts</p></div>
           <BillingSettings />
         </Win>
 
@@ -46,13 +52,14 @@ export default function Settings() {
 
         <Win title="api-keys" className="ap-span-2" action={<button className="td-win-action" onClick={() => setNaming(true)}>New key</button>}>
           <ul className="ap-list">
-            {keys.map((k) => (
+            {keys?.map((k) => (
               <li key={k.id}>
-                <span className="inline-flex items-center gap-3">{/claude/i.test(k.name) ? <img src={claude} alt="" className="size-5" /> : /whatsapp/i.test(k.name) ? <WhatsAppLogo size={20} /> : <Px icon="key" size={20} />}<span><b>{k.name}</b><small>Created {k.created} · used {k.used}</small></span></span>
-                <Button className="td-btn is-small" onClick={() => { setKeys((ks) => ks.filter((x) => x.id !== k.id)); toast(`${k.name} revoked`, { action: { label: "Undo", onClick: () => setKeys((ks) => [k, ...ks]) } }) }}>Revoke</Button>
+                <span className="inline-flex items-center gap-3"><Px icon="key" size={20} /><span><b className="font-mono !text-[14px]">{k.prefix}…</b><small>Created {day(k.created_at)}</small></span></span>
+                <Button className="td-btn is-small" onClick={() => void revoke(k)}>Revoke</Button>
               </li>
             ))}
-            {keys.length === 0 && <li><span className="td-muted !text-[14px]">No keys. Agents can't reach your account.</span></li>}
+            {keys === null && <li><span className="td-muted !text-[14px]">Loading…</span></li>}
+            {keys?.length === 0 && <li><span className="td-muted !text-[14px]">No keys. Agents can't reach your account.</span></li>}
           </ul>
         </Win>
       </section>
@@ -71,18 +78,14 @@ export default function Settings() {
               </DialogFooter>
             </div>
           ) : (
-            <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); create() }}>
+            <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); if (!creating) void create() }}>
               <DialogHeader>
                 <DialogTitle>New API key</DialogTitle>
-                <DialogDescription>Name it after the agent that will use it.</DialogDescription>
+                <DialogDescription>A key gives an agent full access to your Crispy Tenders account. Revoke it here any time.</DialogDescription>
               </DialogHeader>
-              <div className="grid gap-1.5">
-                <Label htmlFor="ap-keyname">Name</Label>
-                <Input id="ap-keyname" placeholder="Codex · finance laptop" value={keyName} onChange={(e) => setKeyName(e.target.value)} autoComplete="off" />
-              </div>
               <DialogFooter>
                 <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
-                <Button type="submit" className="bg-[#2f0ac2] text-white hover:bg-[#6244f2]">Create key</Button>
+                <Button type="submit" disabled={creating} className="bg-[#2f0ac2] text-white hover:bg-[#6244f2]">{creating ? "Creating…" : "Create key"}</Button>
               </DialogFooter>
             </form>
           )}
@@ -92,11 +95,6 @@ export default function Settings() {
   )
 }
 
-// ponytail: example data. The real link carries a one-time code from POST /v1/whatsapp (#35);
-// swap it in once the app has a session (#9). Until then the demo "connects" a few seconds after the click.
-const DEMO_PHONE = "+358 40 123 4567"
-const LINK = waLink("Hi Tendora, what's new?")
-
 /** wa.me link as a pixel QR, for scanning a laptop screen with a phone. */
 function QR({ text }: { text: string }) {
   const q = QRCode.create(text, { errorCorrectionLevel: "M" }).modules
@@ -105,23 +103,38 @@ function QR({ text }: { text: string }) {
   return <svg role="img" aria-label="QR code: chat with your agent on WhatsApp" viewBox={`-2 -2 ${q.size + 4} ${q.size + 4}`} className="ap-qr" shapeRendering="crispEdges" fill="#000114">{cells}</svg>
 }
 
+/** POST /v1/whatsapp gives a wa.me link with a one-time "link <code>"; sending it links the phone (#35). We poll until it shows up. */
 function WhatsAppCard() {
-  const [state, setState] = useState<"off" | "waiting" | "on">("off")
-  const open = () => {
-    if (state !== "off") return
-    setState("waiting")
-    setTimeout(() => { setState("on"); toast.success("WhatsApp connected. Your agent says hi.") }, 4000)
+  const { me, reload } = useStore()
+  const phone = me?.whatsapp
+  const [link, setLink] = useState<string | null>(null)
+  const [offline, setOffline] = useState(false)
+  const [waiting, setWaiting] = useState(false)
+
+  useEffect(() => {
+    if (phone || link) return
+    api<{ link: string }>("/v1/whatsapp", { method: "POST" }).then((r) => setLink(r.link), (e) => {
+      if (e instanceof ApiError && e.code === "whatsapp_unavailable") setOffline(true)
+      else toast.error(e.message)
+    })
+  }, [phone, link])
+  useEffect(() => {
+    if (!waiting || phone) return
+    const t = window.setInterval(() => void reload(), 3000)
+    return () => window.clearInterval(t)
+  }, [waiting, phone, reload])
+  useEffect(() => { if (phone && waiting) { setWaiting(false); toast.success("WhatsApp connected. Say hi to your agent.") } }, [phone, waiting])
+
+  const disconnect = async () => {
+    try { await api("/v1/whatsapp", { method: "DELETE" }); setLink(null); await reload(); toast("WhatsApp disconnected") }
+    catch (e) { toast.error(e instanceof Error ? e.message : "Could not disconnect") }
   }
   const title = <span className="inline-flex items-center gap-2"><WhatsAppLogo size={14} />whatsapp</span>
 
-  if (state === "on") return (
-    <Win title={title} status={`Connected · ${DEMO_PHONE}`} action={<button className="td-win-action" onClick={() => setState("off")}>Disconnect</button>}>
-      <div className="grid gap-5">
-        <div className="ap-chat is-wa" aria-label="Example conversation">
-          <p className="is-them">New match: City of Chemnitz, AI inference service. Closes 18 Dec, fit 5 of 5, 4 of 7 requirements met. Prepare it?</p>
-          <p className="is-me">Yes. What do you need from me?</p>
-          <p className="is-them">A contact person for the buyer. I will order the trade register extract and fill the exclusion form.</p>
-        </div>
+  if (phone) return (
+    <Win title={title} status={`Connected · +${phone}`} action={<button className="td-win-action" onClick={() => void disconnect()}>Disconnect</button>}>
+      <div className="grid gap-4">
+        <p className="td-muted !text-[14px]">Ask about tenders, deadlines and requirements. Your agent answers from your files and the web.</p>
         <a href={waLink()} target="_blank" rel="noreferrer" className="td-btn ap-wa-btn"><WhatsAppLogo size={18} color="currentColor" />Open chat in WhatsApp</a>
       </div>
     </Win>
@@ -138,15 +151,14 @@ function WhatsAppCard() {
               <p className="td-muted !text-[14px] mt-1">New tenders, questions and approvals in the chat you already use. Nothing to install.</p>
             </div>
           </div>
-          <a href={LINK} target="_blank" rel="noreferrer" onClick={open} className="td-btn ap-wa-btn">
-            {state === "waiting" ? <><Starburst />Waiting for your message…</> : <><WhatsAppLogo size={18} color="currentColor" />Open WhatsApp</>}
-          </a>
-          <p className="td-muted !text-[13px]">{state === "waiting" ? "Press send in WhatsApp. Your number links to your company." : "Opens a chat with your agent. Press send, and you're connected."}</p>
+          {offline ? <p className="td-muted !text-[13px]">WhatsApp isn't set up on this server yet (WHATSAPP_NUMBER).</p> : <>
+            <a href={link ?? undefined} target="_blank" rel="noreferrer" onClick={() => setWaiting(true)} aria-disabled={!link} className="td-btn ap-wa-btn">
+              {waiting ? <><Starburst />Waiting for your message…</> : <><WhatsAppLogo size={18} color="currentColor" />Open WhatsApp</>}
+            </a>
+            <p className="td-muted !text-[13px]">{waiting ? "Press send in WhatsApp. Your number links to your company." : "Opens a chat with your agent with a one-time code. Press send, and you're connected. The link is valid 15 minutes."}</p>
+          </>}
         </div>
-        <figure className="ap-wa-qr">
-          <QR text={LINK} />
-          <figcaption>Or scan with your phone</figcaption>
-        </figure>
+        {link && <figure className="ap-wa-qr"><QR text={link} /><figcaption>Or scan with your phone</figcaption></figure>}
       </div>
     </Win>
   )

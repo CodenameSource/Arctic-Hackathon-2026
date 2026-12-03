@@ -1,4 +1,4 @@
-# Tendora design system
+# Crispy Tenders design system
 
 One page that shows the foundations, every component and the product patterns (tenders, requirements, deals, API) running on example data.
 
@@ -20,8 +20,8 @@ Add parts with `npx shadcn@latest add <component>`; they pick up the tokens auto
 | File | Holds |
 |---|---|
 | `src/index.css` | tokens shadcn reads (`--primary`, `--border`, `--radius: 0`, …), fonts |
-| `src/tendora.css` | the system's own chrome: windows, buttons, tabs, tables, motion (`td-` prefix) |
-| `src/Tendora.tsx` | the page: primitives (`Win`, `Px`, `Meter`, `Tag`, `TextLink`, `PixelField`) + examples |
+| `src/crispy-tenders.css` | the system's own chrome: windows, buttons, tabs, tables, motion (`td-` prefix) |
+| `src/CrispyTenders.tsx` | the page: primitives (`Win`, `Px`, `Meter`, `Tag`, `TextLink`, `PixelField`) + examples |
 | `src/components/ui/` | stock shadcn components |
 
 ## Rules

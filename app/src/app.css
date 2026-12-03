@@ -1,4 +1,4 @@
-/* App layout on top of tendora.css. Prefix ap-. Same rules: radius 0, ink lines, steps() motion. */
+/* App layout on top of crispy-tenders.css. Prefix ap-. Same rules: radius 0, ink lines, steps() motion. */
 
 /* nav */
 .ap-nav a { position: relative; padding: 4px 0; }
@@ -211,6 +211,15 @@
 .ap-chip.is-off { background: none; padding-left: 0; }
 .ap-certs span { border: 0; box-shadow: none; padding: 4px 10px 4px 0; }
 
+/* wired to the API */
+.ap-side-out { justify-self: start; padding: 4px 8px; font-size: 13px; color: var(--muted); }
+.ap-side-out:hover { color: var(--ink); }
+.ap-loading { min-height: 60vh; }
+.ap-md { display: grid; gap: 10px; font-size: 14px; line-height: 1.5; }
+.ap-md p { margin: 0; }
+.ap-md-h { display: block; margin-top: 6px; font-weight: 600; }
+.ap-md .td-bullets { margin: 0; }
+
 /* WhatsApp: the logo and green say what it is before anyone reads */
 .td .ap-wa-btn, .ap-wa-btn { display: inline-flex; align-items: center; justify-content: center; background: #25d366; color: var(--ink); border-color: var(--ink); box-shadow: 2px 2px 0 var(--ink); text-decoration: none; }
 .td .ap-wa-btn:hover, .ap-wa-btn:hover { background: #1ebe5b; }
@@ -233,7 +242,5 @@
 .ap-state { display: inline-grid; place-items: center; width: 18px; height: 18px; flex: none; font: 700 12px/1 var(--ds-mono, monospace); font-style: normal; color: #fff; }
 .ap-step-art { display: flex; align-items: center; gap: 12px; height: 32px; margin-bottom: 14px; }
 .ap-step-art img { width: 28px; height: 28px; }
-.ap-log li { grid-template-columns: 40px 16px 1fr; align-items: center; }
-.ap-log li > :nth-child(2) { justify-self: center; }
 /* several flags overlap like avatars, so the Nordics take one flag's room plus a bit */
 .ap-flags .ap-flag + .ap-flag { margin-left: -11px; box-shadow: 0 0 0 1px #fff; }

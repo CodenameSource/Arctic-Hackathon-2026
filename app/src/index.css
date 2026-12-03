@@ -49,7 +49,7 @@
     --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* Tendora tokens. shadcn/ui reads these names; tendora.css adds the system's own chrome. */
+/* Crispy Tenders tokens. shadcn/ui reads these names; crispy-tenders.css adds the system's own chrome. */
 :root {
     --radius: 0px;
     --background: #ffffff;

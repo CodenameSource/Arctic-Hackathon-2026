@@ -1,4 +1,4 @@
-/* Tendora design system: one page that shows the foundations, every component and the
+/* Crispy Tenders design system: one page that shows the foundations, every component and the
    product patterns (tenders, requirements, deals, API) running on live local state. */
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts"
@@ -22,7 +22,7 @@ import { Toaster } from "@/components/ui/sonner"
 import { Switch } from "@/components/ui/switch"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
-import "./tendora.css"
+import "./crispy-tenders.css"
 
 /* ---------- primitives ---------- */
 
@@ -231,23 +231,23 @@ const STAGE_COLOR: Record<Stage, string> = { preparing: "#6244f2", submitted: "#
 
 const CODE: Record<string, { file: string; lines: string[]; hl: number }> = {
   Python: { file: "tenders.py", hl: 6, lines: [
-    `<k>import</k> os, requests`, ``, `API = os.environ[<s>"TENDORA_API"</s>]`, `key = os.environ[<s>"TENDORA_KEY"</s>]`, ``,
+    `<k>import</k> os, requests`, ``, `API = os.environ[<s>"CRISPY_TENDERS_API"</s>]`, `key = os.environ[<s>"CRISPY_TENDERS_KEY"</s>]`, ``,
     `tenders = requests.get(`, `    <s>f"{API}/tenders"</s>, <p>params</p>={<s>"min_fit"</s>: <n>80</n>},`, `    <p>headers</p>={<s>"Authorization"</s>: <s>f"Bearer {key}"</s>},`, `).json()`, ``,
     `<k>for</k> t <k>in</k> tenders:`, `    <f>print</f>(t[<s>"fit"</s>], t[<s>"deadline"</s>], t[<s>"title"</s>])`] },
   TypeScript: { file: "tenders.ts", hl: 3, lines: [
-    `<k>const</k> api = process.env.TENDORA_API`, `<k>const</k> key = process.env.TENDORA_KEY`, ``,
+    `<k>const</k> api = process.env.CRISPY_TENDERS_API`, `<k>const</k> key = process.env.CRISPY_TENDERS_KEY`, ``,
     `<k>const</k> res = <k>await</k> <f>fetch</f>(<s>\`\${api}/tenders?min_fit=80\`</s>, {`, `  <p>headers</p>: { <p>Authorization</p>: <s>\`Bearer \${key}\`</s> },`, `})`,
     `<k>for</k> (<k>const</k> t <k>of</k> <k>await</k> res.json()) <f>console</f>.log(t.fit, t.title)`] },
   cURL: { file: "tenders.sh", hl: 2, lines: [
-    `<c># an agent signs up with an email and keeps the key</c>`, `curl -X POST $TENDORA_API/signup -d <s>'{"email":"ceo@acme.eu"}'</s>`,
-    `curl $TENDORA_API/tenders?min_fit=80 \\`, `  -H <s>"Authorization: Bearer $TENDORA_KEY"</s>`, ``,
-    `curl -X POST $TENDORA_API/tenders/t1/apply \\`, `  -H <s>"Authorization: Bearer $TENDORA_KEY"</s>`] },
+    `<c># an agent signs up with an email and keeps the key</c>`, `curl -X POST $CRISPY_TENDERS_API/signup -d <s>'{"email":"ceo@acme.eu"}'</s>`,
+    `curl $CRISPY_TENDERS_API/tenders?min_fit=80 \\`, `  -H <s>"Authorization: Bearer $CRISPY_TENDERS_KEY"</s>`, ``,
+    `curl -X POST $CRISPY_TENDERS_API/tenders/t1/apply \\`, `  -H <s>"Authorization: Bearer $CRISPY_TENDERS_KEY"</s>`] },
 }
 const hl = (line: string) => line.replace(/<(k|s|p|n|f|c)>(.*?)<\/\1>/g, '<span class="tok-$1">$2</span>')
 
 /* ---------- page ---------- */
 
-export default function Tendora() {
+export default function CrispyTenders() {
   const [view, setView] = useState<View>("all")
   const [selected, setSelected] = useState("t1")
   const [deals, setDeals] = useState<Deal[]>(SEED_DEALS)
@@ -302,7 +302,7 @@ export default function Tendora() {
       <div className="td">
         <header className="td-nav">
           <div className="td-container td-nav-inner">
-            <a href="#top" className="td-logo"><Px icon="mark" size={22} /><span>Tendora</span></a>
+            <a href="#top" className="td-logo"><Px icon="mark" size={22} /><span>Crispy Tenders</span></a>
             <nav className="td-nav-links">
               <a href="#foundations">Foundations</a><a href="#components">Components</a><a href="#patterns">Patterns</a>
             </nav>
@@ -315,8 +315,8 @@ export default function Tendora() {
         <main id="top" className="td-frame">
           <section className="td-intro">
             <span className="td-label">Design system · v0.1</span>
-            <h1 className="td-h1">Tendora</h1>
-            <p className="td-muted max-w-2xl">shadcn/ui components dressed for Tendora: square edges, ink outlines, hard offset shadows, mono labels and motion that moves in steps.</p>
+            <h1 className="td-h1">Crispy Tenders</h1>
+            <p className="td-muted max-w-2xl">shadcn/ui components dressed for Crispy Tenders: square edges, ink outlines, hard offset shadows, mono labels and motion that moves in steps.</p>
             <dl className="td-specs">
               {[["Radius", "0"], ["Type", "Inter · JetBrains Mono"], ["Accent", "#2F0AC2"], ["Shadow", "2 / 4px ink"], ["Motion", "steps(), 160–320ms"]].map(([k, v]) => (
                 <div key={k}><dt>{k}</dt><dd>{v}</dd></div>
@@ -660,7 +660,7 @@ export default function Tendora() {
         </main>
 
         <footer className="td-container td-foot">
-          <span>Tendora design system · v0.1</span>
+          <span>Crispy Tenders design system · v0.1</span>
           <span className="font-mono">shadcn/ui · Base UI · Tailwind v4 · Recharts · Sonner</span>
         </footer>
       </div>

@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react"
-import { AGENT_LOG, COMPANY, MARKETS, TENDERS } from "../data"
-import claude from "../brands/claude.svg"
-import { Fit, Flag, MarketFlags, Px, Sq, Win, WhatsAppLogo, WorldMap } from "../ds"
+import { MARKETS } from "../data"
+import { Fit, Flag, MarketFlags, Px, Sq, Win, WorldMap } from "../ds"
 import { cn } from "@/lib/utils"
 import { useStore } from "../store"
 import { counts, daysLeft, deadline, go, isClosed, money, STATE, status } from "../tenders"
@@ -13,8 +12,10 @@ const VIEWS = [
 ] as const
 type View = (typeof VIEWS)[number]["id"]
 
+const ORDER = ["met", "likely", "unknown", "hard"]
+
 export default function Tenders() {
-  const { deals } = useStore()
+  const { deals, tenders: TENDERS, me } = useStore()
   const [view, setView] = useState<View>("all")
   const [market, setMarket] = useState<string | null>(null)
 
@@ -22,23 +23,30 @@ export default function Tenders() {
   const shown = useMemo(() => TENDERS
     .filter((t) => !market || t.market === market)
     .filter((t) => view === "all" ? true : view === "soon" ? !isClosed(t) && daysLeft(t) <= 30 : t.fit >= 4)
-    .sort((a, b) => Number(isClosed(a)) - Number(isClosed(b)) || daysLeft(a) - daysLeft(b)), [view, market])
+    .sort((a, b) => Number(isClosed(a)) - Number(isClosed(b)) || daysLeft(a) - daysLeft(b)), [TENDERS, view, market])
   const pins = MARKETS.map((m) => ({ id: m.id, name: m.name, matches: open.filter((t) => t.market === m.id).length }))
   const applied = new Set(deals.filter((d) => d.stage !== "lost").map((d) => d.tenderId))
   const soon = open.filter((t) => daysLeft(t) <= 30).length
-  const watched = MARKETS.reduce((a, m) => a + m.watched, 0)
+  const live = deals.filter((d) => d.stage === "preparing" || d.stage === "submitted").length
+  const title = (id: string) => TENDERS.find((t) => t.id === id)?.title ?? "a tender"
+  const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" })
+  const log = [
+    ...TENDERS.filter((t) => t.found).map((t) => [t.found!, `Found: ${t.title}`]),
+    ...deals.filter((d) => d.applied_at).map((d) => [d.applied_at!, `Applied: ${title(d.tenderId)}`]),
+  ].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 8).reverse()
+  const searching = !!me?.complete && TENDERS.length === 0
 
   return (
     <>
       <section className="ap-head">
         <div>
-          <span className="td-label">Tenders · {COMPANY.name}</span>
-          <h1 className="ap-h1">{open.length} open tenders you can win</h1>
+          <span className="td-label">Tenders · {me?.org.name}</span>
+          <h1 className="ap-h1">{open.length} open tender{open.length === 1 ? "" : "s"} you can win</h1>
         </div>
         <dl className="ap-stats">
           <div><dt>Closing in 30 days</dt><dd>{soon}</dd></div>
-          <div><dt>Applied</dt><dd>{deals.filter((d) => d.stage !== "lost").length}</dd></div>
-          <div><dt>Notices read</dt><dd>{watched.toLocaleString("en")}</dd></div>
+          <div><dt>Open deals</dt><dd>{live}</dd></div>
+          <div><dt>Markets</dt><dd>{pins.filter((p) => p.matches).length}</dd></div>
         </dl>
       </section>
 
@@ -61,8 +69,8 @@ export default function Tenders() {
         </Win>
         <Win title="agent.log" bodyClassName="!p-0">
           <ol className="ap-log">
-            {AGENT_LOG.map(([time, line, icon]) => <li key={time + line}><time>{time}</time><LogIcon icon={icon} /><span>{line}</span></li>)}
-            <li className="is-live"><time>now</time><Sq color="#2f0ac2" blink /><span>Watching {MARKETS.length} markets<i className="ap-caret" /></span></li>
+            {log.map(([time, line]) => <li key={time + line}><time>{day(time)}</time><span>{line}</span></li>)}
+            <li className="is-live"><time>now</time><span>{!me?.complete ? "Waiting for your profile" : searching ? "Searching for tenders" : "Up to date"}<i className="ap-caret" /></span></li>
           </ol>
         </Win>
       </section>
@@ -77,8 +85,17 @@ export default function Tenders() {
           {shown.length === 0 ? (
             <div className="td-empty">
               <Px icon="globe" size={36} />
-              <b>No tenders in this view</b>
-              <button type="button" className="td-link" onClick={() => { setView("all"); setMarket(null) }}>Show all tenders<span aria-hidden className="td-arrow">→</span></button>
+              {TENDERS.length ? <>
+                <b>No tenders in this view</b>
+                <button type="button" className="td-link" onClick={() => { setView("all"); setMarket(null) }}>Show all tenders<span aria-hidden className="td-arrow">→</span></button>
+              </> : !me?.complete ? <>
+                <b>Your agent is still filling your profile</b>
+                <p className="td-muted -mt-2 !text-[14px]">{me?.progress.done} of {me?.progress.required} sections done. The search starts when the profile is complete.</p>
+                <a href="#/profile" className="td-link">Open profile<span aria-hidden className="td-arrow">→</span></a>
+              </> : <>
+                <b>Searching for tenders</b>
+                <p className="td-muted -mt-2 !text-[14px]">The first search takes a few minutes. Matches show up here.</p>
+              </>}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -96,9 +113,9 @@ export default function Tenders() {
                         <td><Fit value={t.fit} /></td>
                         <td className="font-mono text-[14px] whitespace-nowrap">{money(t)}</td>
                         <td className="whitespace-nowrap"><b className={cn("td-price", !closed && d <= 14 && "!text-[#ff3b30]")}>{deadline(t)}</b>{t.deadlineNote && !closed && <small>{t.deadlineNote}</small>}</td>
-                        <td className="whitespace-nowrap">{closed ? <span className="inline-flex items-center gap-2 text-[13px]"><Sq color={s.color} />{s.label}</span> : (
+                        <td className="whitespace-nowrap">{closed || !t.reqs.length ? <span className="inline-flex items-center gap-2 text-[13px]"><Sq color={s.color} />{s.label}</span> : (
                           <span className="grid gap-1.5" aria-label={`${counts(t).met} of ${t.reqs.length} requirements met, ${s.label}`}>
-                            <span className="ap-reqbar">{[...t.reqs].sort((a, b) => "mlh".indexOf(a.state[0]) - "mlh".indexOf(b.state[0])).map((r) => <i key={r.name} style={{ background: STATE[r.state].color }} />)}</span>
+                            <span className="ap-reqbar">{[...t.reqs].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state)).map((r, i) => <i key={i} style={{ background: STATE[r.state].color }} />)}</span>
                             <small className="!mt-0">{counts(t).met}/{t.reqs.length} met · {s.label}</small>
                           </span>
                         )}</td>
@@ -114,12 +131,4 @@ export default function Tenders() {
       </section>
     </>
   )
-}
-
-/** Who or where a log line comes from, so the log scans without reading it. */
-function LogIcon({ icon }: { icon: string }) {
-  if (icon === "claude") return <img src={claude} alt="" className="size-4" />
-  if (icon === "whatsapp") return <WhatsAppLogo size={16} />
-  if (icon === "doc" || icon === "globe") return <Px icon={icon} size={14} />
-  return <Flag code={icon} />
 }

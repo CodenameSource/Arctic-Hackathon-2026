@@ -1,12 +1,19 @@
-# Tendora app (UI)
+# Crispy Tenders app (UI)
 
-The platform screens on the design system (`../design`). The app uses example data and its local server supports [CREEM test-mode billing](../docs/architecture.md#creem-test-mode).
+The platform screens on the design system (`../design`), on live data: `npm run dev` mounts the API (`../api`, `/v1/*` and `/setup.md`) on the app's own origin, against the Supabase project in the root `.env`. Its local server also supports [CREEM test-mode billing](../docs/architecture.md#creem-test-mode).
 
 ```sh
-cd app
-npm install
-npm run dev     # http://localhost:5173
+cp .env.example .env        # repo root; SUPABASE_SECRET_KEY and INTERNAL_API_KEY from a teammate
+cd app && npm install
+npm run dev                 # http://localhost:5173
+node ../api/seed.ts you@company.com   # once: the Verda demo org with that login email; prints a one-time login link
 ```
+
+**Login.** Humans: magic link to the email the agent signed up with (`POST /v1/login`); the link lands on `#access_token=…`, and the Supabase session is the bearer for every API call. Agents: `tnd_` keys. The hosted project sends at most 2 login emails an hour without custom SMTP; the seed's printed link needs no email.
+
+**Data.** Tenders are `tenders/<id>/tender.md` as the org agent writes them (front matter in [agent/prompts.ts](../agent/prompts.ts)), all in one `GET /v1/tenders`. A deal is `tenders/<id>/deal.json` (`stage`, `contact`, `note`, `applied_at`), written by Apply and the board; drafts the agent writes to `tenders/<id>/drafts/` show on the card. Requirement buttons and Apply send a turn to the org agent (`POST /v1/agent/chat`) when `AGENT_API_URL` is set; without it the app says the agent isn't connected. WhatsApp in Settings uses `POST /v1/whatsapp` (needs `WHATSAPP_NUMBER`).
+
+Elsewhere: `npm run build` and serve `dist/` with `VITE_API_URL` pointing at the API (CORS is open, bearer only).
 
 | Route | Page |
 |---|---|
@@ -20,11 +27,13 @@ npm run dev     # http://localhost:5173
 ## Where things live
 | File | Holds |
 |---|---|
-| `src/data.ts` | all example data; swap for the API (#4) and storage (#5) |
-| `src/store.tsx` | deals state, hash router |
-| `src/tenders.ts` | derived values: days left, status, money |
-| `src/ds.tsx` | design system primitives (copied from `design/src/Tendora.tsx`) + world map |
-| `src/app.css` | page layouts, `ap-` prefix, on top of `tendora.css` |
+| `src/api.ts` | API calls, login session (magic link, refresh) |
+| `src/store.tsx` | org, tenders and deals from the API; hash router |
+| `src/data.ts` | types for tender.md and deal.json, markets |
+| `src/tenders.ts` | tender.md parser, days left, status, money |
+| `../api/seed.ts` | the Verda example data, written through the API |
+| `src/ds.tsx` | design system primitives (copied from `design/src/CrispyTenders.tsx`) + world map |
+| `src/app.css` | page layouts, `ap-` prefix, on top of `crispy-tenders.css` |
 | `src/world.json` | dotted world map, generated with `dotted-map` |
 
 ![Tenders](shots/tenders.png)
