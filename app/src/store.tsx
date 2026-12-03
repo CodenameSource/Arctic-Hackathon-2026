@@ -33,7 +33,7 @@ export type Applied = { deal: DealFile; run: { id: string } | null; agent: "star
 export type Started = { run: { id: string } | null; agent: "started" | "offline" | "failed" }
 
 type Store = {
-  ready: boolean; error: string | null
+  ready: boolean; error: string | null; errorCode: string | null
   me: Onboarding | null; tenders: Tender[]; deals: Deal[]
   reload: () => Promise<void>
   paywall: boolean; setPaywall: (open: boolean) => void
@@ -61,6 +61,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [deals, setDeals] = useState<Deal[]>([])
   const [ready, setReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [errorCode, setErrorCode] = useState<string | null>(null)
   const [paywall, setPaywall] = useState(() => new URLSearchParams(window.location.search).has("checkout"))
 
   const reload = useCallback(async () => {
@@ -88,9 +89,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           changed: Object.fromEntries(listing.files.filter((f) => f.path.startsWith(dir)).map((f) => [f.path.slice(dir.length), f.updated])),
         }
       }).sort((a, b) => (b.applied_at ?? "").localeCompare(a.applied_at ?? "")))
-      setError(null)
+      setError(null); setErrorCode(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not reach Crispy Tenders")
+      setErrorCode(e instanceof ApiError ? e.code : null)
     } finally {
       setReady(true)
     }
@@ -173,7 +175,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [deals, change])
   const restore = useCallback(async (deal: Deal) => { await change((ds) => [deal, ...ds], () => putDeal(deal)) }, [change])
 
-  return <Ctx.Provider value={{ ready, error, me, tenders, deals, reload, paywall, setPaywall, gate, apply, move, approve, approveAll, submitted, submit, remove, restore }}>{children}</Ctx.Provider>
+  return <Ctx.Provider value={{ ready, error, errorCode, me, tenders, deals, reload, paywall, setPaywall, gate, apply, move, approve, approveAll, submitted, submit, remove, restore }}>{children}</Ctx.Provider>
 }
 export const useStore = () => {
   const s = useContext(Ctx)

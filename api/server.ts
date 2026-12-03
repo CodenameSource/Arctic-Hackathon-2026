@@ -59,10 +59,10 @@ const unauthorized = (msg = "Missing or unknown API key.") =>
 const bad = (code: string, msg: string, next: string | null = null) => new ApiError(400, code, msg, next);
 
 // ── email ── Supabase Auth sends it (custom SMTP, template with {{ .Token }}): a login link that claims the org when opened (userOrg) and a 6-digit code.
-async function emailCode(org: Org): Promise<boolean> {
+async function emailCode(org: Pick<Org, "email" | "id">): Promise<boolean> {
   if (env.SEND_EMAIL === "off") return false; // the check: no real mail to test addresses
-  try { await db.sendMagicLink(org.email, env.APP_URL); log({ org: org.id, emailed: "code and link" }); return true; }
-  catch (e) { log({ org: org.id, emailFailed: String(e).slice(0, 300) }); return false; }
+  try { await db.sendMagicLink(org.email, env.APP_URL); log({ org: org.id ?? null, emailed: "code and link" }); return true; }
+  catch (e) { log({ org: org.id ?? null, emailFailed: String(e).slice(0, 300) }); return false; }
 }
 
 // ── rate limits ── ponytail: in memory, one process; behind a proxy key on X-Forwarded-For
@@ -322,13 +322,13 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     return [201, { key, claimed: true, next: { call: "GET /v1/onboarding", say: "Save the new key; older keys no longer work." } }];
   }
 
-  // Browser login: a magic link to the email the agent signed up with. Same answer whether or not the account exists.
+  // Browser login: a magic link to any email. With a company: its workspace. Without one yet: the app shows the setup prompt for an agent.
   if (m === "POST" && p === "/v1/login") {
     rateLimit("login", ip, 10);
     const email = String((await json(req)).email ?? "").trim().toLowerCase();
     if (!EMAIL.test(email) || email.length > 200) throw bad("invalid_request", "email must be an email address.");
     const [org] = await db.select("orgs", `email=eq.${db.q(email)}&select=id`);
-    if (org && !(await emailCode(org))) throw new ApiError(429, "email_unavailable", "We couldn't send the email just now.", "Wait a few minutes, then try again.", true, 300);
+    if (!(await emailCode({ email, id: org?.id }))) throw new ApiError(429, "email_unavailable", "We couldn't send the email just now.", "Wait a few minutes, then try again.", true, 300);
     log({ login: org?.id ?? "no account" });
     return [200, { sent: true }];
   }

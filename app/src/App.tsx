@@ -9,6 +9,7 @@ import { Paywall } from "./pages/Billing"
 import Deals from "./pages/Deals"
 import Profile from "./pages/Profile"
 import Settings from "./pages/Settings"
+import Setup from "./pages/Setup"
 import Start from "./pages/Start"
 import TenderPage from "./pages/Tender"
 import Tenders from "./pages/Tenders"
@@ -18,7 +19,7 @@ import "./app.css"
 const NAV = [["/", "Tenders", "globe"], ["/deals", "Deals", "stack"], ["/profile", "Profile", "doc"], ["/settings", "Settings", "gear"]] as const
 
 function Shell({ path, children }: { path: string; children: React.ReactNode }) {
-  const { deals, tenders, me, ready, error } = useStore()
+  const { deals, tenders, me, ready, error, errorCode } = useStore()
   const searching = !!me?.complete && tenders.length === 0
   const open = tenders.filter((t) => !isClosed(t))
   const markets = new Set(open.map((t) => t.market)).size
@@ -59,6 +60,7 @@ function Shell({ path, children }: { path: string; children: React.ReactNode }) 
       </aside>
       <main className="td-frame ap-main">
         {!ready ? <div className="td-empty ap-loading"><Starburst /><b>Loading your workspace</b></div>
+          : !me && errorCode === "no_account" ? <Setup />
           : !me ? (
             <div className="td-empty ap-loading">
               <Px icon="key" size={36} /><b>Can't open your workspace</b>
