@@ -57,7 +57,7 @@ Status is computed from `profile.md` and the documents table: no separate state.
 Every error: `{"error":{"code","message","next","retryable","retry_after"}}`. A `401` without a key points `next` at `/setup.md`. Codes are listed in `setup.md`.
 
 ## Limits
-**Email:** Supabase Auth sends it through custom SMTP (Gmail, sender "Crispy Tenders", 100 an hour) and checks the codes: one email with a login link and a 6-digit code, valid 1 hour, single use. Opening the link or sending the code claims the account. Template and SMTP: Supabase dashboard → Authentication → Emails.
+**Email:** Supabase Auth sends it through custom SMTP (Gmail, sender "Crispy Tenders", 20 an hour) and checks the codes: one email with a login link and a 6-digit code, valid 1 hour, single use. Opening the link or sending the code claims the account. Template and SMTP: Supabase dashboard → Authentication → Emails.
 
 Signup: 5 per hour per IP. Uploads: 20 MB, allow-listed types.
 
