@@ -21,9 +21,9 @@ Three human touches. Nothing waits on email: the code can come any time within 7
 | `POST /v1/signup/verify {code}` + bearer | `200 {claimed: true, next}`; without bearer: `201 {key}`, older keys revoked |
 | `GET /v1/onboarding` | see Status |
 | `PUT /v1/profile/sections/{id} {content, revision}` | `200 {id, revision, next}`; stale `revision`: `409 revision_mismatch` |
-| `POST /v1/documents` multipart `file`, `kind` + `Idempotency-Key` | `201 {id, path, kind}` |
+| `POST /v1/documents` multipart `file`, `kind` + `Idempotency-Key` | `201 {id, path, kind}`; same key again: `200`, same document |
 
-Sections are written into the org's `profile.md` as `## <id>` blocks; documents follow [storage.md](storage.md).
+Sections are written into the org's `profile.md` as `## <id>` blocks (headings inside start at `###`; resending identical content is a no-op); documents follow [storage.md](storage.md).
 
 ## Status
 ```json
@@ -39,7 +39,7 @@ Sections are written into the org's `profile.md` as `## <id>` blocks; documents 
   "next": { "call": "PUT /v1/profile/sections/references", "say": "Add at least one delivered project: client, what, year, value." }
 }
 ```
-Status is computed from `profile.md` and the documents table: no separate state.
+Status is computed from `profile.md` and the documents table: no separate state. A section is `partial` when it is under 20 characters, or when `references` has no year, `finance` no amount, or `contact` no email.
 `revision`: first 16 hex characters of SHA-256 over the section content.
 `complete` = every required section `done` (required list in `setup.md`).
 
@@ -52,7 +52,7 @@ Status is computed from `profile.md` and the documents table: no separate state.
 Every error: `{"error":{"code","message","next","retryable","retry_after"}}`. A `401` without a key points `next` at `/setup.md`. Codes are listed in `setup.md`.
 
 ## Limits
-Signup: 5 per hour per IP. Verify: 5 tries per code, code valid 10 minutes. Uploads: 20 MB, allow-listed types.
+Signup: 5 per hour per IP. Verify: 5 tries per code, code valid 10 minutes. An expired or used-up code is replaced: verify answers `code_expired` and emails a new one. Uploads: 20 MB, allow-listed types.
 
 ## Not now
 MCP (later: same handlers, OAuth with PKCE), saved logins, webhooks, multi-org keys.

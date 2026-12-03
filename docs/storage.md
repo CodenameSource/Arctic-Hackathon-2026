@@ -25,7 +25,7 @@ Every call carries `Authorization: Bearer <token>`. The API turns the token into
 | Caller | Token |
 |---|---|
 | Human in the browser | Supabase access token, after logging in with a magic link |
-| CEO's agent | `tnd_…` key returned once by `POST /signup {email, company}` |
+| CEO's agent | `tnd_…` key returned once by `POST /v1/signup` ([onboarding.md](onboarding.md)) |
 | Org agent | internal key, plus `X-Org-Id` |
 
 The CEO can log in later in the browser with a magic link to the signup email and lands in the same org.

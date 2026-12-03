@@ -1,0 +1,127 @@
+// End-to-end check against the local Supabase stack (`supabase start`): node api/check.ts
+// signup → status → sections → documents → complete → verify, plus auth, revisions, idempotency, errors and org scoping.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createServer } from "node:http";
+
+if (!process.env.SUPABASE_SECRET_KEY) { // local stack keys are the same on every machine and not secret
+  const s = JSON.parse(execFileSync("npx", ["-y", "supabase", "status", "-o", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+  Object.assign(process.env, { SUPABASE_URL: s.API_URL, SUPABASE_SECRET_KEY: s.SECRET_KEY });
+}
+delete process.env.AGENT_API_URL;
+const { handler, outbox } = await import("./server.ts");
+const server = createServer(handler).listen(0, "127.0.0.1");
+await new Promise((r) => server.once("listening", r));
+const API = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+
+const call = async (method: string, path: string, opts: { key?: string; json?: object; form?: FormData; headers?: Record<string, string> } = {}) => {
+  const headers: Record<string, string> = { ...opts.headers };
+  if (opts.key) headers.authorization = `Bearer ${opts.key}`;
+  if (opts.json) headers["content-type"] = "application/json";
+  const res = await fetch(API + path, { method, headers, body: opts.json ? JSON.stringify(opts.json) : opts.form });
+  const text = await res.text();
+  try { return { status: res.status, body: JSON.parse(text) }; } catch { return { status: res.status, body: text as any }; }
+};
+const codeFor = (email: string) => outbox.findLast((m) => m.to === email)!.subject.match(/\d{6}$/)![0];
+const run = Date.now();
+
+// the guide, with this server as the API base
+const guide = await call("GET", "/setup.md?via=start");
+assert.ok(guide.body.includes(`${API}/v1/signup`));
+
+// signup: instant key, unclaimed
+const email = `ceo+${run}@nordwind.example`;
+assert.equal((await call("POST", "/v1/signup", { json: { email: "nope", company: "X" } })).body.error.code, "invalid_request");
+const s = await call("POST", "/v1/signup", { json: { email, company: "Nordwind GmbH", website: "https://nordwind.example" } });
+assert.equal(s.status, 201, JSON.stringify(s.body));
+const key = s.body.key;
+assert.match(key, /^tnd_[\w-]{43}$/);
+assert.equal(s.body.claimed, false);
+assert.equal(s.body.next.call, "GET /v1/onboarding");
+assert.match(codeFor(email), /^\d{6}$/);
+
+// errors: shape, 401 points at the guide
+const no = await call("GET", "/v1/onboarding");
+assert.equal(no.status, 401);
+assert.deepEqual(Object.keys(no.body.error), ["code", "message", "next", "retryable", "retry_after"]);
+assert.match(no.body.error.next, /setup\.md/);
+assert.equal((await call("GET", "/v1/onboarding", { key: "tnd_" + "x".repeat(43) })).status, 401);
+
+// fresh status
+let st = (await call("GET", "/v1/onboarding", { key })).body;
+assert.deepEqual([st.complete, st.claimed, st.progress], [false, false, { done: 0, required: 6 }]);
+assert.equal(st.next.call, "PUT /v1/profile/sections/company");
+assert.ok(st.sections.find((x: any) => x.id === "references").why);
+
+// sections + revisions
+const put = (id: string, content: string, revision: string | null = null, k = key) => call("PUT", `/v1/profile/sections/${id}`, { key: k, json: { content, revision } });
+assert.equal((await put("hobbies", "x")).body.error.code, "invalid_section");
+assert.equal((await put("offer", "## Big heading\ntext")).body.error.code, "invalid_section");
+const c1 = await put("company", "Nordwind GmbH, https://nordwind.example. Germany, founded 2014, 42 employees.");
+assert.equal(c1.status, 200, JSON.stringify(c1.body));
+assert.match(c1.body.revision, /^[0-9a-f]{16}$/);
+assert.equal(c1.body.next.call, "PUT /v1/profile/sections/offer");
+assert.equal((await put("company", "Nordwind GmbH, Germany, 2014, 43 employees now.")).body.error.code, "revision_mismatch");
+assert.equal((await put("company", "Nordwind GmbH, Germany, 2014, 43 employees now.", "0000000000000000")).status, 409);
+assert.equal((await put("company", "Nordwind GmbH, https://nordwind.example. Germany, founded 2014, 42 employees.")).status, 200, "same content resent: no-op");
+const c2 = await put("company", "Nordwind GmbH, https://nordwind.example. Germany, founded 2014, 43 employees.", c1.body.revision);
+assert.equal(c2.status, 200);
+assert.equal((await put("finance", "We are doing well, thank you.")).status, 200);
+st = (await call("GET", "/v1/onboarding", { key })).body;
+assert.equal(st.sections.find((x: any) => x.id === "finance").status, "partial");
+const fin = st.sections.find((x: any) => x.id === "finance").revision;
+for (const [id, content, rev] of [
+  ["offer", "- Logistics software for ports and rail operators, fixed price\n- Fleet tracking SaaS"],
+  ["contracts", "Software development and SaaS, EUR 50k–2M, DE AT NL, German and English."],
+  ["references", "### Port of Hamburg\nBerth planning system, 2023, EUR 640k, public."],
+  ["finance", "Revenue: 2025 EUR 4.1M, 2024 EUR 3.6M, 2023 EUR 3.0M. No outside funding.", fin],
+] as const) assert.equal((await put(id, content, rev ?? null)).status, 200, id);
+st = (await call("GET", "/v1/onboarding", { key })).body;
+assert.equal(st.next.call, "PUT /v1/profile/sections/contact");
+const done = await put("contact", "Jana Roth, Head of Sales, jana@nordwind.example");
+st = (await call("GET", "/v1/onboarding", { key })).body;
+assert.deepEqual([st.complete, st.progress.done], [true, 6]);
+assert.equal(done.body.next.call, "POST /v1/documents");
+
+// documents: kind, types, idempotency
+const form = (kind: string, name = "iso-9001.pdf") => { const f = new FormData(); f.set("file", new Blob(["%PDF-1.4 test"]), name); f.set("kind", kind); return f; };
+assert.equal((await call("POST", "/v1/documents", { key, form: form("passport") })).status, 400);
+assert.equal((await call("POST", "/v1/documents", { key, form: form("certificate", "x.exe") })).body.error.code, "unsupported_type");
+const idem = { "idempotency-key": `k-${run}` };
+const d1 = await call("POST", "/v1/documents", { key, form: form("certificate"), headers: idem });
+assert.equal(d1.status, 201, JSON.stringify(d1.body));
+const d2 = await call("POST", "/v1/documents", { key, form: form("certificate"), headers: idem });
+assert.deepEqual([d2.status, d2.body.id], [200, d1.body.id]);
+st = (await call("GET", "/v1/onboarding", { key })).body;
+assert.deepEqual(st.documents, [{ id: d1.body.id, kind: "certificate", name: "iso-9001.pdf" }]);
+assert.equal(st.next.call, "POST /v1/signup/verify");
+
+// verify with the key
+assert.equal((await call("POST", "/v1/signup/verify", { key, json: { code: "12345" } })).body.error.code, "invalid_code");
+const wrong = String((Number(codeFor(email)) + 1) % 1e6).padStart(6, "0");
+assert.equal((await call("POST", "/v1/signup/verify", { key, json: { code: wrong } })).body.error.code, "invalid_code");
+const v = await call("POST", "/v1/signup/verify", { key, json: { code: codeFor(email) } });
+assert.deepEqual([v.status, v.body.claimed, v.body.next], [200, true, null]);
+
+// known email: 409 + code; verify without a key → new key, old key revoked
+const again = await call("POST", "/v1/signup", { json: { email, company: "Nordwind GmbH" } });
+assert.deepEqual([again.status, again.body.error.code], [409, "email_taken"]);
+const nk = await call("POST", "/v1/signup/verify", { json: { code: codeFor(email) } });
+assert.equal(nk.status, 201, JSON.stringify(nk.body));
+assert.equal((await call("GET", "/v1/onboarding", { key })).status, 401, "old key revoked");
+assert.equal((await call("GET", "/v1/onboarding", { key: nk.body.key })).body.complete, true);
+
+// another org sees none of it
+const other = (await call("POST", "/v1/signup", { json: { email: `ceo+${run}@other.example`, company: "Other" } })).body.key;
+st = (await call("GET", "/v1/onboarding", { key: other })).body;
+assert.deepEqual([st.documents.length, st.progress.done], [0, 0]);
+
+// signup rate limit: 5 per hour per IP (4 used above)
+const limited = await call("POST", "/v1/signup", { json: { email: `x+${run}@x.example`, company: "X" } });
+assert.equal(limited.status, 201);
+const r = await call("POST", "/v1/signup", { json: { email: `y+${run}@x.example`, company: "Y" } });
+assert.deepEqual([r.status, r.body.error.code, r.body.error.retryable], [429, "rate_limited", true]);
+assert.ok(r.body.error.retry_after > 0);
+
+server.close();
+console.log("ok");

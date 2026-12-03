@@ -94,4 +94,5 @@ Shape: `{"error":{"code","message","next","retryable","retry_after"}}`. Do what 
 | `invalid_section` | unknown section id or empty content |
 | `too_large`, `unsupported_type` | files up to 20 MB: PDF, DOCX, XLSX, PNG, JPG, MD, TXT |
 | `not_claimed` | confirm the email first (step 5) |
+| `invalid_code`, `code_expired` | wrong code, or a new one was emailed: ask your user again |
 | `rate_limited` | wait `retry_after` seconds |

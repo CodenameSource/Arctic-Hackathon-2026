@@ -1,0 +1,284 @@
+// Tendora API, onboarding part (#4): `node api/server.ts`. Contract: docs/onboarding.md; agent guide: app/public/setup.md.
+//   GET  /setup.md                      the guide, with this server as the API base
+//   POST /v1/signup                     → tnd_ key at once, account unclaimed for 7 days, 6-digit code emailed
+//   POST /v1/signup/verify              claim with the code (bearer), or get a new key with it (no bearer)
+//   GET  /v1/onboarding                 status from profile.md + documents
+//   PUT  /v1/profile/sections/{id}      one `## <id>` block of profile.md, revision-checked
+//   POST /v1/documents                  multipart file + kind, Idempotency-Key
+import { createServer } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { extname, join } from "node:path";
+import { SECTIONS, parse, revision, setSection, status } from "./onboarding.ts";
+import * as db from "./db.ts";
+
+const env = process.env;
+const SETUP = join(import.meta.dirname, "..", "app", "public", "setup.md");
+const DAY = 86_400_000, CODE_TTL = 10 * 60_000, CODE_TRIES = 5;
+const MAX_FILE = 20 * 1024 * 1024;
+const KINDS = ["certificate", "annual_report", "register_extract", "insurance", "reference_letter", "other"];
+const TYPES: Record<string, string> = {
+  ".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+  ".md": "text/markdown", ".txt": "text/plain",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+};
+
+class ApiError extends Error {
+  status: number; code: string; next: string | null; retryable: boolean; retry_after: number | null;
+  constructor(status: number, code: string, message: string, next: string | null = null, retryable = false, retry_after: number | null = null) {
+    super(message);
+    Object.assign(this, { status, code, next, retryable, retry_after });
+  }
+}
+type Reply = [number, unknown, Record<string, string>?];
+const log = (o: object) => console.log(JSON.stringify({ t: new Date().toISOString(), ...o }));
+const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+const iso = (ms: number) => new Date(ms).toISOString();
+const newKey = () => `tnd_${randomBytes(32).toString("base64url")}`;
+const unauthorized = (msg = "Missing or unknown API key.") =>
+  new ApiError(401, "unauthorized", msg, "Read /setup.md and start at step 1 (POST /v1/signup).");
+const bad = (code: string, msg: string, next: string | null = null) => new ApiError(400, code, msg, next);
+
+// ── email ── ponytail: no email provider yet; mail goes to the server log (and `outbox` for the check). Add Resend or SMTP here.
+export const outbox: { to: string; subject: string; text: string }[] = [];
+function mail(to: string, subject: string, text: string) {
+  outbox.push({ to, subject, text });
+  log({ mail: to, subject, text });
+}
+
+// ── rate limits ── ponytail: in memory, one process; behind a proxy key on X-Forwarded-For
+const hits = new Map<string, number[]>();
+function rateLimit(bucket: string, ip: string, perHour: number) {
+  const now = Date.now(), recent = (hits.get(bucket + ip) ?? []).filter((t) => t > now - 3600_000);
+  if (recent.length >= perHour) {
+    const wait = Math.ceil((recent[0] + 3600_000 - now) / 1000);
+    throw new ApiError(429, "rate_limited", "Too many requests.", `Wait ${wait} seconds, then retry.`, true, wait);
+  }
+  hits.set(bucket + ip, [...recent, now]);
+}
+
+// One profile write per org at a time: sections share profile.md. ponytail: per process; one API instance for now
+const queues = new Map<string, Promise<unknown>>();
+function serial<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const next = (queues.get(key) ?? Promise.resolve()).catch(() => {}).then(fn);
+  queues.set(key, next);
+  next.finally(() => queues.get(key) === next && queues.delete(key)).catch(() => {});
+  return next;
+}
+
+async function body(req: IncomingMessage, limit: number): Promise<Buffer> {
+  if (Number(req.headers["content-length"] ?? 0) > limit) throw new ApiError(413, "too_large", `Body over ${limit} bytes.`);
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const c of req) if ((size += c.length) > limit) throw new ApiError(413, "too_large", `Body over ${limit} bytes.`); else chunks.push(c);
+  return Buffer.concat(chunks);
+}
+async function json(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const raw = (await body(req, 64_000)).toString("utf8");
+  try { const v = JSON.parse(raw || "{}"); if (v && typeof v === "object") return v; } catch {}
+  throw bad("invalid_request", "Body must be a JSON object.");
+}
+
+// ── auth ──
+type Org = db.Row;
+async function auth(req: IncomingMessage): Promise<Org> {
+  const m = (req.headers.authorization ?? "").match(/^Bearer (tnd_[\w-]{20,100})$/);
+  if (!m) throw unauthorized();
+  const [k] = await db.select("api_keys", `key_hash=eq.${sha(m[1])}&revoked_at=is.null&select=org:orgs(*)`);
+  if (!k) throw unauthorized();
+  if (!k.org.claimed_at && Date.parse(k.org.expires_at) < Date.now()) throw unauthorized("This unclaimed account expired after 7 days.");
+  return k.org;
+}
+
+async function issueCode(org: Org) {
+  const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+  await db.update("orgs", `id=eq.${org.id}`, { code_hash: sha(code), code_expires_at: iso(Date.now() + CODE_TTL), code_tries: 0 });
+  mail(org.email, `Your Tendora code: ${code}`,
+    `Your agent is setting up ${org.name} on Tendora. Give it this code to confirm the account is yours: ${code}\nValid 10 minutes. Didn't ask for this? Ignore this email.`);
+}
+
+/** Throws unless `code` is the org's current code; an expired or exhausted code is replaced by a new one. */
+async function checkCode(org: Org, code: string) {
+  if (!org.code_hash || Date.parse(org.code_expires_at) < Date.now() || org.code_tries >= CODE_TRIES) {
+    await issueCode(org);
+    throw new ApiError(400, "code_expired", "The code expired or had too many tries. We emailed a new one.", "Ask your user for the new 6-digit code, then retry.", true);
+  }
+  if (org.code_hash !== sha(code)) {
+    await db.update("orgs", `id=eq.${org.id}`, { code_tries: org.code_tries + 1 });
+    throw new ApiError(400, "invalid_code", `Wrong code; ${CODE_TRIES - org.code_tries - 1} tries left.`, "Check the code with your user, then retry.", true);
+  }
+}
+
+async function orgStatus(org: Org) {
+  const [md, docs] = await Promise.all([
+    db.readFile(org.id, "profile.md"),
+    db.select("documents", `org_id=eq.${org.id}&select=id,kind,name&order=created_at`),
+  ]);
+  const s = status(md ?? "", docs as { id: string; kind: string; name: string }[], !!org.claimed_at);
+  if (s.complete && !org.search_started_at) onComplete(org).catch((e) => log({ org: org.id, onComplete: String(e) }));
+  return s;
+}
+
+/** First complete profile: the org agent's first search (#8 / #22) and a login link for the platform. Runs once per org. */
+async function onComplete(org: Org) {
+  const [first] = await db.update("orgs", `id=eq.${org.id}&search_started_at=is.null`, { search_started_at: iso(Date.now()) });
+  if (!first) return;
+  if (env.AGENT_API_URL) {
+    const r = await fetch(`${env.AGENT_API_URL}/agent/runs`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(env.AGENT_API_KEY ? { authorization: `Bearer ${env.AGENT_API_KEY}` } : {}) },
+      body: JSON.stringify({ org: org.id, job: "search" }),
+    });
+    log({ org: org.id, search: r.status, run: await r.text() });
+  } else log({ org: org.id, search: "skipped: AGENT_API_URL not set" });
+  await db.sendMagicLink(org.email, env.APP_URL);
+  log({ org: org.id, magicLink: org.email });
+}
+
+export async function route(req: IncomingMessage): Promise<Reply> {
+  const url = new URL(req.url ?? "/", "http://x");
+  const p = url.pathname, m = req.method, ip = req.socket.remoteAddress ?? "";
+
+  if (m === "GET" && p === "/healthz") return [200, { ok: true }];
+
+  if (m === "GET" && p === "/setup.md") {
+    const base = env.PUBLIC_API_URL ?? `http://${req.headers.host}`;
+    log({ setup: url.searchParams.get("via") ?? "direct" });
+    return [200, readFileSync(SETUP, "utf8").replaceAll("https://api.tendora.app", base), { "content-type": "text/markdown; charset=utf-8" }];
+  }
+
+  if (m === "POST" && p === "/v1/signup") {
+    rateLimit("signup", ip, Number(env.SIGNUPS_PER_HOUR ?? 5));
+    const b = await json(req);
+    const email = String(b.email ?? "").trim().toLowerCase(), company = String(b.company ?? "").trim(), website = String(b.website ?? "").trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) throw bad("invalid_request", "email must be an email address.", "Ask your user for their work email.");
+    if (!company || company.length > 120 || /[\r\n]/.test(company)) throw bad("invalid_request", "company is required (one line, up to 120 characters).");
+    if (website && (!/^https?:\/\/\S+$/.test(website) || website.length > 200)) throw bad("invalid_request", "website must be an http(s) URL.");
+    const [taken] = await db.select("orgs", `email=eq.${db.q(email)}&select=*`);
+    if (taken) {
+      await issueCode(taken);
+      throw new ApiError(409, "email_taken", `${email} already has an account. We emailed it a 6-digit code.`,
+        "Ask your user for the code, then POST /v1/signup/verify {\"code\"} without a key in the header: you get a new key.");
+    }
+    const expires = iso(Date.now() + 7 * DAY);
+    const org = await db.insert("orgs", { name: company, email, website: website || null, expires_at: expires });
+    const key = newKey();
+    await db.insert("api_keys", { org_id: org.id, key_hash: sha(key), prefix: key.slice(0, 12) });
+    await issueCode(org);
+    log({ signup: org.id });
+    return [201, {
+      key, claimed: false, expires_at: expires,
+      message_for_user: `Tendora account created for ${company}. Tendora emailed a 6-digit code to ${email}: tell me the code when you have it, so the account becomes yours. Until then it works for 7 days.`,
+      next: { call: "GET /v1/onboarding", say: "Save the key to a file (never print it), then read the status." },
+    }];
+  }
+
+  if (m === "POST" && p === "/v1/signup/verify") {
+    const b = await json(req);
+    const code = String(b.code ?? "").trim();
+    if (!/^\d{6}$/.test(code)) throw bad("invalid_code", "code must be the 6 digits from the email.", "Ask your user for the code.");
+    if (req.headers.authorization) {
+      const org = await auth(req);
+      if (!org.claimed_at) {
+        await checkCode(org, code);
+        org.claimed_at = iso(Date.now());
+        await db.update("orgs", `id=eq.${org.id}`, { claimed_at: org.claimed_at, expires_at: null, code_hash: null, code_expires_at: null });
+        log({ claimed: org.id });
+      }
+      return [200, { claimed: true, next: (await orgStatus(org)).next }];
+    }
+    // No key: lost key, or email_taken. The code alone identifies the org.
+    rateLimit("verify", ip, 10);
+    const [org, other] = await db.select("orgs", `code_hash=eq.${sha(code)}&select=*`);
+    if (!org || other) throw bad("invalid_code", "Unknown code.", "Check the code with your user. Older than 10 minutes? POST /v1/signup again with the same email for a new one.");
+    await checkCode(org, code);
+    const now = iso(Date.now()), key = newKey();
+    await db.update("orgs", `id=eq.${org.id}`, { claimed_at: org.claimed_at ?? now, expires_at: null, code_hash: null, code_expires_at: null });
+    await db.update("api_keys", `org_id=eq.${org.id}&revoked_at=is.null`, { revoked_at: now });
+    await db.insert("api_keys", { org_id: org.id, key_hash: sha(key), prefix: key.slice(0, 12) });
+    log({ claimed: org.id, newKey: true });
+    return [201, { key, claimed: true, next: { call: "GET /v1/onboarding", say: "Save the new key; older keys no longer work." } }];
+  }
+
+  const org = await auth(req);
+
+  if (m === "GET" && p === "/v1/onboarding") return [200, await orgStatus(org)];
+
+  const sec = p.match(/^\/v1\/profile\/sections\/([^/]+)$/);
+  if (m === "PUT" && sec) {
+    const id = decodeURIComponent(sec[1]);
+    if (!SECTIONS.some((s) => s.id === id)) throw bad("invalid_section", `Unknown section ${id}.`, `Use one of: ${SECTIONS.map((s) => s.id).join(", ")}.`);
+    const b = await json(req);
+    const content = typeof b.content === "string" ? b.content.trim() : "";
+    if (!content) throw bad("invalid_section", "content must be non-empty markdown.");
+    if (content.length > 20_000) throw bad("invalid_section", "content is over 20,000 characters.", "Shorten it; link documents instead of pasting them.");
+    if (/^##? /m.test(content)) throw bad("invalid_section", "Headings inside a section start at ###.", "Turn # and ## headings into ###, then resend.");
+    const given = b.revision ?? null;
+    return serial(org.id, async (): Promise<Reply> => {
+      const md = (await db.readFile(org.id, "profile.md")) ?? "";
+      const current = parse(md).sections.get(id) || null;
+      if (current !== content) { // resending the same content is a no-op, whatever the revision
+        if (given !== (current && revision(current)))
+          throw new ApiError(409, "revision_mismatch", current ? "The section changed since you read it." : "The section is new: send revision null.",
+            "GET /v1/onboarding, take this section's revision, and resend.", true);
+        await db.writeFile(org.id, "profile.md", setSection(md, id, content));
+        log({ org: org.id, section: id, chars: content.length });
+      }
+      return [200, { id, revision: revision(content), next: (await orgStatus(org)).next }];
+    });
+  }
+
+  if (m === "POST" && p === "/v1/documents") {
+    const idem = String(req.headers["idempotency-key"] ?? "").slice(0, 200) || null;
+    if (idem) {
+      const [seen] = await db.select("documents", `org_id=eq.${org.id}&idempotency_key=eq.${db.q(idem)}&select=id,path,kind`);
+      if (seen) return [200, seen];
+    }
+    const type = req.headers["content-type"] ?? "";
+    if (!type.startsWith("multipart/form-data")) throw bad("invalid_request", "Send multipart/form-data with fields file and kind.");
+    const raw = await body(req, MAX_FILE + 64_000);
+    let form: FormData;
+    try { form = await new Response(raw, { headers: { "content-type": type } }).formData(); } catch { throw bad("invalid_request", "Bad multipart body."); }
+    const file = form.get("file"), kind = String(form.get("kind") ?? "other");
+    if (!(file instanceof File)) throw bad("invalid_request", "Field file is required.");
+    if (!KINDS.includes(kind)) throw bad("invalid_request", `kind must be one of ${KINDS.join(", ")}.`);
+    const name = file.name.replace(/^.*[\\/]/, "").replace(/[^\p{L}\p{N}._ ()-]+/gu, "_").replace(/^\.+/, "").slice(-120) || "file";
+    const ext = extname(name).toLowerCase();
+    if (!TYPES[ext]) throw new ApiError(415, "unsupported_type", `${ext || "No extension"}: not allowed.`, "Send PDF, DOCX, XLSX, PNG, JPG, MD or TXT.");
+    if (file.size > MAX_FILE) throw new ApiError(413, "too_large", "Files up to 20 MB.");
+    const id = randomUUID(), path = `documents/${id}/${name}`;
+    await db.writeFile(org.id, path, file, TYPES[ext]);
+    await db.insert("documents", { id, org_id: org.id, path, kind, name, size: file.size, idempotency_key: idem });
+    log({ org: org.id, document: path, kind });
+    return [201, { id, path, kind }];
+  }
+
+  throw new ApiError(404, "not_found", `${m} ${p} does not exist.`, "See /setup.md for the calls.");
+}
+
+export function handler(req: IncomingMessage, res: ServerResponse) {
+  // CORS for the platform UI (#9): bearer keys, no cookies.
+  res.setHeader("access-control-allow-origin", "*");
+  res.setHeader("access-control-allow-headers", "authorization, content-type, idempotency-key");
+  res.setHeader("access-control-allow-methods", "GET, PUT, POST, OPTIONS");
+  if (req.method === "OPTIONS") return void res.writeHead(204).end();
+  if (env.LOG_REQUESTS) res.on("finish", () => log({ req: `${req.method} ${req.url}`, status: res.statusCode }));
+  route(req)
+    .then(([code, data, headers]) => {
+      res.writeHead(code, headers ?? { "content-type": "application/json" }).end(typeof data === "string" ? data : JSON.stringify(data));
+    })
+    .catch((e) => {
+      const err = e instanceof ApiError ? e : new ApiError(500, "server_error", "Something went wrong on our side.", "Retry in a minute.", true, 60);
+      if (err.status === 500) log({ error: String(e), path: req.url });
+      req.resume(); // drain an unread body so the client sees the error
+      const { code, message, next, retryable, retry_after } = err;
+      res.writeHead(err.status, { "content-type": "application/json" }).end(JSON.stringify({ error: { code, message, next, retryable, retry_after } }));
+    });
+}
+
+if (import.meta.main) {
+  const PORT = Number(env.PORT ?? 8789), HOST = env.HOST ?? "127.0.0.1";
+  createServer(handler).listen(PORT, HOST, () => log({ listening: `${HOST}:${PORT}`, supabase: env.SUPABASE_URL }));
+}

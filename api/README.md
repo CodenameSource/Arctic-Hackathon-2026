@@ -1,0 +1,22 @@
+# API: agent-first onboarding
+
+The endpoints from [docs/onboarding.md](../docs/onboarding.md) that the CEO's agent calls while following [`app/public/setup.md`](../app/public/setup.md). Node ≥ 24, no dependencies, no build step. Data goes to Supabase (#27) over REST with the secret key: tables `orgs`, `api_keys`, `documents`, files in the `org-files` bucket under `<org id>/`.
+
+```sh
+supabase start                       # local stack, applies supabase/migrations
+node api/check.ts                    # end to end against the local stack; reads its keys from `supabase status`
+SUPABASE_URL=… SUPABASE_SECRET_KEY=… node api/server.ts   # :8789; GET /setup.md serves the guide with this server as the API base
+```
+
+| Env | |
+|---|---|
+| `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | required |
+| `PUBLIC_API_URL` | base written into `/setup.md`; default: the request's host |
+| `AGENT_API_URL`, `AGENT_API_KEY` | org agent server (#22); first search on complete. Unset: skipped, logged |
+| `APP_URL` | where the magic link lands |
+| `PORT`, `HOST`, `SIGNUPS_PER_HOUR`, `LOG_REQUESTS` | 8789, 127.0.0.1, 5, off |
+
+**Not yet**
+- **Email provider:** codes go to the server log until there is one. Magic links go through Supabase Auth, which lands in Mailpit locally; the hosted project needs custom SMTP.
+- **Cleanup:** unclaimed accounts are refused after 7 days but not deleted.
+- **One process:** rate limits and the per-org write lock live in memory, so there is one API instance for now.
