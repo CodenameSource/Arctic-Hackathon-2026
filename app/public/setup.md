@@ -56,12 +56,7 @@ curl -s -X POST -H "Authorization: Bearer $(cat ~/.config/tendora/key)" \
 ```
 Check: the file appears under `documents` in the status.
 
-**5. Confirm the email.** Your user got a 6-digit code by email. Ask for it:
-```sh
-curl -s -X POST -H "Authorization: Bearer $(cat ~/.config/tendora/key)" \
-  -H 'Content-Type: application/json' -d '{"code":"123456"}' \
-  https://api.tendora.app/v1/signup/verify
-```
+**5. Confirm the email.** Crispy Tenders emailed your user a login link. Ask them to open it: that logs them in and makes the account theirs. If their email shows a 6-digit code, you can send it instead: `POST /v1/signup/verify {"code"}` with your key.
 This can wait: until it's done the account works for 7 days, but can't apply to tenders.
 Check: the status shows `claimed: true`.
 
@@ -98,12 +93,12 @@ Shape: `{"error":{"code","message","next","retryable","retry_after"}}`. Do what 
 | code | Means |
 |---|---|
 | `unauthorized` | no key or a wrong one: start at step 1 |
-| `email_taken` | this email has an account: a code was sent, continue at step 5 without a key in the header |
+| `email_taken` | this email has an account: we emailed it a login link. Your user logs in and creates a key for you under Settings → API keys |
 | `revision_mismatch` | the section changed: read the status, use the new `revision` |
 | `invalid_section` | unknown section id or empty content |
 | `too_large`, `unsupported_type` | files up to 20 MB: PDF, DOCX, XLSX, PNG, JPG, MD, TXT |
 | `not_claimed` | confirm the email first (step 5) |
-| `invalid_code`, `code_expired` | wrong code, or a new one was emailed: ask your user again |
+| `invalid_code` | wrong or expired code: ask your user to open the login link instead |
 | `rate_limited` | wait `retry_after` seconds |
 | `whatsapp_unavailable` | WhatsApp isn't set up on this server: skip step 7 |
 | `payment_required` | the first search is done: step 8 |

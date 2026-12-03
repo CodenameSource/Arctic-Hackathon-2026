@@ -23,7 +23,7 @@ globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
   checkouts.push(JSON.parse(String(init?.body)));
   return Response.json({ id: "ch_check", mode: "test", checkout_url: "https://creem.io/test/checkout/prod_check/ch_check" });
 }) as typeof fetch;
-const { handler, outbox } = await import("./server.ts");
+const { handler } = await import("./server.ts");
 const db = await import("./db.ts");
 const server = createServer(handler).listen(0, "127.0.0.1");
 await new Promise((r) => server.once("listening", r));
@@ -37,7 +37,8 @@ const call = async (method: string, path: string, opts: { key?: string; json?: o
   const text = await res.text();
   try { return { status: res.status, body: JSON.parse(text) }; } catch { return { status: res.status, body: text as any }; }
 };
-const codeFor = (email: string) => outbox.findLast((m) => m.to === email)!.subject.match(/\d{6}$/)![0];
+// Supabase emails the codes; .example addresses can't receive mail, so the check asks Supabase for a fresh code instead.
+const codeFor = (email: string) => db.emailCodeFor(email);
 const run = Date.now();
 
 // the guide, with this server as the API base
@@ -53,7 +54,7 @@ const key = s.body.key;
 assert.match(key, /^tnd_[\w-]{43}$/);
 assert.equal(s.body.claimed, false);
 assert.equal(s.body.next.call, "GET /v1/onboarding");
-assert.match(codeFor(email), /^\d{6}$/);
+assert.equal(s.body.emailed, false, ".example can't receive mail: the signup still works");
 
 // errors: shape, 401 points at the guide
 const no = await call("GET", "/v1/onboarding");
@@ -109,19 +110,22 @@ const d2 = await call("POST", "/v1/documents", { key, form: form("certificate"),
 assert.deepEqual([d2.status, d2.body.id], [200, d1.body.id]);
 st = (await call("GET", "/v1/onboarding", { key })).body;
 assert.deepEqual(st.documents, [{ id: d1.body.id, kind: "certificate", name: "iso-9001.pdf" }]);
-assert.equal(st.next.call, "POST /v1/signup/verify");
+assert.match(st.next.say, /login link/, "unclaimed: open the login link");
 
 // verify with the key
 assert.equal((await call("POST", "/v1/signup/verify", { key, json: { code: "12345" } })).body.error.code, "invalid_code");
-const wrong = String((Number(codeFor(email)) + 1) % 1e6).padStart(6, "0");
+const code = await codeFor(email);
+assert.match(code, /^\d{6}$/, "Supabase codes are 6 digits (mailer_otp_length)");
+const wrong = String((Number(code) + 1) % 1e6).padStart(6, "0");
 assert.equal((await call("POST", "/v1/signup/verify", { key, json: { code: wrong } })).body.error.code, "invalid_code");
-const v = await call("POST", "/v1/signup/verify", { key, json: { code: codeFor(email) } });
+const v = await call("POST", "/v1/signup/verify", { key, json: { code } });
 assert.deepEqual([v.status, v.body.claimed, v.body.next], [200, true, null]);
 
 // known email: 409 + code; verify without a key → new key, old key revoked
 const again = await call("POST", "/v1/signup", { json: { email, company: "Nordwind GmbH" } });
 assert.deepEqual([again.status, again.body.error.code], [409, "email_taken"]);
-const nk = await call("POST", "/v1/signup/verify", { json: { code: codeFor(email) } });
+assert.equal((await call("POST", "/v1/signup/verify", { json: { code: "123456" } })).body.error.code, "invalid_code", "no key: email required");
+const nk = await call("POST", "/v1/signup/verify", { json: { email, code: await codeFor(email) } });
 assert.equal(nk.status, 201, JSON.stringify(nk.body));
 assert.equal((await call("GET", "/v1/onboarding", { key })).status, 401, "old key revoked");
 assert.equal((await call("GET", "/v1/onboarding", { key: nk.body.key })).body.complete, true);
