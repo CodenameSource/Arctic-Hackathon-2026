@@ -224,7 +224,8 @@ for (const t of TENDERS) {
   const id = found?.id ?? (await call("POST", "/tenders", JSON.stringify({ title: t.title }), json)).id;
   await call("PUT", `/files/tenders/${id}/tender.md`, md);
   const deal = DEALS.find((d) => d.tenderId === slug);
-  if (deal && !found) await call("PUT", `/files/tenders/${id}/deal.json`, JSON.stringify({ stage: deal.stage, note: deal.note, applied_at: new Date().toISOString() }));
+  // straight to storage: the demo org has no plan, and Apply (deal.json) is behind the paywall
+  if (deal && !found) await db.writeFile(org.id, `tenders/${id}/deal.json`, JSON.stringify({ stage: deal.stage, note: deal.note, applied_at: new Date().toISOString() }), "application/json");
 }
 
 // Buyers: one award history per public buyer, shared by its tenders.

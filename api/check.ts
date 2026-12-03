@@ -2,6 +2,7 @@
 // signup → status → sections → documents → complete → verify, plus auth, revisions, idempotency, errors and org scoping.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHmac } from "node:crypto";
 import { createServer } from "node:http";
 
 if (!process.env.SUPABASE_SECRET_KEY) { // local stack keys are the same on every machine and not secret
@@ -11,6 +12,17 @@ if (!process.env.SUPABASE_SECRET_KEY) { // local stack keys are the same on ever
 delete process.env.AGENT_API_URL;
 process.env.WHATSAPP_NUMBER = "15550001111";
 process.env.INTERNAL_API_KEY = "internal-check-key-0123456789abcdef";
+// CREEM, stubbed: the product's price and checkouts; webhooks are signed here with the test secret.
+Object.assign(process.env, { CREEM_API_KEY: "creem_test_check", CREEM_PRODUCT_ID: "prod_check", CREEM_WEBHOOK_SECRET: "whsec_check", APP_URL: "http://localhost:5173" });
+const checkouts: any[] = [], realFetch = globalThis.fetch;
+globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+  const u = String(url);
+  if (!u.startsWith("https://test-api.creem.io/")) return realFetch(url, init);
+  assert.equal(new Headers(init?.headers).get("x-api-key"), "creem_test_check");
+  if (u.includes("/v1/products?product_id=prod_check")) return Response.json({ id: "prod_check", price: 4900, currency: "EUR", billing_period: "every-month" });
+  checkouts.push(JSON.parse(String(init?.body)));
+  return Response.json({ id: "ch_check", mode: "test", checkout_url: "https://creem.io/test/checkout/prod_check/ch_check" });
+}) as typeof fetch;
 const { handler, outbox } = await import("./server.ts");
 const db = await import("./db.ts");
 const server = createServer(handler).listen(0, "127.0.0.1");
@@ -178,6 +190,59 @@ assert.equal((await call("DELETE", "/v1/files/tenders/t1/notes.md", { key: k }))
 assert.equal((await call("DELETE", "/v1/files/tenders/t1/notes.md", { key: k })).status, 404);
 assert.equal((await call("DELETE", `/v1/files/${d1.body.path}`, { key: k })).status, 204);
 assert.deepEqual((await call("GET", "/v1/onboarding", { key: k })).body.documents, []);
+
+// billing: the first search is free; once the org has a tender, Apply (deal.json), the agent chat and WhatsApp answer 402
+assert.deepEqual((await call("GET", "/v1/onboarding", { key: k })).body.billing,
+  { status: "none", paid: false, paywall: true, price: "€49 / month", checkout: "POST /v1/billing/checkout" });
+assert.equal((await call("GET", "/v1/onboarding", { key: other })).body.billing.paywall, false, "no tender yet: free");
+const gated = async () => [
+  (await call("POST", "/v1/agent/chat", { key: k, json: { text: "hi" } })),
+  (await call("POST", "/v1/whatsapp", { key: k })),
+  { status: (await putFile(`tenders/${tender.id}/deal.json`, '{"stage":"preparing"}')).status, body: null },
+];
+for (const r of await gated()) assert.equal(r.status, 402, JSON.stringify(r.body));
+const paywalled = (await gated())[0].body.error;
+assert.equal(paywalled.code, "payment_required");
+assert.match(paywalled.next, /POST \/v1\/billing\/checkout/);
+assert.equal((await call("POST", "/v1/whatsapp", { key: other })).status, 201, "free before the first tender");
+// checkout: for the org, back to the app
+delete process.env.CREEM_API_KEY;
+assert.equal((await call("POST", "/v1/billing/checkout", { key: k })).body.error.code, "billing_unavailable");
+assert.equal((await call("GET", "/v1/onboarding", { key: k })).body.billing.checkout, null);
+process.env.CREEM_API_KEY = "creem_test_check";
+const co = await call("POST", "/v1/billing/checkout", { key: k });
+assert.equal(co.status, 201, JSON.stringify(co.body));
+assert.equal(co.body.checkout_url, "https://creem.io/test/checkout/prod_check/ch_check");
+assert.match(co.body.message_for_user, /€49 \/ month/);
+assert.deepEqual([checkouts[0].product_id, checkouts[0].request_id, checkouts[0].customer.email, checkouts[0].success_url],
+  ["prod_check", org.id, email, "http://localhost:5173/?checkout=returned"]);
+// webhook: signed over the raw body; the org's plan follows the newest event
+const hook = (event: object, sig?: string) => {
+  const raw = JSON.stringify(event, null, 2);
+  return fetch(`${API}/webhooks/creem`, { method: "POST", headers: { "creem-signature": sig ?? createHmac("sha256", "whsec_check").update(raw).digest("hex") }, body: raw });
+};
+const sub = (status: string, at: number, product = "prod_check") =>
+  ({ id: `sub_${run}`, status, product: { id: product }, customer: { id: `cust_${run}` }, metadata: { org_id: org.id }, updated_at: new Date(at).toISOString() });
+const completed = { id: "evt_1", eventType: "checkout.completed", created_at: run, object: { request_id: org.id, product: { id: "prod_check" }, customer: { id: `cust_${run}` }, subscription: sub("active", run) } };
+assert.equal((await hook(completed, "0".repeat(64))).status, 401, "wrong signature");
+assert.equal((await hook(completed, "nope")).status, 401);
+assert.equal((await hook({ ...completed, object: { ...completed.object, product: { id: "prod_other" }, subscription: sub("active", run, "prod_other") } })).status, 200);
+assert.equal((await call("GET", "/v1/onboarding", { key: k })).body.billing.paid, false, "other product ignored");
+assert.equal((await hook(completed)).status, 200);
+assert.equal((await hook(completed)).status, 200, "a retried delivery is harmless");
+assert.deepEqual((await call("GET", "/v1/onboarding", { key: k })).body.billing,
+  { status: "active", paid: true, paywall: false, price: "€49 / month", checkout: "POST /v1/billing/checkout" });
+assert.equal((await call("POST", "/v1/billing/checkout", { key: k })).body.error.code, "already_subscribed");
+// paid: the same calls pass the gate (the chat then finds no agent here)
+assert.equal((await call("POST", "/v1/agent/chat", { key: k, json: { text: "hi" } })).body.error.code, "agent_offline");
+assert.equal((await putFile(`tenders/${tender.id}/deal.json`, '{"stage":"preparing"}')).status, 200);
+// canceled → gated again; an older event doesn't undo it; a newer one does
+await hook({ id: "evt_2", eventType: "subscription.canceled", created_at: run + 2000, object: sub("canceled", run + 2000) });
+assert.equal((await call("POST", "/v1/whatsapp", { key: k })).status, 402);
+await hook({ id: "evt_3", eventType: "subscription.paid", created_at: run + 1000, object: sub("active", run + 1000) });
+assert.equal((await call("GET", "/v1/onboarding", { key: k })).body.billing.status, "canceled", "stale event ignored");
+await hook({ id: "evt_4", eventType: "subscription.active", created_at: run + 3000, object: sub("active", run + 3000) });
+assert.equal((await call("GET", "/v1/onboarding", { key: k })).body.billing.paid, true);
 
 // WhatsApp: a one-time link; the phone that sends its code is linked; the bridge resolves phone → org
 const phone = String(4900000000000 + (run % 1e9));

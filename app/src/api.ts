@@ -18,6 +18,12 @@ export function takeLoginFromUrl() {
   }
 }
 
+/** Back from CREEM checkout (?checkout=returned, no hash): to the page the user left. */
+export function takeCheckoutReturn() {
+  if (new URLSearchParams(window.location.search).has("checkout") && !window.location.hash)
+    history.replaceState(null, "", window.location.pathname + window.location.search + "#" + (sessionStorage.getItem("ct.back") ?? "/settings"))
+}
+
 const load = (): Session | null => { try { return JSON.parse(localStorage.getItem(KEY) ?? "null") } catch { return null } }
 const save = (s: Session) => localStorage.setItem(KEY, JSON.stringify(s))
 export const loggedIn = () => !!load()
@@ -49,6 +55,7 @@ export async function api<T = any>(path: string, init: { method?: string; json?:
   let r = await send(s)
   if (r.status === 401 && s) { s = await refresh(s); if (s) r = await send(s) }
   if (r.status === 401 && path !== "/v1/login") { localStorage.removeItem(KEY); window.location.hash = "/start" }
+  if (r.status === 402) window.dispatchEvent(new Event("paywall")) // the store opens the plan dialog
   if (r.status === 204) return undefined as T
   const text = await r.text()
   const body = (() => { try { return JSON.parse(text) } catch { return text } })()

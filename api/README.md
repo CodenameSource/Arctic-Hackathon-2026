@@ -15,10 +15,11 @@ SUPABASE_URL=… SUPABASE_SECRET_KEY=… node api/server.ts   # :8789; GET /setu
 | `AGENT_API_URL`, `AGENT_API_KEY` | org agent server (#22); first search on complete, tried 3 times over 35 s. If the agent never takes it, the next status read starts over (and sends another login link). Unset: skipped, logged |
 | `APP_URL` | where the magic link lands |
 | `WHATSAPP_NUMBER` | our WhatsApp number, digits (`15552044034`); unset: `POST /v1/whatsapp` answers `whatsapp_unavailable` |
+| `CREEM_API_KEY`, `CREEM_PRODUCT_ID`, `CREEM_WEBHOOK_SECRET` | the plan ([architecture.md](../docs/architecture.md#creem-test-mode)); unset: `POST /v1/billing/checkout` answers `billing_unavailable` |
 | `INTERNAL_API_KEY` | org agents and the WhatsApp bridge (`POST /internal/whatsapp`): this key + `X-Org-Id` act as that org. At least 32 characters; unset: disabled |
 | `PORT`, `HOST`, `SIGNUPS_PER_HOUR`, `LOG_REQUESTS` | 8789, 127.0.0.1, 5, off |
 
-The app (`app/`, `npm run dev`) mounts this server on its own origin. Browser logins: `POST /v1/login {email}` sends a Supabase magic link to an org's signup email; the session's access token is then the bearer (refresh: `POST /v1/session/refresh`). `GET /v1/tenders` returns every tender with its `deal.json`, `/v1/keys` lists, creates and revokes keys, `POST /v1/agent/chat {text}` forwards one turn to the org agent. `node api/seed.ts <email>` writes the Verda demo org and prints a login link.
+The app (`app/`, `npm run dev`) mounts this server on its own origin. Browser logins: `POST /v1/login {email}` sends a Supabase magic link to an org's signup email; the session's access token is then the bearer (refresh: `POST /v1/session/refresh`). `GET /v1/tenders` returns every tender with its `deal.json`, `/v1/keys` lists, creates and revokes keys, `POST /v1/agent/chat {text}` forwards one turn to the org agent. After the first search, Apply, the agent chat and WhatsApp need a plan (`402 payment_required` → `POST /v1/billing/checkout`; `POST /webhooks/creem` sets it). `node api/seed.ts <email>` writes the Verda demo org and prints a login link.
 
 **Not yet**
 - **Email provider:** codes go to the server log until there is one. Magic links go through Supabase Auth, which lands in Mailpit locally; the hosted project needs custom SMTP.

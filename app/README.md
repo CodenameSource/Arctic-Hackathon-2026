@@ -1,6 +1,6 @@
 # Crispy Tenders app (UI)
 
-The platform screens on the design system (`../design`), on live data: `npm run dev` mounts the API (`../api`, `/v1/*` and `/setup.md`) on the app's own origin, against the Supabase project in the root `.env`. Its local server also supports [CREEM test-mode billing](../docs/architecture.md#creem-test-mode).
+The platform screens on the design system (`../design`), on live data: `npm run dev` mounts the API (`../api`, `/v1/*` and `/setup.md`) on the app's own origin, against the Supabase project in the root `.env`. After the first search, Apply, "Ask agent" and WhatsApp open the plan dialog ([CREEM](../docs/architecture.md#creem-test-mode)).
 
 ```sh
 cp .env.example .env        # repo root; SUPABASE_SECRET_KEY and INTERNAL_API_KEY from a teammate
@@ -22,7 +22,7 @@ Elsewhere: `npm run build` and serve `dist/` with `VITE_API_URL` pointing at the
 | `#/tenders/{id}` | one tender: requirements, apply, people, source |
 | `#/deals` | Kanban: preparing, submitted, won, lost |
 | `#/profile` | company profile as markdown files, search terms |
-| `#/settings` | plan (CREEM), WhatsApp (open chat or scan QR; `VITE_WHATSAPP_NUMBER`), API keys |
+| `#/settings` | plan (the org's CREEM status), WhatsApp (open chat or scan QR; `VITE_WHATSAPP_NUMBER`), API keys |
 
 ## Where things live
 | File | Holds |

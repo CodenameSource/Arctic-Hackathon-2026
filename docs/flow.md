@@ -56,9 +56,9 @@ The agent runs in the background and keeps the CEO in the loop.
 - Lost deals stay visible.
 
 ## Settings
-- In the Crispy Tenders app, open **Settings → Plan** and select **Start test checkout** to open CREEM's hosted subscription checkout.
-- After a test payment, CREEM returns you to Settings. The page shows **Awaiting confirmation** until a verified webhook supplies the subscription status, then updates automatically.
-- The prototype tracks one test subscription per browser session. See [CREEM test-mode setup](architecture.md#creem-test-mode).
+- The first search is free. After it, **Apply**, **Ask agent** and WhatsApp open the plan dialog; **Continue to checkout** opens CREEM's hosted checkout.
+- Back from CREEM, the app shows **Activating** until the verified webhook has set the org's plan, then returns to where you were (the Apply dialog keeps what you typed).
+- Settings → Plan shows the org's status. Agents get `402 payment_required` and `POST /v1/billing/checkout`. See [CREEM test mode](architecture.md#creem-test-mode).
 - WhatsApp number for alerts
 
 ## Open

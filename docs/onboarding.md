@@ -24,6 +24,7 @@ Three human touches. Nothing waits on email: the code can come any time within 7
 | `POST /v1/documents` multipart `file`, `kind` + `Idempotency-Key` | `201 {id, path, kind}`; same key again: `200`, same document |
 | `POST /v1/whatsapp` | `201 {link, expires_at, whatsapp, message_for_user, next}`: a `wa.me` link with a one-time code, valid 15 minutes |
 | `DELETE /v1/whatsapp` | `200 {whatsapp: null}` |
+| `POST /v1/billing/checkout` | `201 {checkout_url, message_for_user, next}`: CREEM checkout for the plan. After the first search, Apply, the agent chat and WhatsApp answer `402 payment_required` until it is paid ([architecture.md](architecture.md#creem-test-mode)) |
 
 **WhatsApp:** the phone that sends `link <code>` to our number is linked to the org (`orgs.whatsapp`), so nobody can claim a number they don't hold. One phone, one org: a new link moves it. The status shows `whatsapp`. The bridge asks `POST /internal/whatsapp {phone, text}` with `INTERNAL_API_KEY` → `{org, name, linked}`, or `404 not_linked`.
 

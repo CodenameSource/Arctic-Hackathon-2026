@@ -31,28 +31,23 @@ WhatsApp chat ─ provider ─┤
 - `GET /tenders`, `GET /tenders/{id}`: matches with fit, deadline, requirements
 - `POST /tenders/{id}/apply`, `GET /deals`, `PATCH /deals/{id}`: applications and open deals
 - Webhooks in: `/webhooks/creem`, `/webhooks/keenable`, `/webhooks/whatsapp`
+- Billing: `POST /v1/billing/checkout`; paid actions answer `402 payment_required` after the first search. See [CREEM test mode](#creem-test-mode)
 
 ## CREEM test mode
 
-Crispy Tenders' product app serves Settings at `/#/settings`. Its Vite development and preview servers mount `POST /api/billing/checkout`, `GET /api/billing/status`, and `POST /webhooks/creem` from the repository's `server/` directory. Checkout uses CREEM's test API with a server-selected recurring product. Settings reads the status from the server. A successful redirect only brings the browser back to Settings.
+One plan, one CREEM subscription per org. The API owns billing (`api/server.ts`); the price comes from the CREEM product.
 
-The server verifies `creem-signature` over the raw body before reading the event. `checkout.completed` links the server's checkout request to the subscription, and subscription events update its status using the provider's timestamps. The checkout request and subscription are stored in memory under a server-issued, anonymous HttpOnly browser session. Use the same browser and leave the server running during the demo. Account-linked persistence and subscription-based access checks belong with the future app backend.
+**Paywall rule** (`paywall()` in `api/server.ts`): the first search is free. Once the org has a tender, these need a paid plan (`active`, `trialing`, `scheduled_cancel`): Apply (writing `tenders/<id>/deal.json`), `POST /v1/agent/chat`, `POST /v1/whatsapp`, and chats through the WhatsApp bridge. Browsing tenders, the profile and Settings stay free. Our own org agent (internal key) is never gated. Otherwise: `402 payment_required`, `next` → `POST /v1/billing/checkout`.
 
-1. In a CREEM **test** store, create a recurring product and get its `prod_…` ID and `creem_test_…` API key. Forward test events with the [CREEM CLI](https://docs.creem.io/code/cli#local-webhooks) using `creem listen --forward-to http://localhost:5173/webhooks/creem`, or register a public HTTPS URL for `/webhooks/creem` in **Developers → Webhooks**. Copy that endpoint's signing secret. Forward `checkout.completed` and the `subscription.*` lifecycle events.
-2. Copy the repository's `.env.example` to `.env.local` at the repository root and set these server-only variables. Run `npm ci` and `npm run dev` from `app`. Use the same app origin in the browser as `CREEM_APP_URL`.
+- `POST /v1/billing/checkout` → `201 {checkout_url, message_for_user, next}`: a CREEM checkout for the caller's org (`request_id` = org id), back to `APP_URL/?checkout=returned`.
+- `POST /webhooks/creem`: `creem-signature` (HMAC-SHA256 of the raw body) is checked first. `checkout.completed` and `subscription.*` set `orgs.plan_status`, `creem_subscription_id`, `creem_customer_id`, `plan_updated_at`; older events are ignored.
+- `GET /v1/onboarding` → `billing: {status, paid, paywall, price, checkout}`; `checkout` is `null` while CREEM isn't configured.
 
-   ```dotenv
-   CREEM_API_KEY=creem_test_...
-   CREEM_PRODUCT_ID=prod_...
-   CREEM_WEBHOOK_SECRET=...
-   CREEM_APP_URL=http://localhost:5173
-   ```
+The app opens one dialog on a paid action, sends the user to CREEM, and on the return shows Activating until the webhook has landed, then returns to the page they left (the Apply draft survives in `sessionStorage`).
 
-3. Open `http://localhost:5173/#/settings`, start checkout, and complete it with a [CREEM test card](https://docs.creem.io/getting-started/test-mode). Confirm that Settings changes to **Active** after webhook delivery. A browser without the checkout session shows **No subscription**.
+**Setup.** Root `.env`: `CREEM_API_KEY` (`creem_test_…` uses `test-api.creem.io`), `CREEM_PRODUCT_ID` (a recurring product), `CREEM_WEBHOOK_SECRET`, `APP_URL`. Locally, forward webhooks without a tunnel: `creem listen --forward-to http://localhost:5173/webhooks/creem` (CREEM CLI, prints the secret). Deployed: register `https://<api host>/webhooks/creem` in CREEM → Developers → Webhooks. Pay with test card `4111 1111 1111 1111`. `node api/check.ts` covers it with CREEM stubbed.
 
-Run the local HTTP fixture with `node --test server/creem.test.mts` from the repository root. It stubs the checkout API and exercises the webhook endpoint with representative signed payloads.
-
-[CREEM checkout API](https://docs.creem.io/api-reference/endpoint/create-checkout) · [CREEM webhook guide](https://docs.creem.io/code/webhooks)
+[CREEM checkout API](https://docs.creem.io/api-reference/endpoint/create-checkout) · [CREEM webhooks](https://docs.creem.io/code/webhooks)
 
 ## Agent loop
 1. Profile changes → derive search terms → set Keenable Monitors.

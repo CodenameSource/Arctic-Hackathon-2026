@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -24,12 +24,15 @@ function askAgent(text: string, loading: string) {
 }
 
 export default function TenderPage({ id }: { id: string }) {
-  const { deals, apply, tenders, reload } = useStore()
+  const { deals, apply, tenders, reload, paywall, gate } = useStore()
   const t = tenders.find((x) => x.id === id)
   const [busy, setBusy] = useState<string | null>(null)
-  const [applying, setApplying] = useState(false)
-  const [contact, setContact] = useState("")      // survives Esc: lives here, not in the dialog
-  const [confirmed, setConfirmed] = useState(false)
+  // The Apply draft survives Esc (it lives here, not in the dialog) and the trip to CREEM checkout (sessionStorage).
+  const [draft] = useState(() => { try { const d = JSON.parse(sessionStorage.getItem("ct.apply") ?? "null"); return d?.id === id ? d : null } catch { return null } })
+  const [applying, setApplying] = useState<boolean>(!!draft?.open)
+  const [contact, setContact] = useState<string>(draft?.contact ?? "")
+  const [confirmed, setConfirmed] = useState<boolean>(!!draft?.confirmed)
+  useEffect(() => sessionStorage.setItem("ct.apply", JSON.stringify({ id, open: applying, contact, confirmed })), [id, applying, contact, confirmed])
 
   if (!t) return (
     <section className="ap-section">
@@ -43,12 +46,14 @@ export default function TenderPage({ id }: { id: string }) {
 
   const file = `tenders/${t.id}/tender.md`
   const act = (r: Req) => {
+    if (gate()) return
     setBusy(r.name)
     askAgent(`${r.action?.label ?? "Help with"}: the requirement "${r.name}" of the tender in ${file}. Put any document you draft in tenders/${t.id}/drafts/, update the requirement in ${file} if its state changes, and tell me in two sentences what you did or what you need from me.`,
       `${r.action?.label ?? "Asking the agent"}: ${r.name}…`)
       .then(() => reload(), () => {}).finally(() => setBusy(null))
   }
   const submit = async () => {
+    if (gate()) return
     try { await apply(t.id, contact) } catch { return }
     setApplying(false); setContact(""); setConfirmed(false)
     toast.success("Added to your deals", { action: { label: "Open deals", onClick: () => go("/deals") } })
@@ -146,7 +151,7 @@ export default function TenderPage({ id }: { id: string }) {
         </div>
       </section>
 
-      <Dialog open={applying} onOpenChange={(o) => { if (!o) setApplying(false) }}>
+      <Dialog open={applying && !paywall} onOpenChange={(o) => { if (!o) setApplying(false) }}>
         <DialogContent className="sm:max-w-md">
           <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); if (confirmed) void submit() }}>
             <DialogHeader>
