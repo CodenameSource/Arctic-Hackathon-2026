@@ -13,8 +13,9 @@ import { Submit, YES } from "./submit.ts";
 import type { RunView } from "./submit.ts";
 import { badFrontMatter, frontMatter, readOnly, withId } from "./tools.ts";
 import { BUYER_FORMAT, SUBMISSION_FORMAT, TENDER_FORMAT, applyPrompt, searchPrompt, submitPrompt, systemPrompt } from "./prompts.ts";
-import { buyerMapSchema } from "./buyer-map.ts";
-import { linkedinHeadshot } from "./profile-photo.ts";
+import { buyerMapSchema, hasNamedBuyerContact, withBuyerEvidence } from "./buyer-map.ts";
+import { linkedinHeadshot, portraitFromHtml } from "./profile-photo.ts";
+import { publicHttps } from "./public-page.ts";
 
 // paths
 assert.equal(cleanPath("profile.md"), "profile.md");
@@ -56,10 +57,42 @@ assert.ok(buyerMapSchema.safeParse(buyerMap).success);
 assert.ok(!buyerMapSchema.safeParse({ ...buyerMap, award: { ...buyerMap.award, status: "named", personId: "unknown" } }).success);
 assert.ok(!buyerMapSchema.safeParse({ ...buyerMap, projects: [{ name: "Unproven project", people: ["unknown"], source: notice }] }).success);
 assert.ok(!buyerMapSchema.safeParse({ ...buyerMap, questions: { deadline: null, channel: { label: "Questions", url: "mailto:test@example.com" } } }).success);
+const buyerPerson = {
+  id: "buyer-contact", name: "Alex Morgan", role: "Head of IT", organization: buyerMap.authority.name,
+  kind: "buyer" as const, source: notice, linkedin: null, photo: null, contact: null, experience: null, approach: null,
+};
+const supplier = { ...buyerPerson, id: "supplier-contact", name: "Sam Lee", organization: "Example supplier", kind: "partner" as const };
+const supplierOnly = buyerMapSchema.parse({
+  ...buyerMap,
+  people: [supplier, { ...buyerPerson, id: "procurement-office", kind: "clarification", name: "Zentrale Vergabestelle" }],
+  projects: [{ name: "Earlier supplier deployment", people: [supplier.id], source: notice }],
+  partners: [{ organization: supplier.organization, name: supplier.name, reason: "Managed inference",
+    checks: ["Check public-sector references"], personId: supplier.id, source: notice, contact: notice }],
+});
+const buyerEvidence = buyerMapSchema.parse({
+  ...buyerMap, people: [buyerPerson],
+  questions: { deadline: "2026-12-11", channel: notice },
+  projects: [{ name: "Buyer mailroom", people: [buyerPerson.id], source: notice }],
+});
+assert.ok(!hasNamedBuyerContact(supplierOnly));
+assert.ok(hasNamedBuyerContact(buyerEvidence));
+const combined = withBuyerEvidence(supplierOnly, buyerEvidence);
+assert.deepEqual(combined.people.map(({ id }) => id), [buyerPerson.id, supplier.id]);
+assert.deepEqual(combined.questions, buyerEvidence.questions);
+assert.deepEqual(combined.projects, [...buyerEvidence.projects, ...supplierOnly.projects]);
+assert.deepEqual(combined.partners, supplierOnly.partners);
 const portrait = "https://media.licdn.com/dms/image/v2/fixture/profile-displayphoto-shrink_200_200.png";
 assert.equal(linkedinHeadshot(`<meta content="${portrait}?a=1&amp;b=2" property="og:image">`), `${portrait}?a=1&b=2`);
 assert.equal(linkedinHeadshot('<meta property="og:image" content="https://media.licdn.com/default-share.jpg">'), undefined);
 assert.equal(linkedinHeadshot(`<meta property="og:image" content="${portrait.replace("media.licdn.com", "example.com")}">`), undefined);
+const photoPage = "https://example.com/speakers";
+assert.equal(portraitFromHtml('<img alt="Alex Morgan is the head of IT." src="/alex.jpg">', photoPage, "Alex Morgan"), "https://example.com/alex.jpg");
+assert.equal(portraitFromHtml('<article><img src="/alex.jpg"><h3>Alex Morgan</h3></article>', photoPage, "Alex Morgan"), "https://example.com/alex.jpg");
+assert.equal(portraitFromHtml('<figure><img src="/team.jpg"><figcaption>Alex Morgan, Sam Lee</figcaption></figure>', photoPage, "Alex Morgan"), undefined);
+assert.equal(portraitFromHtml('<article><img alt="Sam Lee" src="/sam.jpg"><h3>Alex Morgan</h3></article>', photoPage, "Alex Morgan"), undefined);
+assert.equal(publicHttps("https://127.0.0.1/admin"), null);
+assert.equal(publicHttps("https://192.168.0.1/secret"), null);
+assert.equal(publicHttps("http://example.com/alex.jpg"), null);
 
 // front matter
 const md = "---\nid: wrong\ntitle: X\nfit: 4\n---\n\n## Summary\nhi";

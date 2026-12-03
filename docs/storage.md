@@ -92,6 +92,8 @@ After the PR merges, its author runs `supabase db push --remote` from an up-to-d
 ### Tender people and outreach
 
 - `tenders/<id>/buyer-map.json` holds the most recent sourced authority, award role, formal questions channel, people, projects and partner leads. A paid research run reuses the org agent's existing Keenable search and fetch MCP tools and validates structured output before replacing this file. A failed refresh leaves the previous map available. The app displays only maps with `origin: "keenable"`. First viewing a tender on a paid plan starts research if no live map is stored.
+- Refreshes revisit the previous buyer-side sources. A result with no named buyer contact triggers a focused buyer research pass. If that pass finds no named contacts, the refresh keeps any previously sourced buyer contacts while updating the supplier leads.
+- For named profiles that still lack an image, the research job searches for public professional portraits separately. It stores a direct image URL and the credited source page when it finds a match.
 - The shortlist shows `sharedPartnerCheck` once above the leads. Each lead has its own `checks` list. The API reads older maps that contain a single `verify` field.
 - Optional `tenders/<id>/portraits.json` holds verified portrait crops with a credited source, the person's ID, name and organization, and normalized crop coordinates. Images are stored under that tender's `portraits/` folder. The API signs matching images for the app. A research refresh leaves the portrait files available.
 - `tenders/<id>/outreach.json` holds the org's user-recorded tracking state by person ID. The API serializes updates to the file. The research job has no write access to this file.

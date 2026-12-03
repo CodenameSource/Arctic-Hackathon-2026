@@ -69,6 +69,7 @@ function PersonPreview({ person, map }: { person: BuyerPerson; map: BuyerMap }) 
   const contact = person.contact ?? (person.approach?.kind === "partner" ? person.approach.contact
     : person.kind === "clarification" && bidChannel ? { ...bidChannel, label: "Bidder portal" } : null)
   const phone = person.contact?.phone
+  const photoSource = person.portrait?.source ?? person.photoSource
   return <Popover.Root>
     <Popover.Trigger className="bm-person-name bm-profile-trigger" openOnHover delay={180} closeDelay={100}
       aria-label={`Profile for ${person.name}`}>
@@ -103,7 +104,7 @@ function PersonPreview({ person, map }: { person: BuyerPerson; map: BuyerMap }) 
           <div className="bm-links">
             {person.kind === "buyer" && bidChannel && <Evidence source={bidChannel} quiet />}
             <Evidence source={{ ...person.source, label: "Source" }} quiet />
-            {person.portrait && <Evidence source={person.portrait.source} quiet />}
+            {photoSource && photoSource.url !== person.source.url && <Evidence source={photoSource} quiet />}
           </div>
         </Popover.Popup>
       </Popover.Positioner>
@@ -352,6 +353,7 @@ export function BuyerMapPage({ tender, model, view }: { tender: Tender; model: M
   const followUpDate = waiting ? new Date(Date.parse(waiting) + 6 * 86_400_000).toISOString() : ""
   const event = approach.kind === "event" ? approach.event : null
   const projects = map.projects.filter((project) => project.people.includes(person.id))
+  const photoSource = person.portrait?.source ?? person.photoSource
   const colleagues = map.people.filter((p) => p.id !== person.id && projects.some((project) => project.people.includes(p.id)))
   const expired = isClosed(tender)
   const checkDate = tender.deadline && followUpDate.slice(0, 10) > tender.deadline ? tender.deadline : followUpDate
@@ -365,8 +367,8 @@ export function BuyerMapPage({ tender, model, view }: { tender: Tender; model: M
     {person.experience && <p className="bm-experience">{person.experience}</p>}
     {colleagues.length > 0 && <p className="bm-experience">Shared project with {colleagues.map((p) => p.name).join(", ")}.</p>}
     <div className="bm-links bm-evidence"><LinkedIn person={person} /><SourceList sources={[
-      person.source, ...projects.map((p) => p.source), ...(person.portrait ? [person.portrait.source] : []),
-    ]} /></div>
+      person.source, ...projects.map((p) => p.source), photoSource,
+    ].filter((source) => source !== undefined)} /></div>
     {event ? <article className="bm-panel">
       <h2>{event.name}</h2>
       <p>{dateLong(event.date)} · {event.location} · {event.access}</p>
