@@ -1,13 +1,35 @@
-/* Derived values and formatting for tenders and deals. */
-import { TENDERS, TODAY, type ReqState, type Stage, type Tender } from "./data"
+/* tender.md → Tender, derived values and formatting for tenders and deals. */
+import { parse as yaml } from "yaml"
+import type { MarketId, Person, Req, ReqState, Stage, Tender } from "./data"
 
 export const go = (to: string) => { window.location.hash = to }
 
 
-export const tenderById = (id: string): Tender | undefined => TENDERS.find((t) => t.id === id)
+const list = <T,>(v: unknown): T[] => Array.isArray(v) ? v.filter((x) => x != null) : []
+const text = (v: unknown) => v == null ? undefined : String(v)
+
+/** The agent's front matter (agent/prompts.ts), with defaults for anything it left out. A file without front matter yet: null. */
+export function parseTender(id: string, md: string): Tender | null {
+  const m = md.match(/^---\r?\n([\s\S]*?)\r?\n---/)
+  let f: Record<string, any>
+  try { f = m ? yaml(m[1]) : null } catch { return null }
+  if (!f || typeof f !== "object" || !f.title) return null
+  return {
+    id, title: String(f.title), buyer: text(f.buyer) ?? "Buyer unknown", country: text(f.country) ?? "",
+    market: (text(f.market) ?? "eu") as MarketId, type: text(f.type) ?? "Services",
+    value: typeof f.value === "number" ? f.value : null, currency: f.currency in SYM ? f.currency : "EUR", valueNote: text(f.valueNote),
+    deadline: f.deadline instanceof Date ? f.deadline.toISOString().slice(0, 10) : String(f.deadline ?? ""), deadlineNote: text(f.deadlineNote),
+    fit: Number(f.fit) || 0, chance: Number(f.chance) || 0, effort: text(f.effort) ?? "—",
+    source: { name: text(f.source?.name) ?? "Notice", url: text(f.source?.url) ?? "" },
+    why: list<unknown>(f.why).map(String),
+    reqs: list<Req>(f.reqs).map((r) => ({ ...r, name: String(r.name), note: text(r.note) ?? "", state: (["met", "likely", "hard"].includes(r.state) ? r.state : "likely") as ReqState })),
+    people: list<Person>(f.people), found: text(f.found),
+  }
+}
+
 const DAY = 86_400_000
-const today = Date.UTC(TODAY.getUTCFullYear(), TODAY.getUTCMonth(), TODAY.getUTCDate())
-export const daysLeft = (t: Tender) => Math.round((Date.parse(`${t.deadline}T00:00:00Z`) - today) / DAY)
+const today = () => { const n = new Date(); return Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate()) }
+export const daysLeft = (t: Tender) => Math.round((Date.parse(`${t.deadline}T00:00:00Z`) - today()) / DAY)
 export const isClosed = (t: Tender) => daysLeft(t) < 0
 
 export const counts = (t: Tender) => t.reqs.reduce((a, r) => ({ ...a, [r.state]: a[r.state] + 1 }), { met: 0, likely: 0, hard: 0 } as Record<ReqState, number>)
@@ -36,8 +58,9 @@ export function money(t: Pick<Tender, "value" | "currency">) {
 }
 export function deadline(t: Tender) {
   const d = daysLeft(t)
+  if (Number.isNaN(d)) return "—"
   if (d < 0) return `Closed ${new Date(t.deadline).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`
   if (d > 365) return "Rolling"
   return d === 0 ? "Today" : d === 1 ? "Tomorrow" : `${d} days`
 }
-export const dateLong = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
+export const dateLong = (iso: string) => Number.isNaN(Date.parse(iso)) ? "date unknown" : new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })

@@ -1,7 +1,8 @@
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import { COMPANY } from "./data"
-import { Px, Sq, WhatsAppLogo, waLink } from "./ds"
+import { loggedIn, logout } from "./api"
+import { Px, Sq, Starburst, TextLink, WhatsAppLogo, waLink } from "./ds"
+import { isClosed } from "./tenders"
 import { StoreProvider, useRoute, useStore } from "./store"
 import Deals from "./pages/Deals"
 import Profile from "./pages/Profile"
@@ -15,10 +16,13 @@ import "./app.css"
 const NAV = [["/", "Tenders", "globe"], ["/deals", "Deals", "stack"], ["/profile", "Profile", "doc"], ["/settings", "Settings", "key"]] as const
 
 function Shell({ path, children }: { path: string; children: React.ReactNode }) {
-  const { deals } = useStore()
-  const working = deals.some((d) => d.stage === "preparing" && !d.ready)
+  const { deals, tenders, me, ready, error } = useStore()
+  const searching = !!me?.complete && tenders.length === 0
+  const open = tenders.filter((t) => !isClosed(t))
+  const markets = new Set(open.map((t) => t.market)).size
+  const site = me?.org.website?.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")
   const current = path.startsWith("/tenders") ? "/" : path
-  const open = deals.filter((d) => d.stage === "preparing" || d.stage === "submitted").length
+  const live = deals.filter((d) => d.stage === "preparing" || d.stage === "submitted").length
   return (
     <div className="td ap-shell">
       <aside className="ap-side">
@@ -27,30 +31,47 @@ function Shell({ path, children }: { path: string; children: React.ReactNode }) 
           {NAV.map(([to, name, icon]) => (
             <a key={to} href={`#${to}`} aria-current={current === to ? "page" : undefined}>
               <Px icon={icon} size={16} /><span>{name}</span>
-              {to === "/deals" && open > 0 && <span className="ap-count">{open}</span>}
+              {to === "/deals" && live > 0 && <span className="ap-count">{live}</span>}
             </a>
           ))}
         </nav>
         <div className="ap-side-foot">
-          <div className={working ? "ap-side-agent is-working" : "ap-side-agent"}>
-            <span className="td-label">Agent</span>
-            <span className="inline-flex items-center gap-2"><Sq color={working ? "#2f0ac2" : "#34c759"} blink={working} />{working ? "Preparing an application" : "Watching 7 markets"}</span>
-          </div>
-          <a href={waLink("Hi Tendora, what's new?")} target="_blank" rel="noreferrer" className="ap-side-wa"><WhatsAppLogo size={18} />Chat on WhatsApp</a>
-          <a href="#/profile" className="ap-side-org">
-            <span className="ap-org" aria-hidden>{COMPANY.name[0]}</span>
-            <span><b>{COMPANY.name}</b><small>{COMPANY.site}</small></span>
-          </a>
+          {me && (
+            <div className={searching ? "ap-side-agent is-working" : "ap-side-agent"}>
+              <span className="td-label">Agent</span>
+              <span className="inline-flex items-center gap-2">
+                <Sq color={!me.complete ? "#ff9f0a" : searching ? "#2f0ac2" : "#34c759"} blink={searching} />
+                {!me.complete ? "Waiting for your profile" : searching ? "Searching for tenders" : `${open.length} open in ${markets} market${markets === 1 ? "" : "s"}`}
+              </span>
+            </div>
+          )}
+          {me?.whatsapp && <a href={waLink("Hi Tendora, what's new?")} target="_blank" rel="noreferrer" className="ap-side-wa"><WhatsAppLogo size={18} />Chat on WhatsApp</a>}
+          {me && (
+            <a href="#/profile" className="ap-side-org">
+              <span className="ap-org" aria-hidden>{me.org.name[0]?.toUpperCase()}</span>
+              <span><b>{me.org.name}</b><small>{site || me.org.email}</small></span>
+            </a>
+          )}
+          <button type="button" className="ap-side-out" onClick={logout}>Log out</button>
         </div>
       </aside>
-      <main className="td-frame ap-main">{children}</main>
+      <main className="td-frame ap-main">
+        {!ready ? <div className="td-empty ap-loading"><Starburst /><b>Loading your workspace</b></div>
+          : !me ? (
+            <div className="td-empty ap-loading">
+              <Px icon="key" size={36} /><b>Can't open your workspace</b>
+              <p className="td-muted -mt-2 !text-[14px]">{error}</p>
+              <TextLink onClick={logout}>Log in again</TextLink>
+            </div>
+          ) : children}
+      </main>
     </div>
   )
 }
 
 function Routes() {
   const path = useRoute()
-  if (path === "/start") return <Start />
+  if (path === "/start" || !loggedIn()) return <Start />
   const tender = path.match(/^\/tenders\/([\w-]+)/)
   const page = tender ? <TenderPage id={tender[1]} />
     : path === "/deals" ? <Deals />

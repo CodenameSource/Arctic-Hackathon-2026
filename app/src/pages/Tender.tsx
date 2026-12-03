@@ -7,14 +7,25 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { type Req } from "../data"
 import { Fit, Meter, Px, Sq, Starburst, TextLink, Win } from "../ds"
+import { api, ApiError } from "../api"
 import { useStore } from "../store"
-import { counts, dateLong, deadline, go, isClosed, money, STATE, tenderById } from "../tenders"
+import { counts, dateLong, deadline, go, isClosed, money, STATE } from "../tenders"
+
+/** One chat turn with the org agent; the reply as a toast. */
+function askAgent(text: string, loading: string) {
+  const turn = api<{ reply: string }>("/v1/agent/chat", { json: { text } })
+  toast.promise(turn, {
+    loading,
+    success: (r) => r.reply.length > 220 ? r.reply.slice(0, 220) + "…" : r.reply || "Done",
+    error: (e) => e instanceof ApiError && e.code === "agent_offline" ? "The agent is not connected yet. Ask it on WhatsApp or in your own agent." : e.message,
+  })
+  return turn
+}
 
 export default function TenderPage({ id }: { id: string }) {
-  const t = tenderById(id)
-  const { deals, apply } = useStore()
+  const { deals, apply, tenders, reload } = useStore()
+  const t = tenders.find((x) => x.id === id)
   const [busy, setBusy] = useState<string | null>(null)
-  const [done, setDone] = useState<string[]>([])
   const [applying, setApplying] = useState(false)
   const [contact, setContact] = useState("")      // survives Esc: lives here, not in the dialog
   const [confirmed, setConfirmed] = useState(false)
@@ -27,18 +38,21 @@ export default function TenderPage({ id }: { id: string }) {
 
   const c = counts(t), closed = isClosed(t)
   const deal = deals.find((d) => d.tenderId === t.id)
-  const open = t.reqs.filter((r) => r.state !== "met" && !done.includes(r.name))
+  const open = t.reqs.filter((r) => r.state !== "met")
 
+  const file = `tenders/${t.id}/tender.md`
   const act = (r: Req) => {
     setBusy(r.name)
-    const work = new Promise((res) => setTimeout(res, 1600)).then(() => { setBusy(null); if (r.action?.auto) setDone((d) => [...d, r.name]) })
-    toast.promise(work, r.action?.auto
-      ? { loading: `${r.action.label}: ${r.name}…`, success: "Done. It is in your documents.", error: "Try again" }
-      : { loading: "Looking for options…", success: "3 options are in your inbox and on WhatsApp", error: "Try again" })
+    askAgent(`${r.action?.label ?? "Help with"}: the requirement "${r.name}" of the tender in ${file}. Put any document you draft in tenders/${t.id}/drafts/, update the requirement in ${file} if its state changes, and tell me in two sentences what you did or what you need from me.`,
+      `${r.action?.label ?? "Asking the agent"}: ${r.name}…`)
+      .then(() => reload(), () => {}).finally(() => setBusy(null))
   }
-  const submit = () => {
-    apply(t.id); setApplying(false); setContact(""); setConfirmed(false)
-    toast.success("The agent is preparing your application", { action: { label: "Open deals", onClick: () => go("/deals") } })
+  const submit = async () => {
+    try { await apply(t.id, contact) } catch { return }
+    setApplying(false); setContact(""); setConfirmed(false)
+    toast.success("Added to your deals", { action: { label: "Open deals", onClick: () => go("/deals") } })
+    askAgent(`We are applying to the tender in ${file}. Contact person for the buyer: ${contact.trim() || "not given"}. Prepare the application: draft the documents it needs into tenders/${t.id}/drafts/ and list what only we can provide.`,
+      "Asking the agent to prepare the application…").then(() => reload(), () => {})
   }
 
   return (
@@ -64,25 +78,25 @@ export default function TenderPage({ id }: { id: string }) {
       <section className="ap-section ap-tender-grid">
         <Win title={`requirements · ${t.reqs.length}`}>
           <div className="flex items-center gap-3">
-            <Meter value={c.met + done.length} max={t.reqs.length} segments={t.reqs.length * 4} />
-            <span className="font-mono text-[12px]">{c.met + done.length} / {t.reqs.length} met</span>
+            <Meter value={c.met} max={t.reqs.length} segments={Math.max(t.reqs.length * 4, 4)} />
+            <span className="font-mono text-[12px]">{c.met} / {t.reqs.length} met</span>
           </div>
           <ul className="td-reqs ap-reqs">
             {t.reqs.map((r) => {
-              const ok = r.state === "met" || done.includes(r.name)
+              const ok = r.state === "met"
               const st = ok ? STATE.met : STATE[r.state]
               return (
                 <li key={r.name}>
                   <Sq color={st.color} />
                   <div>
                     <b>{r.name}</b>
-                    <small>{ok && r.state !== "met" ? "Done by the agent" : r.note}</small>
+                    <small>{r.note}</small>
                   </div>
                   <span className="ap-effort">{ok ? "" : r.effort}</span>
                   {ok ? <span className="td-label !text-[#34c759]">Met</span>
-                    : r.action && !closed ? (
-                      <Button className={r.action.auto ? "td-btn is-small is-go" : "td-btn is-small"} disabled={busy === r.name} onClick={() => act(r)}>
-                        {busy === r.name ? <Starburst /> : r.action.label}
+                    : !closed ? (
+                      <Button className={r.action?.auto ? "td-btn is-small is-go" : "td-btn is-small"} disabled={busy === r.name} onClick={() => act(r)}>
+                        {busy === r.name ? <Starburst /> : r.action?.label ?? "Ask agent"}
                       </Button>
                     ) : <span className="td-label" style={{ color: st.color }}>{st.label}</span>}
                 </li>
@@ -92,12 +106,12 @@ export default function TenderPage({ id }: { id: string }) {
         </Win>
 
         <div className="grid content-start gap-8">
-          <Win title="apply" lead={deal?.stage === "preparing" && !deal.ready}>
+          <Win title="apply">
             {closed ? (
               <p className="td-muted !text-[14px]">Closed on {dateLong(t.deadline)}. We watch for the award and the next round.</p>
             ) : deal ? (
               <>
-                <p className="!text-[15px]">{deal.stage === "preparing" ? (deal.ready ? "Application ready for your review." : "The agent is preparing your application.") : `Status: ${deal.stage}.`}</p>
+                <p className="!text-[15px]">{deal.stage === "preparing" ? (deal.drafts ? `${deal.drafts} draft${deal.drafts > 1 ? "s" : ""} ready for your review.` : "Preparing. Drafts show up here when the agent writes them.") : `Status: ${deal.stage}.`}</p>
                 <Button className="td-btn is-outline" onClick={() => go("/deals")}>Open deal board</Button>
               </>
             ) : (
@@ -112,7 +126,7 @@ export default function TenderPage({ id }: { id: string }) {
             <ul className="td-bullets">{t.why.map((w) => <li key={w}>{w}</li>)}</ul>
           </Win>
 
-          <Win title="people">
+          {t.people.length > 0 && <Win title="people">
             <ul className="ap-people">
               {t.people.map((p) => (
                 <li key={p.role + p.org}>
@@ -121,21 +135,21 @@ export default function TenderPage({ id }: { id: string }) {
                 </li>
               ))}
             </ul>
-          </Win>
+          </Win>}
 
-          <TextLink href={t.source.url}>Open the notice · {t.source.name}</TextLink>
+          {t.source.url && <TextLink href={t.source.url}>Open the notice · {t.source.name}</TextLink>}
         </div>
       </section>
 
       <Dialog open={applying} onOpenChange={(o) => { if (!o) setApplying(false) }}>
         <DialogContent className="sm:max-w-md">
-          <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); if (confirmed) submit() }}>
+          <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); if (confirmed) void submit() }}>
             <DialogHeader>
               <DialogTitle>Apply to {t.buyer}</DialogTitle>
               <DialogDescription>{t.title}. The agent prepares the documents. You review and submit.</DialogDescription>
             </DialogHeader>
             <div className="flex items-center justify-between border border-[#e7e7e7] px-3 py-2.5 text-sm">
-              <span>{c.met + done.length} of {t.reqs.length} requirements met</span>
+              <span>{c.met} of {t.reqs.length} requirements met</span>
               <span className="font-mono text-[12px]">{money(t)} · {deadline(t)}</span>
             </div>
             <div className="grid gap-1.5">
