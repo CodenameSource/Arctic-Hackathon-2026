@@ -1,0 +1,63 @@
+// The org agent's file tools: an in-process MCP server over the file API, bound to one org.
+import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
+import { z } from "zod";
+import type { FileApi } from "./files.ts";
+
+type Result = { content: { type: "text"; text: string }[]; isError?: boolean };
+const text = (t: string): Result => ({ content: [{ type: "text", text: t }] });
+
+async function safe(fn: () => Promise<string>): Promise<Result> {
+  try { return text(await fn()); } catch (e) { return { ...text(String(e instanceof Error ? e.message : e)), isError: true }; }
+}
+
+/** The front matter block of a markdown file, without the dashes. */
+export function frontMatter(md: string): string {
+  const m = md.match(/^---\n([\s\S]*?)\n---/);
+  return m ? m[1] : "";
+}
+
+/** Put `id: <id>` first in the front matter, replacing any top-level id the model wrote. */
+export function withId(md: string, id: string): string {
+  const fm = frontMatter(md);
+  if (!fm) return `---\nid: ${id}\n---\n\n${md}`;
+  const rest = fm.split("\n").filter((l) => !/^id:/.test(l)).join("\n");
+  return md.replace(`---\n${fm}\n---`, `---\nid: ${id}\n${rest}\n---`);
+}
+
+// The deal room holds the company's own documents: the agent reads them, never replaces them.
+const READ_ONLY = /^documents\//;
+
+export function tendoraTools(files: FileApi) {
+  return createSdkMcpServer({
+    name: "tendora",
+    version: "0.1.0",
+    tools: [
+      tool("list_files", "List the organisation's files under a folder (e.g. \"tenders/\", \"documents/\"), or all files with no prefix.",
+        { prefix: z.string().optional() },
+        ({ prefix }) => safe(async () => JSON.stringify(await files.list(prefix ?? ""))),
+        { annotations: { readOnlyHint: true } }),
+      tool("read_file", "Read a text file of the organisation (e.g. profile.md, tenders/<id>/tender.md).",
+        { path: z.string() },
+        ({ path }) => safe(() => files.read(path)),
+        { annotations: { readOnlyHint: true } }),
+      tool("write_file", "Create or replace a whole text file of the organisation. Read it first if it exists: the write replaces it. Not for documents/.",
+        { path: z.string(), content: z.string() },
+        ({ path, content }) => safe(async () => {
+          if (READ_ONLY.test(path)) throw new Error("documents/ is the company's deal room: read only for the agent");
+          await files.write(path, content);
+          return `wrote ${path}`;
+        })),
+      tool("list_tenders", "Every tender already stored for this organisation, with its front matter (id, title, source, deadline, fit). Check it before creating a tender.",
+        {},
+        () => safe(async () => {
+          const paths = (await files.list("tenders/")).map((f) => f.path).filter((p) => /^tenders\/[^/]+\/tender\.md$/.test(p));
+          const out = await Promise.all(paths.map(async (p) => `# ${p}\n${frontMatter(await files.read(p))}`));
+          return out.join("\n\n") || "no tenders yet";
+        }),
+        { annotations: { readOnlyHint: true } }),
+      tool("create_tender", "Store a new tender. The platform assigns its id and writes tenders/<id>/tender.md with this content; returns the id and path. To change an existing tender use write_file on its path.",
+        { title: z.string(), content: z.string().describe("the full tender.md, front matter first; leave id out") },
+        ({ title, content }) => safe(async () => JSON.stringify(await files.createTender(title, (id) => withId(content, id))))),
+    ],
+  });
+}
