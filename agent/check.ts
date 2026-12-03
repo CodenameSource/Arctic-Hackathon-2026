@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { cleanPath, fileApi } from "./files.ts";
 import { ALLOWED_TOOLS, checkOrg, forgetNeedsAuth, options } from "./runtime.ts";
 import { frontMatter, withId } from "./tools.ts";
+import { BUYER_FORMAT, TENDER_FORMAT, searchPrompt, systemPrompt } from "./prompts.ts";
 
 // paths
 assert.equal(cleanPath("profile.md"), "profile.md");
@@ -33,6 +34,13 @@ const md = "---\nid: wrong\ntitle: X\nfit: 4\n---\n\n## Summary\nhi";
 assert.equal(frontMatter(md), "id: wrong\ntitle: X\nfit: 4");
 assert.equal(withId(md, "t1"), "---\nid: t1\ntitle: X\nfit: 4\n---\n\n## Summary\nhi");
 assert.match(withId("no front matter", "t2"), /^---\nid: t2\n---/);
+
+// prompts: odds right after chance, the buyer file in the system prompt and the search
+assert.match(TENDER_FORMAT, /\nchance: .*\nodds: .*\n  basis: [\s\S]*\n  file: buyers\//);
+assert.match(BUYER_FORMAT, /\nname: [\s\S]*\ncountry: [\s\S]*\nids: [\s\S]*\nchecked: [\s\S]*## Past awards[\s\S]*## Patterns/);
+assert.ok(systemPrompt(uuid).includes(BUYER_FORMAT) && systemPrompt(uuid).includes("- buyers/<slug>.md:"));
+assert.match(searchPrompt("2026-12-03"), /buyers\/[\s\S]*90 days[\s\S]*checked: 2026-12-03/);
+assert.ok(![TENDER_FORMAT, BUYER_FORMAT, systemPrompt(uuid), searchPrompt("x")].some((p) => p.includes("\u2014")), "no em dash");
 
 // file API client against a stub: headers, encoding, tender creation
 const seen: string[] = [];
