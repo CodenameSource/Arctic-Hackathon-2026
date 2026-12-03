@@ -4,7 +4,8 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Px, Sq, Win } from "../ds"
+import { Px, Win } from "../ds"
+import BillingSettings from "./BillingSettings"
 
 type Key = { id: string; name: string; created: string; used: string }
 
@@ -36,15 +37,9 @@ export default function Settings() {
       </section>
 
       <section className="ap-section ap-settings">
-        <Win title="plan" status="Payments by CREEM, merchant of record. Cancel any time.">
-          <div className="flex items-baseline justify-between gap-4">
-            <div><b className="text-[21px] font-normal tracking-[-0.015em]">Tendora</b><p className="td-muted !text-[14px]">All markets, unlimited tenders, WhatsApp alerts</p></div>
-            <span className="text-[28px] tracking-[-0.02em]">€100<small className="td-muted !text-[13px]"> / month</small></span>
-          </div>
-          <div className="flex items-center justify-between gap-4">
-            <span className="inline-flex items-center gap-2 text-[13px]"><Sq color="#ff9f0a" />Trial · 12 days left</span>
-            <Button className="td-btn is-primary" onClick={() => toast("Opens CREEM checkout (#10)")}>Subscribe</Button>
-          </div>
+        <Win title="plan" status="Checkout by CREEM · Test mode">
+          <div><b className="text-[21px] font-normal tracking-[-0.015em]">Tendora</b><p className="td-muted !text-[14px]">All markets, unlimited tenders, WhatsApp alerts</p></div>
+          <BillingSettings />
         </Win>
 
         <Win title="whatsapp" status={connected ? `Connected · ${phone}` : "Chat with your agent from your phone"}>
