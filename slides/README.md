@@ -1,6 +1,6 @@
 # Pitch slides
 
-Four HTML slides in the app's colours (ink and greys, electric only for the main action), kept light: lots of white space, thin rules, soft fades. The claim, the market numbers, a live demo of the app, and the technical architecture: channels, the API and its storage on Supabase, and the org agent's loop with the tool behind each step (Keenable search, WhatsApp, Playwright for submitting, Creem for payments).
+Five HTML slides in the app's colours (ink and greys, electric only for the main action), kept light: lots of white space, thin rules, soft fades. The team, the claim, the market numbers, a live demo of the app, and the technical architecture. The architecture is the one dark slide: channels, the API (Creem for payments) and its Supabase storage, and one sandboxed org agent per company with its MCP tools (Keenable search, Playwright for submitting). A scripted run loops on it while it is shown: the search query types out, files land in the org's bucket folder, packets travel the wires, and a secret reaches the portal only as a handle. Its figures ($0.10 a search, 14× cheaper than Opus) come from one run in [docs/agent-model-eval.md](../docs/agent-model-eval.md).
 
 ## Run
 
@@ -19,7 +19,7 @@ The scripted demo runs on a real workspace: before presenting, open http://local
 |---|---|
 | → / Space | Next slide. On the demo slide: next demo step (or next cue while live) |
 | ← | Previous slide |
-| 1 to 4 | Jump to a slide |
+| 1 to 5 | Jump to a slide |
 | Enter | Run the whole scripted demo |
 | 0 | Reset the demo |
 | L | Start or stop a live session |

@@ -12,9 +12,29 @@
 <body>
 <div id="stage">
 
+  <!-- 0 · team -->
+  <section class="slide s-team" data-name="team" data-tr="curtain">
+    <header class="hdr"><span class="logo"><i class="mark"></i>Crispy Tenders</span><span class="label">Another One Bites · NS27 Arctic Express</span></header>
+    <h2 class="h2"><span class="m"><span>The team.</span></span></h2>
+    <div class="cards crew">
+      <div class="card" style="--i:0"><img class="face" src="team/arthur.jpg" alt="Arthur">
+        <span class="role">PhD · AI / ML</span><b>Arthur</b><img class="org" src="logos/dust.svg" alt="Dust"></div>
+      <div class="card" style="--i:1"><img class="face" src="team/jean-david.jpg" alt="Jean-David">
+        <span class="role">Software &amp; infra engineer</span><b>Jean-David</b><img class="org" src="logos/dust.svg" alt="Dust"></div>
+      <div class="card" style="--i:2"><img class="face" src="team/kaloyan.jpg" alt="Kaloyan">
+        <span class="role">Tender expert</span><b>Kaloyan</b><p>Helps companies win tenders every day.</p></div>
+      <div class="card" style="--i:3"><img class="face" src="team/mustapha.jpg" alt="Mustapha">
+        <span class="role">Serial builder</span><b>Mustapha</b><p>Scaled several businesses to 100K ARR. Knows the tender pain first-hand.</p></div>
+    </div>
+    <div class="dust fade" style="--d:1.7s">
+      <p><img class="dust-logo" src="logos/dust.svg" alt="Dust"><span>One of Europe's fastest-growing AI start-ups.</span></p>
+      <p><span>Backed by</span><img class="seq-logo" src="logos/sequoia.svg" alt="Sequoia"><span>from day one.</span></p>
+    </div>
+  </section>
+
   <!-- 1 · claim -->
   <section class="slide s-claim" data-name="claim" data-tr="curtain">
-    <header class="hdr"><span class="logo"><i class="mark"></i>Crispy Tenders</span><span class="label">Another One Bites · NS27 Arctic Express</span></header>
+    <header class="hdr"><span class="logo"><i class="mark"></i>Crispy Tenders</span><span class="label">What we do</span></header>
     <div class="claim">
       <h1 class="h1"><span class="m"><span>Win public contracts</span></span><span class="m" style="--i:1"><span>in <em>any country.</em></span></span></h1>
       <div class="cards">
@@ -36,22 +56,22 @@
     <header class="hdr"><span class="logo"><i class="mark"></i>Crispy Tenders</span><span class="label">The market</span></header>
     <h2 class="h2"><span class="m"><span>Huge money, high barriers.</span></span></h2>
     <div class="nums">
-      <div class="num fade" style="--d:.25s">
-        <b class="big"><span data-count="5" data-pre="$" data-post="T+">$5T+</span></b>
-        <p>in public contracts last year.</p>
+      <div class="num" style="--d:.6s">
+        <div class="stat" style="--d:.6s"><b class="big"><span data-count="5" data-pre="$" data-post="T+">$5T+</span></b>
+          <p>in public contracts last year.</p></div>
       </div>
-      <div class="num fade" style="--d:.4s">
-        <b class="big">60–70%</b>
-        <p>of tenders sit only on national or local portals.</p>
+      <div class="num" style="--d:1.6s">
+        <div class="stat" style="--d:1.6s"><b class="big"><span data-count="60,70" data-post="%">60–70%</span></b>
+          <p>of tenders sit only on national or local portals.</p></div>
       </div>
-      <div class="num fade" style="--d:.55s">
-        <b class="mid">$12–42K</b>
-        <p>a year for US tender alerts.</p>
-        <b class="mid">$1.5–5K</b>
-        <p>expert fees per bid.</p>
+      <div class="num" style="--d:2.6s">
+        <div class="stat" style="--d:2.6s"><b class="mid"><span data-count="12,42" data-pre="$" data-post="K">$12–42K</span></b>
+          <p>a year for US tender alerts.</p></div>
+        <div class="stat" style="--d:3.4s"><b class="mid"><span data-count="1.5,5" data-pre="$" data-post="K">$1.5–5K</span></b>
+          <p>expert fees per bid.</p></div>
       </div>
     </div>
-    <p class="kicker fade" style="--d:.9s">Hard to find, costly to bid. <b>We fix both.</b></p>
+    <p class="kicker"><span>Hard to find, costly to bid.</span> <b>We fix both.</b></p>
     <p class="src">European Commission · GAO, FY2025 · Jorpex · Fed-Spend · WinAContract · Caneva</p>
   </section>
 
@@ -94,51 +114,60 @@
   <!-- 4 · architecture -->
   <section class="slide s-stack" data-name="stack" data-tr="mosaic">
     <header class="hdr"><span class="logo"><i class="mark"></i>Crispy Tenders</span><span class="label">Architecture</span></header>
-    <h2 class="h2"><span class="m"><span>How it's built.</span></span></h2>
-    <div class="stack">
-      <svg class="wires" viewBox="0 0 1920 1080" aria-hidden="true">
-        <defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z"/></marker></defs>
-        <path pathLength="1" style="--d:.6s" d="M484 440 H532 V448 H584"/>
-        <path pathLength="1" style="--d:.6s" d="M484 568 H532 V448"/>
-        <path pathLength="1" style="--d:.6s" d="M484 696 H532 V448"/>
-        <path pathLength="1" style="--d:.6s" d="M532 448 H584" marker-end="url(#arr)"/>
-        <path pathLength="1" style="--d:.9s" d="M800 548 V598" marker-start="url(#arr)" marker-end="url(#arr)"/>
-        <path pathLength="1" style="--d:1.1s" d="M1016 448 H1074" marker-start="url(#arr)" marker-end="url(#arr)"/>
-      </svg>
+    <h2 class="h2"><span class="m"><span>One <em>sandboxed agent</em> per company.</span></span></h2>
+    <p class="tagline fade" style="--d:.3s"><b>claude-agent-sdk</b> · <b>mcp</b> · <b>docker</b> · <b>supabase</b> · <b>playwright</b></p>
 
-      <p class="col-l fade" style="left:144px;--d:.2s">Channels</p>
-      <div class="node fade" style="top:384px;--d:.3s"><img src="logos/react.svg" alt=""><span><b>Web app</b><small>React · magic-link login</small></span></div>
-      <div class="node fade" style="top:512px;--d:.38s"><img src="logos/whatsapp.svg" alt=""><span><b>WhatsApp</b><small>Meta Cloud API bridge</small></span></div>
-      <div class="node fade" style="top:640px;--d:.46s"><i class="glyph">{ }</i><span><b>Your own agent</b><small>REST API · MCP</small></span></div>
+    <svg class="wires" viewBox="0 0 1920 1080" aria-hidden="true">
+      <path pathLength="1" style="--d:.6s" d="M454 403 H507 V430 H560"/>
+      <path pathLength="1" style="--d:.65s" d="M454 523 H507 V430"/>
+      <path pathLength="1" style="--d:.7s" d="M454 643 H507 V430"/>
+      <path pathLength="1" style="--d:.9s" d="M760 560 V610"/>
+      <path pathLength="1" style="--d:1.1s" d="M960 430 H1060"/>
+      <path pathLength="1" style="--d:1.1s" d="M960 470 H1060"/>
+    </svg>
+    <span class="wire-l fade" style="left:990px;top:404px;--d:1.3s">runs</span>
+    <span class="wire-l fade" style="left:990px;top:478px;--d:1.3s">files</span>
 
-      <p class="col-l fade" style="left:584px;--d:.5s">Core</p>
-      <div class="box api fade" style="--d:.6s"><b>Crispy Tenders API</b><small>Node · auth · file API · paywall</small>
-        <span class="via"><small>Payments</small><img class="word" src="logos/creem.svg" alt="Creem"></span></div>
-      <div class="box store fade" style="--d:.8s"><span class="who"><img src="logos/supabase.svg" alt=""><b>Supabase</b></span>
-        <small>Auth · Postgres for ids and paths · Storage, one private folder per company</small>
-        <pre>profile.md
-search-terms.md
-buyers/&lt;slug&gt;.md
-documents/&lt;id&gt;/&lt;file&gt;
-tenders/&lt;id&gt;/tender.md
-tenders/&lt;id&gt;/source/
-tenders/&lt;id&gt;/drafts/
-tenders/&lt;id&gt;/deal.json</pre></div>
-      <span class="wire-l fade" style="left:1026px;top:420px;--d:1.2s">runs</span>
-      <span class="wire-l fade" style="left:1024px;top:464px;--d:1.2s">files</span>
+    <span class="zone fade" style="left:144px;--d:.3s">Edge</span>
+    <div class="nd fade" style="top:355px;--d:.35s"><img src="logos/react.svg" alt=""><span><b>Web app</b><small>magic-link session</small></span></div>
+    <div class="nd fade" style="top:475px;--d:.42s" data-node="whatsapp"><img src="logos/whatsapp.svg" alt=""><span><b>WhatsApp</b><small>Meta Cloud · HMAC</small></span></div>
+    <div class="nd fade" style="top:595px;--d:.49s"><i class="glyph">{ }</i><span><b>Your agent</b><small>REST · MCP · API key</small></span></div>
 
-      <p class="col-l fade" style="left:1080px;--d:.9s">Org agent · one per company</p>
-      <div class="box agent fade" style="--d:1s">
-        <span class="who"><img src="logos/claude.svg" alt=""><b>Claude Agent SDK</b><img class="sm" src="logos/docker.svg" alt="Docker"></span>
-        <ol class="loop">
-          <li style="--i:0"><span class="n">01</span><span><b>Search</b><small>TED and national portals</small></span><img class="word" src="logos/keenable.svg" alt="Keenable"></li>
-          <li style="--i:1"><span class="n">02</span><span><b>Score</b><small>Reads the notice and the buyer's past awards</small></span><img class="word" src="logos/keenable.svg" alt="Keenable"></li>
-          <li style="--i:2"><span class="n">03</span><span><b>Ping</b><small>A good match goes to WhatsApp</small></span><img src="logos/whatsapp.svg" alt="WhatsApp"></li>
-          <li style="--i:3"><span class="n">04</span><span><b>Draft</b><small>application.md and the drafts</small></span><img src="logos/supabase.svg" alt="Supabase"></li>
-          <li style="--i:4"><span class="n">05</span><span><b>Submit</b><small>Headless Chromium; asks login, 2FA, a final yes</small></span><img src="logos/playwright.svg" alt="Playwright"></li>
-        </ol>
-        <svg class="back" viewBox="0 0 40 470" aria-hidden="true"><path d="M30 440 H10 V30 H26"/><path class="tip" d="M20 22 L30 30 L20 38"/></svg>
-      </div>
+    <span class="zone fade" style="left:560px;--d:.5s">Core</span>
+    <div class="core api fade" style="--d:.6s">
+      <b>Crispy Tenders API</b>
+      <span class="chips"><i>sha-256 api keys</i><i>org-scoped calls</i><i>hmac webhooks</i><i class="hot">402 paywall</i></span>
+      <span class="pay"><small>payments</small><img src="logos/creem.svg" alt="Creem"></span>
+    </div>
+    <div class="core db fade" style="--d:.8s">
+      <span class="who"><img src="logos/supabase.svg" alt=""><b>Supabase</b><small>postgres · storage</small></span>
+      <ul class="tree" id="tree">
+        <li data-f="bucket" class="b"><span>org-files/</span><em>private bucket · rls</em></li>
+        <li data-f="org" class="d1"><span>3f2a9c…e81d/</span><em>one per company</em></li>
+        <li data-f="profile" class="d2"><span>profile.md</span></li>
+        <li data-f="tender" class="d2"><span>tenders/633561/tender.md</span><em>fit 4/5</em></li>
+        <li data-f="draft" class="d2"><span>tenders/633561/drafts/application.md</span></li>
+        <li data-f="deal" class="d2"><span>tenders/633561/deal.json</span><em data-stage>preparing</em></li>
+      </ul>
+      <code class="op" id="op">&nbsp;</code>
+    </div>
+
+    <div class="sb ghost g2 fade" style="--d:1s"></div>
+    <div class="sb ghost g1 fade" style="--d:1s"></div>
+    <div class="sb fade" style="--d:1s">
+      <span class="tab">Org sandbox × n</span>
+      <div class="head"><img src="logos/claude.svg" alt=""><b>Claude Agent SDK</b><img class="dk" src="logos/docker.svg" alt="Docker"><span class="model">claude-haiku-5-5</span></div>
+      <div class="srv" data-srv="tendora"><span class="nm">tendora<small>5 tools · files</small></span><span class="tools">list_files read_file write_file<br>list_tenders create_tender</span><img src="logos/supabase.svg" alt=""></div>
+      <div class="srv" data-srv="keenable"><span class="nm">keenable<small>2 tools · only web</small></span><span class="tools"><span class="call">search_web_pages<br>fetch_page_content</span><span class="q" id="q"></span></span><img class="word" src="logos/keenable.svg" alt="Keenable"></div>
+      <div class="srv" data-srv="portal"><span class="nm">portal<small>10 tools · submit only</small></span><span class="tools">navigate snapshot click type upload<br><span class="sec">type_secret ask_user</span> …</span><img src="logos/playwright.svg" alt=""></div>
+      <ol class="log" id="log"></ol>
+    </div>
+
+    <div class="specs">
+      <div class="spec fade" style="--d:1.4s"><b><em>$0.10</em></b><small>per full search run</small></div>
+      <div class="spec fade" style="--d:1.5s"><b>14×</b><small>cheaper than Opus, same tenders</small></div>
+      <div class="spec fade" style="--d:1.6s"><b>0</b><small>passwords or 2FA codes seen by the model</small></div>
+      <div class="spec fade" style="--d:1.7s"><b>1</b><small>isolated agent per company</small></div>
     </div>
   </section>
 
