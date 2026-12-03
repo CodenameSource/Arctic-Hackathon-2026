@@ -47,13 +47,13 @@ Layout from [docs/storage.md](../docs/storage.md#org-folder):
 | `KEENABLE_API_KEY` | optional; keyless works with a per-IP rate limit |
 | `TENDORA_API_URL`, `INTERNAL_API_KEY` | the file API's `/v1` base and the internal key for org agents (same value as in `api/`) |
 | `AGENT_STATE_DIR` | runtime state (SDK working dirs), never org data; default `~/.tendora-agent` |
-| `AGENT_MODEL` | default `claude-opus-5-5` |
+| `AGENT_MODEL` | default `claude-haiku-5-5` ([why](../docs/agent-model-eval.md)) |
 | `AGENT_EFFORT` | overrides the per-job effort (search `high`, chat `low`) |
 | `AGENT_MAX_BUDGET_USD` | stop a run above this spend; default `5` |
 | `AGENT_API_KEY` | bearer key for the HTTP API |
 | `PORT`, `HOST` | default `8788`, `0.0.0.0` with a key (else `127.0.0.1`) |
 
-A search on a full profile takes ~40 turns, ~2 min and ~$2 to $2.50 on Opus 5.5; a chat turn 4 to 15 s and $0.05 to $0.15.
+A search on a full profile takes ~25 turns, ~2 min and ~$0.10 on Haiku 5.5 (~$1.40 on Opus 5.5). Haiku bills 5x per request once its prompt passes 100K tokens, which long searches reach: keep `fetch_page_content` calls narrow (`prompt`, `max_chars`).
 
 ## Try it on the local stack
 ```sh
