@@ -79,7 +79,7 @@ html[data-theme="soft"] { --card-bg: var(--f-surface); --card-edge: transparent;
 [data-theme="soft"] .card p { font-family: var(--f-font); font-weight: 500; color: var(--f-sub); }
 [data-theme="soft"] .card .k { font: 600 18px/1 var(--f-font); color: var(--f-orange); }
 
-/* the claim: portal chips up in the top right, the chomper row along the bottom */
+/* the claim: portal chips up in the top right */
 [data-theme="soft"] .s-claim .claim { margin: 150px 0 0; }
 [data-theme="soft"] .s-claim .deco.chips { right: 144px; top: 132px; width: 640px; height: 140px; }
 [data-theme="soft"] .s-claim .deco.chips li { padding: 14px 20px; font-size: 22px; }
@@ -90,4 +90,3 @@ html[data-theme="soft"] { --card-bg: var(--f-surface); --card-edge: transparent;
 [data-theme="soft"] .s-claim .deco.chips li:nth-child(4) { left: auto; right: 400px; top: 74px; }
 [data-theme="soft"] .s-claim .deco.chips li:nth-child(5) { left: auto; right: 220px; top: 74px; }
 [data-theme="soft"] .s-claim .deco.chips li:nth-child(6) { left: auto; right: 0; top: 74px; }
-[data-theme="soft"] .deco.pac { display: block; position: absolute; left: 144px; right: 144px; bottom: 34px; height: 120px; pointer-events: none; }

@@ -18,11 +18,6 @@
   /* ---------- tenders in the empty space of each slide, per theme ---------- */
   // [x, y (centre), sprite, width, rotation, flip, delay]
   const SPOTS = {
-    classic: {
-      claim: [[1600, 470, "glazed", 300, -6, 0, 0.5], [1740, 225, "plain", 160, 10, 1, 0.65]],
-      numbers: [[1715, 250, "grilled", 160, 8, 0, 0.5], [1060, 790, "crumbly", 220, -4, 1, 0.7], [1670, 790, "cross", 210, 0, 0, 0.85]],
-      demo: [[260, 790, "glazed", 250, -6, 0, 0.5]],
-    },
     soft: {
       numbers: [[1715, 250, "crumbly", 160, 6, 1, 0.5]],
       demo: [[260, 790, "classic", 240, -6, 1, 0.5]],
@@ -39,6 +34,45 @@
       })
     }
   }
+
+  /* ---------- classic: tenders redrawn as coarse blocks on one grid, baked into each slide's background ---------- */
+  // [x, y (centre), sprite, width, rotation]
+  const PIXELS = {
+    claim: [[1640, 400, "glazed", 520, -14], [1810, 250, "plain", 210, 18], [1180, 1000, "crumbly", 380, 8]],
+    numbers: [[1700, 230, "grilled", 360, 12], [1180, 860, "cross", 420, -8]],
+    demo: [[250, 770, "glazed", 300, -10]],
+  }
+  const BLOCK = 20, TONES = ["#c0baff", "#d6d1ff", "#e6e3ff", "#f1efff"]
+  async function pixelate() {
+    for (const [name, list] of Object.entries(PIXELS)) {
+      const slide = document.querySelector(`.slide[data-name="${name}"]`)
+      const out = document.createElement("canvas"); out.width = W; out.height = H
+      const o = out.getContext("2d")
+      for (const [x, y, sprite, w, rot] of list) {
+        const img = new Image(); img.src = `tenders/${sprite}.png`; await img.decode()
+        const n = Math.ceil((w * 1.25) / BLOCK), s = n / 1.25 / img.naturalWidth
+        const c = document.createElement("canvas"); c.width = c.height = n
+        const g = c.getContext("2d", { willReadFrequently: true })
+        g.translate(n / 2, n / 2); g.rotate((rot * Math.PI) / 180)
+        g.drawImage(img, (-img.naturalWidth * s) / 2, (-img.naturalHeight * s) / 2, img.naturalWidth * s, img.naturalHeight * s)
+        const d = g.getImageData(0, 0, n, n).data
+        const gx = Math.round((x - (n * BLOCK) / 2) / BLOCK) * BLOCK, gy = Math.round((y - (n * BLOCK) / 2) / BLOCK) * BLOCK
+        let seed = (x * 7 + y * 13) % 233280
+        const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280
+        for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+          const k = (j * n + i) * 4
+          // a few blocks drop out and a few stray ones scatter, so the shape reads as texture rather than an object
+          if (d[k + 3] < 120) { if (d[k + 3] > 10 && rnd() < 0.25) { o.fillStyle = TONES[3]; o.fillRect(gx + i * BLOCK + 2, gy + j * BLOCK + 2, BLOCK - 4, BLOCK - 4) } continue }
+          if (rnd() < 0.1) continue
+          const lum = (0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2]) / 255
+          o.fillStyle = TONES[Math.min(TONES.length - 1, Math.floor(lum * 1.6 * TONES.length))]
+          o.fillRect(gx + i * BLOCK + 1, gy + j * BLOCK + 1, BLOCK - 2, BLOCK - 2)
+        }
+      }
+      slide.style.setProperty("--pixels", `url(${out.toDataURL()})`)
+    }
+  }
+  pixelate().catch((e) => console.warn("pixel tenders", e))
 
   /* ---------- counting numbers, eased ---------- */
   const easeOut = (t) => 1 - Math.pow(1 - t, 4)
@@ -61,8 +95,6 @@
   const COVER_PALETTES = {
     pastel: { accent: "#b9a6f7", deep: "#927dd0", mid: "#d1c3fe", ice: "#ffffff", tones: ["#d1c3fe", "#d1c3fe", "#b9a6f7", "#fad779", "#a1e0a9", "#a2cfff", "#ffc19b"] },
     classic: { accent: "#2f0ac2", deep: "#000114", mid: "#6244f2", ice: "#c0baff", tones: ["#2f0ac2", "#2f0ac2", "#2f0ac2", "#6244f2", "#000114", "#c0baff"] },
-    yangnyeom: { accent: "#e3261b", deep: "#2a1406", mid: "#ffb703", ice: "#fff4dc", tones: ["#e3261b", "#e3261b", "#e3261b", "#ffb703", "#ffb703", "#2a1406"] },
-    seoul: { accent: "#ff4f12", deep: "#111111", mid: "#111111", ice: "#f3f0e8", tones: ["#ff4f12", "#ff4f12", "#ff4f12", "#111111", "#111111", "#2343ff"] },
     soft: { accent: "#ffb000", deep: "#191f28", mid: "#ff6a00", ice: "#fff4dc", tones: ["#ffb000", "#ffb000", "#ff6a00", "#ffd36b", "#ffe7a8", "#191f28"] },
   }
   const NS = "http://www.w3.org/2000/svg"
@@ -175,7 +207,7 @@
   const go = (d) => show(cur + d)
 
   /* ---------- design explorations: D cycles, ?theme= picks one, the last choice is kept ---------- */
-  const THEMES = [["classic", "Classic"], ["yangnyeom", "Yangnyeom"], ["seoul", "Seoul poster"], ["pastel", "Pastel (Creem style)"], ["soft", "Soft"]]
+  const THEMES = [["classic", "Classic"], ["pastel", "Pastel (Creem style)"], ["soft", "Soft"]]
   const tag = document.getElementById("theme-tag")
   let themeAt = Math.max(0, THEMES.findIndex(([id]) => id === (new URLSearchParams(location.search).get("theme") || localStorage.getItem("deck.theme"))))
   let tagT
@@ -197,45 +229,6 @@
     themeAt = THEMES.findIndex(([id]) => id === b.dataset.themeId); applyTheme(true); b.blur()
   })
   applyTheme(false)
-
-  /* ---------- the chomper crosses its row, eats each tender it reaches, then the row grows back ---------- */
-  const pac = document.querySelector(".pac")
-  if (pac && !reduced) {
-    const chomper = pac.querySelector(".chomper")
-    const SPRITES = ["plain", "glazed", "crumbly", "cut", "grilled", "peppered", "classic", "cross"]
-    const bites = SPRITES.map((name, n) => {
-      const img = new Image()
-      img.src = `tenders/${name}.png`; img.alt = ""; img.className = "bite"; img.decoding = "async"
-      img.style.setProperty("--r", `${[-8, 6, -4, 10, -10, 4, -6, 8][n]}deg`)
-      img.style.width = "132px"
-      pac.append(img)
-      return img
-    })
-    const CROSS = 7200, REST = 1400
-    let from = 0, span = 0
-    const place = () => {
-      span = pac.offsetWidth
-      bites.forEach((b, n) => { b.dataset.x = (span * (n + 1)) / (bites.length + 1); b.style.left = `${b.dataset.x}px` })
-    }
-    const tick = (now) => {
-      requestAnimationFrame(tick)
-      const live = document.documentElement.dataset.theme === "soft" && pac.closest(".slide").classList.contains("on")
-      if (!live) { from = 0; return }
-      if (!span) place()
-      if (!from) { from = now; bites.forEach((b) => b.classList.remove("is-eaten")) }
-      const t = now - from
-      if (t > CROSS + REST) {
-        from = now
-        bites.forEach((b, n) => { b.style.transitionDelay = `${n * 60}ms`; b.classList.remove("is-eaten") })
-        return
-      }
-      const x = -140 + (span + 280) * Math.min(1, t / CROSS)
-      chomper.style.transform = `translateX(${x}px)`
-      for (const b of bites) if (!b.classList.contains("is-eaten") && x + 70 >= Number(b.dataset.x)) { b.style.transitionDelay = "0ms"; b.classList.add("is-eaten") }
-    }
-    requestAnimationFrame(tick)
-    addEventListener("resize", () => { span = 0 })
-  }
 
   /* ---------- timer: T starts and hides, R resets ---------- */
   const timerEl = document.getElementById("timer")
