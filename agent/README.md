@@ -51,6 +51,7 @@ Security:
 | Web | Keenable `search_web_pages`, `fetch_page_content` |
 | Browser and user | submit runs only, `portal` tools ([`submit.ts`](submit.ts)), Playwright on headless Chromium: `navigate`, `snapshot` (URL, title, accessibility tree with refs), `click`, `type`, `type_secret`, `select`, `upload` (org files, downloaded for the run), `screenshot` (form fields blanked, to `tenders/<id>/submission/`), `ask_user`, `progress`. Up to 150 turns |
 | WhatsApp | `send_whatsapp` ([`whatsapp.ts`](whatsapp.ts)): texts the company's user unprompted, e.g. a new high-fit tender; at most one per run, never in a chat. Through the bridge's `POST /send`; only when `WHATSAPP_URL` is set |
+| WhatsApp visual | `send_whatsapp_visual`: a picture in the design system (headline, up to 4 numbers, up to 8 rows: tenders with fit, deadline and a requirements bar, or requirements with ✓ ? ! –). One fixed template ([`visual.ts`](visual.ts)) rendered to PNG by the headless Chromium, fonts in `fonts/` (Inter, JetBrains Mono; SIL OFL). In WhatsApp chat turns (marked in the prompt) and background news. Through the bridge's `POST /send-image` |
 | Everything else | denied: no built-in tools at all (no Bash, no disk, no built-in web), no host settings, `CLAUDE.md`, MCP servers or claude.ai connectors (`settingSources: []`, `strictMcpConfig`, `disableClaudeAiConnectors`). If any allowed tool fails to load (Keenable down, rate-limited or refusing the key), the run stops at $0 with `tools did not load (keenable: <status>)` instead of answering without the web. Claude Code caches a 401 from Keenable as `needs-auth` in its config dir (`~/.claude/mcp-needs-auth-cache.json`) and would skip Keenable from then on, so the agent forgets that entry before each run |
 
 ## Org files
@@ -75,7 +76,7 @@ Layout from [docs/storage.md](../docs/storage.md#org-folder):
 | `ANTHROPIC_API_KEY` | Claude API key |
 | `KEENABLE_API_KEY` | optional; keyless works with a per-IP rate limit |
 | `TENDORA_API_URL`, `INTERNAL_API_KEY` | the file API's `/v1` base and the internal key for org agents (same value as in `api/`) |
-| `WHATSAPP_URL` | the WhatsApp bridge (`whatsapp/`), e.g. `http://127.0.0.1:8787`; enables `send_whatsapp` |
+| `WHATSAPP_URL` | the WhatsApp bridge (`whatsapp/`), e.g. `http://127.0.0.1:8787`; enables `send_whatsapp` and `send_whatsapp_visual` |
 | `AGENT_STATE_DIR` | runtime state (SDK working dirs), never org data; default `~/.tendora-agent` |
 | `AGENT_MODEL` | default `claude-haiku-5-5` ([why](../docs/agent-model-eval.md)) |
 | `AGENT_EFFORT` | overrides the per-job effort (search, apply and submit `high`, chat `low`) |

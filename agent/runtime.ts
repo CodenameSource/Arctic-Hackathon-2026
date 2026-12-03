@@ -66,7 +66,7 @@ export function options(org: string, files: FileApi, resume?: string, effort?: E
       ...(env.WHATSAPP_URL ? { whatsapp: whatsappTools(org) } : {}),
     },
     // Only these run; dontAsk denies anything else (other Keenable tools such as delete_monitor) without asking
-    allowedTools: [...ALLOWED_TOOLS, ...(portal ? PORTAL_TOOLS : []), ...(env.WHATSAPP_URL ? ["mcp__whatsapp__send_whatsapp"] : [])],
+    allowedTools: [...ALLOWED_TOOLS, ...(portal ? PORTAL_TOOLS : []), ...(env.WHATSAPP_URL ? ["mcp__whatsapp__send_whatsapp", "mcp__whatsapp__send_whatsapp_visual"] : [])],
     permissionMode: "dontAsk",
     settingSources: [], // isolation: no host settings, CLAUDE.md or skills leak in
     // nor the host's MCP servers, nor the claude.ai connectors a subscription login would bring

@@ -8,6 +8,7 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN npm ci --omit=dev && npx playwright-core install --with-deps --only-shell chromium \
   && rm -rf /var/lib/apt/lists/* && npm cache clean --force
 COPY *.ts ./
+COPY fonts ./fonts
 # Org data is behind our API. Only runtime state lives here: chat thread ids and the SDK's transcripts, on volumes.
 RUN mkdir -p /data/state /home/node/.claude && chown -R node:node /data /home/node/.claude
 VOLUME ["/data/state", "/home/node/.claude"]
