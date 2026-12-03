@@ -263,7 +263,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
   if (m === "GET" && p === "/setup.md") {
     const base = env.PUBLIC_API_URL ?? `http://${req.headers.host}`;
     log({ setup: url.searchParams.get("via") ?? "direct" });
-    return [200, readFileSync(SETUP, "utf8").replaceAll("https://api.tendora.app", base), { "content-type": "text/markdown; charset=utf-8" }];
+    return [200, readFileSync(SETUP, "utf8").replaceAll("https://crispytenders.app", base), { "content-type": "text/markdown; charset=utf-8" }];
   }
 
   if (m === "POST" && p === "/v1/signup") {
