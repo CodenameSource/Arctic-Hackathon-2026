@@ -63,12 +63,12 @@ export function startRun(org: string, job: Job = "search", tender?: string): Run
   const run: Run = { id: randomUUID(), org, job, ...(tender ? { tender } : {}), status: "running", started: new Date().toISOString(), files: [] };
   runs.set(run.id, run);
   serial(org, async () => {
-    for (let attempt = 0; ; attempt++) {
+    for (let n = 0; ; n++) {
       const retry = await attempt(run);
-      if (!retry || attempt >= RETRY_MINUTES.length) return;
-      log({ run: run.id, org, retryInMinutes: RETRY_MINUTES[attempt], errors: run.errors });
-      Object.assign(run, { status: "running", retries: attempt + 1 });
-      await sleep(RETRY_MINUTES[attempt] * 60_000);
+      if (!retry || n >= RETRY_MINUTES.length) return;
+      log({ run: run.id, org, retryInMinutes: RETRY_MINUTES[n], errors: run.errors });
+      Object.assign(run, { status: "running", retries: n + 1 });
+      await sleep(RETRY_MINUTES[n] * 60_000);
     }
   })
     .catch((e) => Object.assign(run, { status: "failed", errors: [String(e)] }))
