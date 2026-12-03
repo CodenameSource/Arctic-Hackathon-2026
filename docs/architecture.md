@@ -27,9 +27,7 @@ WhatsApp chat ─ provider ─┤
 | Storage | orgs, tenders and the deal room (company documents): ids and paths in Postgres, content in files. See [storage.md](storage.md) | Supabase Postgres + Storage |
 
 ## API (agent-facing, mirrors the UI)
-- `POST /signup`: email → API key
-- `GET /onboarding/status`: progress, next field to fill
-- `PUT /company`, `POST /documents`: profile and supporting files
+- Onboarding: `POST /v1/signup`, `GET /v1/onboarding`, `PUT /v1/profile/sections/{id}`, `POST /v1/documents`. See [onboarding.md](onboarding.md)
 - `GET /tenders`, `GET /tenders/{id}`: matches with fit, deadline, requirements
 - `POST /tenders/{id}/apply`, `GET /deals`, `PATCH /deals/{id}`: applications and open deals
 - Webhooks in: `/webhooks/creem`, `/webhooks/keenable`, `/webhooks/whatsapp`

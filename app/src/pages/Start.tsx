@@ -6,14 +6,12 @@ import { Label } from "@/components/ui/label"
 import { PixelField, Px, TextLink, Win } from "../ds"
 
 const PROMPT = `Set up my company on Tendora so it can find public tenders we can win.
-
-Read https://tendora.app/agents.md and follow it step by step:
-create our account, then fill in our profile from our website and documents.
-Ask me before you upload anything confidential.`
+Follow https://tendora.app/setup.md?via=start step by step.
+Show me each part before you send it.`
 
 const STEPS = [
   ["01", "Paste the prompt", "Into Claude, ChatGPT, Codex or any agent that knows your company."],
-  ["02", "Your agent sets you up", "It creates the account and fills your profile from your files. You confirm what it sends."],
+  ["02", "Your agent sets you up", "It creates the account and fills your profile from your files. You approve each part."],
   ["03", "We find what you can win", "Tenders worldwide, what each one requires, and the paperwork. Alerts on WhatsApp."],
 ] as const
 
