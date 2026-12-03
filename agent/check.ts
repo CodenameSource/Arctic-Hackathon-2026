@@ -1,9 +1,12 @@
 // Self-check, no Claude and no real API: node agent/check.ts
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { cleanPath, fileApi } from "./files.ts";
-import { ALLOWED_TOOLS, checkOrg, options } from "./runtime.ts";
+import { ALLOWED_TOOLS, checkOrg, forgetNeedsAuth, options } from "./runtime.ts";
 import { frontMatter, withId } from "./tools.ts";
 
 // paths
@@ -56,4 +59,11 @@ await assert.rejects(files.read("missing.md"), /404/);
 assert.ok(seen.every((s) => s.endsWith(` ${uuid} Bearer k`)), "every call carries the org and the key");
 assert.ok(seen.includes(`PUT /files/tenders/a%20b/tender.md ${uuid} Bearer k`));
 stub.close();
+
+// A stale needs-auth for keenable goes; other servers' entries stay. No cache file is fine.
+const cfg = mkdtempSync(join(tmpdir(), "agent-check-"));
+forgetNeedsAuth(["keenable"], cfg);
+writeFileSync(join(cfg, "mcp-needs-auth-cache.json"), JSON.stringify({ keenable: { timestamp: 1 }, other: { timestamp: 2 } }));
+forgetNeedsAuth(["keenable"], cfg);
+assert.deepEqual(JSON.parse(readFileSync(join(cfg, "mcp-needs-auth-cache.json"), "utf8")), { other: { timestamp: 2 } });
 console.log("ok");

@@ -2,9 +2,11 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileApi } from "./files.ts";
 import { searchPrompt } from "./prompts.ts";
 import { STATE_DIR, runAgent } from "./runtime.ts";
+import type { RunResult } from "./runtime.ts";
 
 export const log = (o: object) => console.log(JSON.stringify({ t: new Date().toISOString(), ...o }));
 
@@ -44,25 +46,47 @@ export function chat(org: string, session: string, text: string): Promise<string
 // ── background runs ──
 export type Run = {
   id: string; org: string; job: "search"; status: "running" | "done" | "failed"; started: string; ended?: string;
-  summary?: string; errors?: string[]; costUsd?: number; turns?: number; files: string[];
+  summary?: string; errors?: string[]; costUsd?: number; turns?: number; files: string[]; retries?: number;
 };
 const runs = new Map<string, Run>(); // in memory, lost on restart; fine while runs take minutes
+// A run that failed before the agent did anything (tools did not load, file API down) is tried again after these
+// waits. The first search runs once per org, so giving up would leave a new org without tenders.
+const RETRY_MINUTES = (process.env.AGENT_RETRY_MINUTES ?? "1,5,15").split(",").filter(Boolean).map(Number);
 
 export const getRun = (id: string) => runs.get(id);
 
 export function startRun(org: string): Run {
   const run: Run = { id: randomUUID(), org, job: "search", status: "running", started: new Date().toISOString(), files: [] };
   runs.set(run.id, run);
-  const files = fileApi(org);
   serial(org, async () => {
-    const before = new Map((await files.list()).map((f) => [f.path, f.updated]));
-    const res = await runAgent({ org, prompt: searchPrompt(run.started.slice(0, 10)), effort: "high" });
-    // Whatever is new or changed since the start is what the agent wrote. It can't write documents/,
-    // so changes there are uploads made during the run.
-    const changed = (await files.list()).filter((f) => !f.path.startsWith("documents/") && before.get(f.path) !== f.updated).map((f) => f.path);
-    Object.assign(run, { status: res.ok ? "done" : "failed", summary: res.text, errors: res.errors, costUsd: res.costUsd, turns: res.turns, files: changed });
+    for (let attempt = 0; ; attempt++) {
+      const retry = await search(run);
+      if (!retry || attempt >= RETRY_MINUTES.length) return;
+      log({ run: run.id, org, retryInMinutes: RETRY_MINUTES[attempt], errors: run.errors });
+      Object.assign(run, { status: "running", retries: attempt + 1 });
+      await sleep(RETRY_MINUTES[attempt] * 60_000);
+    }
   })
     .catch((e) => Object.assign(run, { status: "failed", errors: [String(e)] }))
     .finally(() => { run.ended = new Date().toISOString(); log({ run: run.id, org, status: run.status, cost: run.costUsd }); });
   return run;
+}
+
+/** One attempt. True when it failed before the agent spent anything, so trying again is free. */
+async function search(run: Run): Promise<boolean> {
+  const files = fileApi(run.org);
+  let res: RunResult;
+  let before: Map<string, string | undefined>;
+  try {
+    before = new Map((await files.list()).map((f) => [f.path, f.updated]));
+    res = await runAgent({ org: run.org, prompt: searchPrompt(new Date().toISOString().slice(0, 10)), effort: "high" });
+  } catch (e) {
+    Object.assign(run, { status: "failed", errors: [String(e)] });
+    return true;
+  }
+  // Whatever is new or changed since the start is what the agent wrote. It can't write documents/,
+  // so changes there are uploads made during the run.
+  const changed = (await files.list()).filter((f) => !f.path.startsWith("documents/") && before.get(f.path) !== f.updated).map((f) => f.path);
+  Object.assign(run, { status: res.ok ? "done" : "failed", summary: res.text, errors: res.errors, costUsd: res.costUsd, turns: res.turns, files: changed });
+  return !res.ok && res.turns === 0 && !res.costUsd;
 }
