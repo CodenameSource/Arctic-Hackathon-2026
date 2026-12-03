@@ -9,6 +9,7 @@ import { fileApi } from "./files.ts";
 import type { FileApi } from "./files.ts";
 import { systemPrompt } from "./prompts.ts";
 import { tendoraTools } from "./tools.ts";
+import { whatsappTools } from "./whatsapp.ts";
 
 const env = process.env;
 // Runtime state only (SDK working dirs, chat thread ids), never org data.
@@ -53,9 +54,10 @@ export function options(org: string, files: FileApi, resume?: string, effort?: E
     effort: EFFORT ?? effort,
     systemPrompt: systemPrompt(org),
     tools: [], // no built-ins: no Bash, no disk, no built-in web
-    mcpServers: { tendora: tendoraTools(files), keenable: keenable() },
+    mcpServers: { tendora: tendoraTools(files), keenable: keenable(), ...(env.WHATSAPP_URL ? { whatsapp: whatsappTools(org) } : {}) },
+    // send_whatsapp only with a bridge to send through; in-process, so it always loads and stays out of ALLOWED_TOOLS' load check
     // Only these run; dontAsk denies anything else (other Keenable tools such as delete_monitor) without asking
-    allowedTools: ALLOWED_TOOLS,
+    allowedTools: env.WHATSAPP_URL ? [...ALLOWED_TOOLS, "mcp__whatsapp__send_whatsapp"] : ALLOWED_TOOLS,
     permissionMode: "dontAsk",
     settingSources: [], // isolation: no host settings, CLAUDE.md or skills leak in
     // nor the host's MCP servers, nor the claude.ai connectors a subscription login would bring

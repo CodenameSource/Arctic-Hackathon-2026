@@ -1,7 +1,7 @@
 // WhatsApp ⇄ org agent bridge. Zero dependencies: `node whatsapp/server.ts` (Node ≥ 23.6).
 // Meta Cloud API webhook in, agent reply out. Ported from Neuland's server/whatsapp.ts, minus its multi-tenant hardening.
 import { createServer } from "node:http";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 const env = process.env;
 const PORT = Number(env.PORT ?? 8787);
@@ -71,16 +71,45 @@ export function toWhatsApp(markdown: string, max = 4000): string[] {
   return text ? [...parts, text] : parts;
 }
 
-async function graph(body: object): Promise<void> {
-  if (!TOKEN) return console.log("[send, no token]", JSON.stringify(body));
+/** Meta's error code on failure (131047: the user hasn't written in 24 h), undefined when sent. */
+async function graph(body: object): Promise<number | undefined> {
+  if (!TOKEN) return void console.log("[send, no token]", JSON.stringify(body));
   const res = await fetch(`https://graph.facebook.com/${VERSION}/${PHONE_ID}/messages`, {
     method: "POST",
     headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" },
     body: JSON.stringify({ messaging_product: "whatsapp", ...body }),
     signal: AbortSignal.timeout(15_000),
   });
-  if (!res.ok) console.error("meta", res.status, await res.text());
+  if (res.ok) return;
+  const text = await res.text();
+  console.error("meta", res.status, text);
+  try { return JSON.parse(text).error?.code ?? res.status; } catch { return res.status; }
 }
+
+// ── outbound: the org agent tells its user something (POST /send, INTERNAL_API_KEY) ──
+const SENDS_PER_HOUR = Number(env.WHATSAPP_SENDS_PER_HOUR ?? 5);
+const sends = new Map<string, number[]>(); // ponytail: in memory, per process
+
+export async function notify(org: string, text: string): Promise<[number, string]> {
+  if (!/^[0-9a-f-]{36}$/.test(org) || !text.trim() || text.length > 3000) return [400, "org (uuid) and text (up to 3000 characters) required"];
+  const now = Date.now(), recent = (sends.get(org) ?? []).filter((t) => t > now - 3600_000);
+  if (recent.length >= SENDS_PER_HOUR) return [429, `at most ${SENDS_PER_HOUR} messages per hour; put the rest in one message later`];
+  const res = await fetch(`${API_URL}/v1/onboarding`, {
+    headers: { authorization: `Bearer ${env.INTERNAL_API_KEY ?? ""}`, "x-org-id": org }, signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) return [502, `api ${res.status}`];
+  const to = (await res.json()).whatsapp;
+  if (!to) return [404, "this company has no WhatsApp linked; the user can link one in Settings"];
+  for (const body of toWhatsApp(text)) {
+    const err = await graph({ to, type: "text", text: { body, preview_url: false } });
+    if (err === 131047) return [409, "the user hasn't written on WhatsApp in the last 24 hours, so WhatsApp only allows approved templates; not sent"];
+    if (err !== undefined) return [502, `WhatsApp refused it (${err})`];
+  }
+  sends.set(org, [...recent, now]);
+  return [200, "sent"];
+}
+
+const sameSecret = (a: string, b: string) => !!b && createHash("sha256").update(a).digest().equals(createHash("sha256").update(b).digest());
 
 async function ask(org: string, msg: Inbound): Promise<string> {
   if (!AGENT_URL) return `(echo, agent not connected) ${org}: ${msg.text}`;
@@ -119,6 +148,14 @@ if (import.meta.main) {
   createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://x");
     if (url.pathname === "/health") return void res.end("ok");
+    if (url.pathname === "/send" && req.method === "POST") {
+      if (!sameSecret(req.headers.authorization ?? "", `Bearer ${env.INTERNAL_API_KEY ?? ""}`) || !env.INTERNAL_API_KEY) return void res.writeHead(401).end();
+      let b: { org?: string; text?: string } = {};
+      try { const chunks: Buffer[] = []; for await (const c of req) chunks.push(c as Buffer); b = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch {}
+      const [status, message] = await notify(String(b.org ?? ""), String(b.text ?? "")).catch((e) => [500, String(e)] as [number, string]);
+      console.log(JSON.stringify({ send: b.org, status }));
+      return void res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ status, message }));
+    }
     if (url.pathname !== "/webhooks/whatsapp") return void res.writeHead(404).end();
     if (req.method === "GET") {
       const ok = url.searchParams.get("hub.mode") === "subscribe" && url.searchParams.get("hub.verify_token") === env.WHATSAPP_VERIFY_TOKEN;
