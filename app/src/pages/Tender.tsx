@@ -169,7 +169,7 @@ export default function TenderPage({ id }: { id: string }) {
             <label className="flex items-start gap-3 text-sm"><Checkbox checked={confirmed} onCheckedChange={(v) => setConfirmed(!!v)} className="td-check mt-0.5" /> Our profile and documents are up to date</label>
             <DialogFooter>
               <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
-              <Button type="submit" disabled={!confirmed} className="bg-[#2f0ac2] text-white hover:bg-[#6244f2]">Start application</Button>
+              <Button type="submit" disabled={!confirmed} className="bg-[#f25410] text-white hover:bg-[#ff7a3d]">Start application</Button>
             </DialogFooter>
           </form>
         </DialogContent>

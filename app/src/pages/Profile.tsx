@@ -42,7 +42,7 @@ export default function Profile() {
           <Meter value={me.progress.done} max={me.progress.required} segments={30} />
           {me.next && (
             <div className="ap-missing">
-              <span className="inline-flex items-center gap-2 text-[13px]"><Sq color="#ff9f0a" />{open ? `${open.id}: ${open.why ?? "missing"}` : me.next.say.split(".")[0]}</span>
+              <span className="inline-flex items-center gap-2 text-[13px]"><Sq color="#f5b000" />{open ? `${open.id}: ${open.why ?? "missing"}` : me.next.say.split(".")[0]}</span>
               <Button className="td-btn is-small" onClick={ask}>Ask my agent</Button>
             </div>
           )}

@@ -11,10 +11,10 @@ const PERKS = ["Your agent prepares each application", "Help with every open req
 const ENDED = new Set(["canceled", "expired", "paused"]), FAILED = new Set(["past_due", "unpaid"])
 const LABEL: Record<string, [string, string]> = {
   none: ["Free: first search", "#a1a1a1"], active: ["Active", "#34c759"], trialing: ["Trial", "#34c759"],
-  scheduled_cancel: ["Active until the period ends", "#ff9f0a"], paused: ["Paused", "#ff9f0a"],
+  scheduled_cancel: ["Active until the period ends", "#f5b000"], paused: ["Paused", "#f5b000"],
   canceled: ["Ended", "#a1a1a1"], expired: ["Ended", "#a1a1a1"], past_due: ["Payment failed", "#ff3b30"], unpaid: ["Payment failed", "#ff3b30"],
 }
-const primary = "bg-[#2f0ac2] text-white hover:bg-[#6244f2]"
+const primary = "bg-[#f25410] text-white hover:bg-[#ff7a3d]"
 
 export function Paywall() {
   const { me, paywall, setPaywall, reload } = useStore()
@@ -67,7 +67,7 @@ export function Paywall() {
             <DialogDescription role="status">{text}</DialogDescription>
           </DialogHeader>
           {!back && b.checkout && <>
-            <ul className="grid gap-1.5 text-sm">{PERKS.map((p) => <li key={p} className="flex items-center gap-2.5"><Sq color="#2f0ac2" />{p}</li>)}</ul>
+            <ul className="grid gap-1.5 text-sm">{PERKS.map((p) => <li key={p} className="flex items-center gap-2.5"><Sq color="#f25410" />{p}</li>)}</ul>
             <div className="flex items-center justify-between border border-[#e7e7e7] px-3 py-2.5 text-sm">
               <span>Crispy Tenders</span>
               <span className="font-mono text-[12px]">{b.price ?? "Monthly"}</span>

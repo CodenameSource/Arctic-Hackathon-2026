@@ -352,7 +352,7 @@ function Submit({ deal, app, title, dir }: { deal: Deal; app: Application; title
     <Win title="submit" lead>
       {agent && why && (
         <div className="ap-outcome">
-          <Sq color="#ff9f0a" />
+          <Sq color="#f5b000" />
           <div><b>{why.title}</b>{why.text && <Md text={why.text} />}</div>
         </div>
       )}

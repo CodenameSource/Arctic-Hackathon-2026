@@ -21,7 +21,7 @@ function useInView<T extends Element>(margin = "-10% 0px") {
 
 // 8-bit icons: "#" ink, "+" electric, "o" lilac
 const ICONS = {
-  mark: ["#######", "#######", "...#...", "...#...", "...#...", "..###..", "..###.."],
+  mark: ["#######", "#######", "...#...", "...#...", "...#...", "..+++..", "..+++.."],
   doc: ["#######.", "#.....##", "#.+++..#", "#......#", "#.++++.#", "#......#", "#.++++.#", "#......#", "########"],
   cert: ["..####..", ".#++++#.", "#++##++#", "#+#..#+#", "#++##++#", ".#++++#.", "..#..#..", ".#....#."],
   globe: ["...######...", "..#.+..+.#..", ".#++.++.++#.", "#..+.++.+..#", "#++++++++++#", "#..+.++.+..#", ".#++.++.++#.", "..#.+..+.#..", "...######..."],
@@ -33,7 +33,7 @@ const ICONS = {
   chat: ["##########", "#++++++++#", "#+##+##++#", "#++++++++#", "##########", "..##......", ".#........"],
 }
 export type IconName = keyof typeof ICONS
-const INK = { "#": "#000114", "+": "#2f0ac2", o: "#9c93ff" } as const
+const INK = { "#": "#000114", "+": "#f25410", o: "#ffab80" } as const
 export function Px({ icon, size = 28 }: { icon: IconName; size?: number }) {
   const rows = ICONS[icon]
   const w = rows[0].length, h = rows.length
@@ -99,14 +99,14 @@ export function PixelField({ className }: { className?: string }) {
     const ctx = canvas?.getContext("2d")
     if (!canvas || !ctx) return
     const cell = 12, gap = 3
-    const shades = ["#c0baff", "#9c93ff", "#6244f2", "#2f0ac2"]
+    const shades = ["#ffd0b8", "#ffab80", "#ff7a3d", "#f25410"]
     let cells: { x: number; y: number; c: string; o: boolean }[] = []
     let seed = 7
     const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280
     const draw = () => {
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       for (const p of cells) {
-        if (p.o) { ctx.strokeStyle = "#6244f2"; ctx.lineWidth = 1; ctx.strokeRect(p.x + 0.5, p.y + 0.5, cell - 1, cell - 1) }
+        if (p.o) { ctx.strokeStyle = "#ff7a3d"; ctx.lineWidth = 1; ctx.strokeRect(p.x + 0.5, p.y + 0.5, cell - 1, cell - 1) }
         else { ctx.fillStyle = p.c; ctx.fillRect(p.x, p.y, cell, cell) }
       }
     }
