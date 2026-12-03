@@ -65,6 +65,11 @@
 .ap-tenders .td-tag { margin-left: 8px; }
 .ap-tenders tr.is-closed { color: var(--g2); }
 .ap-tenders tr.is-closed b { color: var(--g3); }
+/* The agent's deadline notes can run long: wrap them to two lines (full text on hover) so the table fits the window. */
+.ap-tenders td:first-child { min-width: 240px; }
+.ap-tenders .ap-deadline { min-width: 150px; max-width: 260px; }
+.ap-tenders .ap-deadline b { white-space: nowrap; }
+.ap-tenders .ap-deadline small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .ap-fit { display: inline-flex; gap: 3px; }
 .ap-fit i { width: 9px; height: 9px; box-shadow: inset 0 0 0 1px var(--g2); }
 .ap-fit i[data-on] { background: var(--electric); box-shadow: none; }
