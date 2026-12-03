@@ -22,7 +22,7 @@ WhatsApp chat ─ provider ─┤
 | Payment | subscription checkout, status via webhook | CREEM |
 | AI search | find tenders, read notices and documents, extract requirements as JSON, watch portals | Keenable |
 | Tender data | EU notices with CPV, value, deadline; free, no key | TED API |
-| Agent runtime | one agent per organisation: search, requirements, help with documents, apply, chat | Claude Agent SDK in a VM |
+| Agent runtime | one agent per organisation: search, requirements, help with documents, apply, chat | Claude Agent SDK in a VM, [`agent/`](../agent/README.md) |
 | WhatsApp | a chat with the org agent: we receive each message, pass it to the agent, send its reply | Meta Cloud API, [`whatsapp/`](../whatsapp/README.md) |
 | Storage | orgs, tenders and the deal room (company documents): ids and paths in Postgres, content in files. See [storage.md](storage.md) | Supabase Postgres + Storage |
 

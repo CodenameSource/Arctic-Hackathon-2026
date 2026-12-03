@@ -1,0 +1,49 @@
+# Org agent
+
+One agent per organisation, on the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk). It reads and writes that organisation's files through our [file API](../docs/storage.md#file-api) (`api/`, on Supabase) and reaches the web through [Keenable](https://keenable.ai) (MCP). Node ≥ 24, no build step.
+
+```sh
+cd agent && npm install
+node check.ts                        # self-check, no network
+export ANTHROPIC_API_KEY=… KEENABLE_API_KEY=… TENDORA_API_URL=…/v1 INTERNAL_API_KEY=…
+node cli.ts search <org-id>          # find tenders → tenders/<id>/tender.md of that org
+node cli.ts chat <org-id> "Any tender closing this month?"
+```
+
+## What the agent can touch
+| | |
+|---|---|
+| Org files | `tendora` tools ([`tools.ts`](tools.ts)): `list_files`, `read_file`, `write_file` (not `documents/`), `list_tenders`, `create_tender`. Each call goes to the file API with `INTERNAL_API_KEY` and `X-Org-Id: <org id>`, bound when the run starts, so the API keeps it in that org's folder. A new tender is `POST /v1/tenders` first; its id names the folder |
+| Web | Keenable `search_web_pages`, `fetch_page_content` |
+| Everything else | denied: no built-in tools at all (no Bash, no disk, no built-in web), no host settings, `CLAUDE.md`, MCP servers or claude.ai connectors (`settingSources: []`, `strictMcpConfig`, `disableClaudeAiConnectors`). If any allowed tool fails to load (Keenable's keyless rate limit does this), the run stops at $0 with `tools did not load` instead of answering without the web |
+
+## Org files
+Layout from [docs/storage.md](../docs/storage.md#org-folder):
+
+| File | |
+|---|---|
+| `profile.md` | company profile, read |
+| `documents/` | deal room, read only |
+| `search-terms.md` | markets, CPV codes and queries the agent derived, written |
+| `tenders/<id>/tender.md` | one per tender, id from `POST /v1/tenders`. YAML front matter in the shape of the app's `Tender` (`id title buyer country market type value currency deadline fit chance effort source why reqs found`), then Summary and Risks and gaps. Format in [`prompts.ts`](prompts.ts) |
+
+## Env
+| Var | |
+|---|---|
+| `ANTHROPIC_API_KEY` | Claude API key |
+| `KEENABLE_API_KEY` | optional; keyless works with a per-IP rate limit |
+| `TENDORA_API_URL`, `INTERNAL_API_KEY` | the file API's `/v1` base and the internal key for org agents (same value as in `api/`) |
+| `AGENT_STATE_DIR` | runtime state (SDK working dirs), never org data; default `~/.tendora-agent` |
+| `AGENT_MODEL` | default `claude-opus-5-5` |
+| `AGENT_EFFORT` | overrides the per-job effort (search `high`, chat `low`) |
+| `AGENT_MAX_BUDGET_USD` | stop a run above this spend; default `5` |
+
+A search on a full profile takes ~40 turns, ~2 min and ~$2 to $2.50 on Opus 5.5.
+
+## Try it on the local stack
+```sh
+supabase start                                    # from the repo root, see supabase/README.md
+INTERNAL_API_KEY=<32+ chars> SUPABASE_URL=… SUPABASE_SECRET_KEY=… node api/server.ts   # file API on :8789
+export TENDORA_API_URL=http://127.0.0.1:8789/v1 INTERNAL_API_KEY=<same>
+node agent/cli.ts search <org_id>                 # an orgs row with profile.md, e.g. from onboarding (api/)
+```
