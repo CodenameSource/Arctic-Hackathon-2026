@@ -9,7 +9,9 @@ if (!process.env.SUPABASE_SECRET_KEY) { // local stack keys are the same on ever
   Object.assign(process.env, { SUPABASE_URL: s.API_URL, SUPABASE_SECRET_KEY: s.SECRET_KEY });
 }
 delete process.env.AGENT_API_URL;
+process.env.INTERNAL_API_KEY = "internal-check-key-0123456789abcdef";
 const { handler, outbox } = await import("./server.ts");
+const db = await import("./db.ts");
 const server = createServer(handler).listen(0, "127.0.0.1");
 await new Promise((r) => server.once("listening", r));
 const API = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -115,6 +117,39 @@ assert.equal((await call("GET", "/v1/onboarding", { key: nk.body.key })).body.co
 const other = (await call("POST", "/v1/signup", { json: { email: `ceo+${run}@other.example`, company: "Other" } })).body.key;
 st = (await call("GET", "/v1/onboarding", { key: other })).body;
 assert.deepEqual([st.documents.length, st.progress.done], [0, 0]);
+
+// files: the org folder, scoped to the caller
+const k = nk.body.key, files = (prefix = "") => call("GET", `/v1/files${prefix ? `?prefix=${prefix}` : ""}`, { key: k });
+const putFile = (path: string, text: string, key = k) => fetch(`${API}/v1/files/${path}`, { method: "PUT", headers: { authorization: `Bearer ${key}` }, body: text });
+assert.ok((await files()).body.files.some((f: { path: string }) => f.path === "profile.md"));
+assert.equal((await putFile("tenders/t1/notes.md", "# Notes\n")).status, 200);
+assert.equal((await call("GET", "/v1/files/tenders/t1/notes.md", { key: k })).body, "# Notes\n");
+assert.deepEqual((await files("tenders/")).body.files.map((f: { path: string }) => f.path), ["tenders/t1/notes.md"]);
+assert.deepEqual((await call("GET", "/v1/files?prefix=tenders/", { key: other })).body.files, [], "other org sees none of it");
+assert.equal((await call("GET", "/v1/files/tenders/t1/notes.md", { key: other })).status, 404);
+for (const bad of ["../x.md", "tenders/../../x.md", ".env", "tenders/.hidden.md", "a//b.md"])
+  assert.equal((await putFile(encodeURIComponent(bad), "x")).status, 400, bad); // encoded slashes: fetch would resolve a plain ../
+assert.equal((await putFile("x.exe", "x")).status, 415);
+assert.equal((await putFile(d1.body.path, "x")).status, 409, "documents go through POST /v1/documents");
+const pdf = await fetch(`${API}/v1/files/${d1.body.path}`, { headers: { authorization: `Bearer ${k}` }, redirect: "manual" });
+assert.equal(pdf.status, 302);
+assert.equal(await (await fetch(pdf.headers.get("location")!)).text(), "%PDF-1.4 test");
+
+// tenders and the org agent's internal key
+const [org] = await db.select("orgs", `email=eq.${encodeURIComponent(email)}&select=id`);
+const agent = { authorization: "Bearer internal-check-key-0123456789abcdef", "x-org-id": org.id };
+const t = await fetch(`${API}/v1/tenders`, { method: "POST", headers: { ...agent, "content-type": "application/json" }, body: JSON.stringify({ title: "IT support desk" }) });
+const tender = await t.json();
+assert.equal(t.status, 201);
+assert.equal(await (await fetch(`${API}/v1/files/${tender.path}`, { headers: agent })).text(), "# IT support desk\n");
+assert.equal((await fetch(`${API}/v1/files`, { headers: { ...agent, authorization: "Bearer wrong-internal-key-0123456789abcdef" } })).status, 401);
+assert.equal((await fetch(`${API}/v1/files`, { headers: { ...agent, "x-org-id": "nope" } })).status, 400);
+
+// delete: a document file takes its row with it
+assert.equal((await call("DELETE", "/v1/files/tenders/t1/notes.md", { key: k })).status, 204);
+assert.equal((await call("DELETE", "/v1/files/tenders/t1/notes.md", { key: k })).status, 404);
+assert.equal((await call("DELETE", `/v1/files/${d1.body.path}`, { key: k })).status, 204);
+assert.deepEqual((await call("GET", "/v1/onboarding", { key: k })).body.documents, []);
 
 // signup rate limit: 5 per hour per IP (4 used above)
 const limited = await call("POST", "/v1/signup", { json: { email: `x+${run}@x.example`, company: "X" } });
