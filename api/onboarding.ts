@@ -63,7 +63,7 @@ export function status(md: string, docs: Doc[], claimed: boolean) {
     const spec = SECTIONS.find((s) => s.id === open.id)!;
     next = { call: `PUT /v1/profile/sections/${open.id}`, say: open.status === "partial" ? `${open.why}. ${spec.say}` : spec.say };
   } else if (!docs.length) next = { call: "POST /v1/documents", say: "Profile complete. Recommended: upload certificates, the last annual report, a register extract or reference letters; ask your user before each upload." };
-  else if (!claimed) next = { call: "GET /v1/onboarding", say: "Profile complete. Ask your user to open the login link in the email from Crispy Tenders: that makes the account theirs, and this status shows claimed: true. It can wait up to 7 days." };
+  else if (!claimed) next = { call: "GET /v1/onboarding", say: "Profile complete. Ask your user to open the login link in the email from Crispy Tenders, or for its 6-digit code (POST /v1/signup/verify). Either makes the account theirs. It can wait up to 7 days." };
   return {
     complete,
     claimed,

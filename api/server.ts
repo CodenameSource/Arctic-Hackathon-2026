@@ -58,9 +58,9 @@ const unauthorized = (msg = "Missing or unknown API key.") =>
   new ApiError(401, "unauthorized", msg, "Read /setup.md and start at step 1 (POST /v1/signup).");
 const bad = (code: string, msg: string, next: string | null = null) => new ApiError(400, code, msg, next);
 
-// ── email ── Supabase Auth sends it: a login link (opening it claims the org, see userOrg) and, once the template shows {{ .Token }}, a 6-digit code.
-// Its built-in mail only reaches members of the Supabase org, 2 emails an hour, default templates; custom SMTP in the dashboard lifts all three.
+// ── email ── Supabase Auth sends it (custom SMTP, template with {{ .Token }}): a login link that claims the org when opened (userOrg) and a 6-digit code.
 async function emailCode(org: Org): Promise<boolean> {
+  if (env.SEND_EMAIL === "off") return false; // the check: no real mail to test addresses
   try { await db.sendMagicLink(org.email, env.APP_URL); log({ org: org.id, emailed: "code and link" }); return true; }
   catch (e) { log({ org: org.id, emailFailed: String(e).slice(0, 300) }); return false; }
 }
@@ -288,7 +288,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     return [201, {
       key, claimed: false, expires_at: expires, emailed: sent,
       message_for_user: sent
-        ? `Crispy Tenders account created for ${company}. Crispy Tenders emailed a login link to ${email}: open it to log in, and the account becomes yours. Until then it works for 7 days.`
+        ? `Crispy Tenders account created for ${company}. Crispy Tenders emailed a login link and a 6-digit code to ${email}: open the link, or tell me the code, and the account becomes yours. Until then it works for 7 days.`
         : `Crispy Tenders account created for ${company}. Crispy Tenders couldn't email ${email} just now; the account works for 7 days, and logging in at the app with that email makes it yours.`,
       next: { call: "GET /v1/onboarding", say: "Save the key to a file (never print it), then read the status." },
     }];

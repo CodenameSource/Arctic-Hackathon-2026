@@ -18,7 +18,7 @@ Three human touches. Nothing waits on email: the link can be opened any time wit
 | Call | Returns |
 |---|---|
 | `POST /v1/signup {email, company, website}` | `201 {key, claimed: false, expires_at, message_for_user, next}`; known email: `409 email_taken`, login link sent |
-| `POST /v1/signup/verify {code}` + bearer | `200 {claimed: true, next}`; without bearer `{email, code}`: `201 {key}`, older keys revoked. Only once the email shows a code (custom SMTP) |
+| `POST /v1/signup/verify {code}` + bearer | `200 {claimed: true, next}`; without bearer `{email, code}`: `201 {key}`, older keys revoked. |
 | `GET /v1/onboarding` | see Status |
 | `PUT /v1/profile/sections/{id} {content, revision}` | `200 {id, revision, next}`; stale `revision`: `409 revision_mismatch` |
 | `POST /v1/documents` multipart `file`, `kind` + `Idempotency-Key` | `201 {id, path, kind}`; same key again: `200`, same document |
@@ -57,7 +57,7 @@ Status is computed from `profile.md` and the documents table: no separate state.
 Every error: `{"error":{"code","message","next","retryable","retry_after"}}`. A `401` without a key points `next` at `/setup.md`. Codes are listed in `setup.md`.
 
 ## Limits
-**Email:** Supabase Auth sends it and checks codes: one email with a login link, valid 1 hour, single use. Opening it claims the account. Supabase's built-in mail only reaches members of the Supabase org, 2 emails an hour, and its templates can't show the code; custom SMTP (Auth → SMTP in the dashboard) lifts all three.
+**Email:** Supabase Auth sends it through custom SMTP (Gmail, sender "Crispy Tenders", 100 an hour) and checks the codes: one email with a login link and a 6-digit code, valid 1 hour, single use. Opening the link or sending the code claims the account. Template and SMTP: Supabase dashboard → Authentication → Emails.
 
 Signup: 5 per hour per IP. Uploads: 20 MB, allow-listed types.
 
