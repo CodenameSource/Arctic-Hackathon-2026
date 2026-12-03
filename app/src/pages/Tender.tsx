@@ -115,7 +115,7 @@ export default function TenderPage({ id }: { id: string }) {
                   : (
                     <div className="grid gap-2">
                       <Meter value={prog.approved} max={Math.max(prog.drafts, 1)} segments={Math.max(prog.drafts * 4, 4)} />
-                      <p className="!text-[15px]">{prog.approved} of {prog.drafts} drafts approved{prog.needs ? `, ${prog.needs} document${prog.needs > 1 ? "s" : ""} from you` : ""}.</p>
+                      <p className="!text-[15px]">{prog.approved} of {prog.drafts} drafts approved{prog.open ? `, ${prog.open} document${prog.open > 1 ? "s" : ""} to provide` : ""}.</p>
                     </div>
                   )}
                 <Button className={deal.stage === "preparing" ? "td-btn is-primary" : "td-btn is-outline"} onClick={() => go(appPath(t.id))}>{deal.stage !== "preparing" ? "Open the application" : isApproved(deal) ? "Submit the application" : "Review the application"}</Button>

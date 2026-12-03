@@ -16,6 +16,8 @@ export type DealFile = {
   stage: Stage; note?: string; contact?: string; applied_at?: string; updated_at?: string
   approved?: { file: string; at: string }[]; approved_at?: string; submitted_at?: string; reference?: string; run?: string
   submit_run?: string   // the org agent's last submit run (POST /v1/tenders/{id}/submit)
+  /** needs-you documents the user dealt with, by doc name: `file` uploaded to documents/ (the agent sends it), none: the user sends it. */
+  provided?: { name: string; file?: string; at: string }[]
 }
 /** One per tender, so the deal id is the tender id. The rest is read from the tender's other files. */
 export type Deal = DealFile & {
@@ -27,7 +29,8 @@ export type Deal = DealFile & {
 
 /** tenders/<id>/application.md, written by the org agent's apply job. `file` is relative to tenders/<id>/. */
 export type DocState = "drafted" | "needs-you"
-export type AppDoc = { name: string; file: string | null; state: DocState; note?: string }
+/** needs-you only. `needed`: now (the bid can't go without it) or on-request (the buyer asks for it later). `kind`: a POST /v1/documents kind. */
+export type AppDoc = { name: string; file: string | null; state: DocState; note?: string; needed: "now" | "on-request"; kind?: string }
 export type Method = "portal" | "email" | "post" | "unknown"
 export type Application = { method: Method; where: string | null; language: string; docs: AppDoc[]; steps: string[]; notes: string }
 

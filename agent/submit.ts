@@ -12,7 +12,7 @@ import { z } from "zod";
 import { cleanPath } from "./files.ts";
 import type { FileApi } from "./files.ts";
 
-export type Question = { id: string; text: string; kind: "login" | "code" | "confirm" | "info"; secret: boolean };
+export type Question = { id: string; text: string; kind: "login" | "code" | "yesno" | "confirm" | "info"; secret: boolean };
 /** The public side of a run, what GET /agent/runs/:id shows. Never holds a secret. */
 export type RunView = { status: string; question?: Question; log?: string[] };
 
@@ -58,7 +58,7 @@ export class Submit {
   /** Puts the question on the run and waits for POST /agent/runs/:id/answer. No answer in time ends the run. */
   ask(text: string, kind: Question["kind"], secret: boolean): Promise<string> {
     if (this.#open) return Promise.reject(new Error("a question is already open"));
-    const q: Question = { id: randomUUID(), text: this.redact(text).slice(0, 1000), kind, secret: kind !== "confirm" && secret };
+    const q: Question = { id: randomUUID(), text: this.redact(text).slice(0, 1000), kind, secret: kind !== "confirm" && kind !== "yesno" && secret };
     Object.assign(this.#run, { status: "waiting", question: q });
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -246,11 +246,11 @@ export class Submit {
         { ref, files: z.array(z.string()).min(1) }, ({ ref, files }) => this.#safe(() => this.upload(ref, files))),
       tool("screenshot", `Save a picture of the page, form fields blanked, to tenders/${tender}/submission/<name>.png (e.g. name receipt). You do not see it.`,
         { name: z.string().regex(/^[a-z0-9-]{1,40}$/) }, ({ name }) => this.#safe(() => this.screenshot(name))),
-      tool("ask_user", "Ask the user and wait for the answer (up to 15 minutes, then the run ends). kind: login (username, or password with secret true), code (2FA or SMS code, secret true), confirm (the user answers yes or no before the final submit; only yes allows it), info (anything else). A secret answer comes back as a handle for type_secret, never as the value.",
-        { text: z.string().max(1000), kind: z.enum(["login", "code", "confirm", "info"]), secret: z.boolean().optional() },
+      tool("ask_user", "Ask the user and wait for the answer (up to 15 minutes, then the run ends). kind: login (username, or password with secret true), code (2FA or SMS code, secret true), yesno (a go-or-not decision before the final one: the user answers with a Yes or a No button), confirm (the user answers yes or no before the final submit; only yes allows it), info (anything else). A secret answer comes back as a handle for type_secret, never as the value.",
+        { text: z.string().max(1000), kind: z.enum(["login", "code", "yesno", "confirm", "info"]), secret: z.boolean().optional() },
         ({ text: q, kind, secret }) => this.#safe(async () => {
           const a = await this.ask(q, kind, secret ?? false);
-          if (kind !== "confirm" && secret) return `${a}: pass it to type_secret`;
+          if (kind !== "confirm" && kind !== "yesno" && secret) return `${a}: pass it to type_secret`;
           if (kind === "confirm") return this.#confirmed ? `yes: you may click the final submit with final: true` : `not yes (${JSON.stringify(a)}): do not submit; stop`;
           return a;
         })),

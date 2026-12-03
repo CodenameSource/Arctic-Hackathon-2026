@@ -15,7 +15,7 @@ function reviewNote(d: Deal) {
   if (d.submission && d.submission.status !== "submitted") return "The agent stopped. See why"
   if (isApproved(d)) return "Approved, ready to submit"
   const p = progress(d)
-  return `${p.approved} of ${p.drafts} approved${p.needs ? ` · ${p.needs} from you` : ""}`
+  return `${p.approved} of ${p.drafts} approved${p.open ? ` · ${p.open} to provide` : ""}`
 }
 
 /** Where the application stands; while the agent submits, that first, and loud when it waits for you. */

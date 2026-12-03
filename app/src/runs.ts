@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { api, ApiError } from "./api"
 
 /** An open question of a submit run. A `secret` answer (password, code) is never kept by the page. */
-export type Question = { id: string; text: string; kind: "login" | "code" | "confirm" | "info"; secret: boolean }
+export type Question = { id: string; text: string; kind: "login" | "code" | "yesno" | "confirm" | "info"; secret: boolean }
 export type Run = {
   id: string; job?: string; tender?: string; status: "running" | "waiting" | "done" | "failed"
   question?: Question | null; log?: string[]; errors?: string[]
