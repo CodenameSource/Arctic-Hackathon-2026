@@ -20,6 +20,9 @@ node whatsapp/server.ts            # listens on :8787
 | `AGENT_URL`, `AGENT_API_KEY` | agent endpoint (#8). Empty = echo |
 | `PORT`, `WHATSAPP_API_VERSION` | default `8787`, `v23.0` |
 
+## Agent texts its user
+`POST /send {org, text}` with `Authorization: Bearer $INTERNAL_API_KEY`: looks up the org's linked phone (`GET /v1/onboarding` via the API) and sends. The org agent's `send_whatsapp` tool calls it. Answers `{status, message}`: `404` no phone linked, `409` the user hasn't written in 24 h (WhatsApp then only allows approved templates), `429` over `WHATSAPP_SENDS_PER_HOUR` (default 5 per org).
+
 ## Agent contract
 `POST AGENT_URL` `{ "org": "verda", "session": "4917612345678", "text": "Any new tenders?" }` → `{ "reply": "markdown" }`. `session` is the sender's phone, so each person keeps their own thread.
 
