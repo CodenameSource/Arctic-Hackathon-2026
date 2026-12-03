@@ -1,6 +1,0 @@
-/* Classic orange: the classic layout, cards and pixel tenders with orange in place of electric. */
-html[data-theme="orange"] {
-  --electric: #f25410; --electric-2: #ff7a3d; --electric-3: #ffab80; --lilac: #ffd0b8;
-  --tile-1: var(--lilac); --tile-2: #ffe6d9; --tile-3: var(--electric-3);
-}
-[data-theme="orange"] .mark { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 7' shape-rendering='crispEdges'%3E%3Cpath fill='%23000114' d='M0 0h7v2H4v5H3V2H0z'/%3E%3Cpath fill='%23f25410' d='M2 5h3v2H2z'/%3E%3C/svg%3E"); }

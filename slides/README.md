@@ -1,6 +1,6 @@
 # Pitch slides
 
-Five HTML slides in the app's colours (ink and greys, electric only for the main action), kept light: lots of white space, thin rules, soft fades. The team, the claim, the market numbers, a live demo of the app, and the technical architecture. The architecture is the one dark slide: channels, the API (Creem for payments) and its Supabase storage, and one sandboxed org agent per company with its MCP tools (Keenable search, Playwright for submitting). A scripted run loops on it while it is shown: the search query types out, files land in the org's bucket folder, packets travel the wires, and a secret reaches the portal only as a handle. Its figures ($0.10 a search, 14× cheaper than Opus) come from one run in [docs/agent-model-eval.md](../docs/agent-model-eval.md).
+Seven HTML slides in the app's colours: ink and greys, orange only for the main action, lots of white space. The team, the claim, the market numbers, a live demo of the app, the technical architecture (one sandboxed agent per company), and one slide each for our partners Keenable and Creem.
 
 ## Run
 
@@ -19,22 +19,18 @@ The scripted demo runs on a real workspace: before presenting, open http://local
 |---|---|
 | → / Space | Next slide. On the demo slide: next demo step (or next cue while live) |
 | ← | Previous slide |
-| 1 to 5 | Jump to a slide |
+| 1 to 7 | Jump to a slide |
 | Enter | Run the whole scripted demo |
 | 0 | Reset the demo |
 | L | Start or stop a live session |
-| D | Next design direction (or use the picker that shows while the mouse moves) |
 | T / R | Show a 3:00 timer / reset it |
 | F | Full screen |
 
-## Design directions
+## Look
 
-Move the mouse to show the theme picker at the bottom, or press D. `?theme=` picks one in the URL, and the last choice is remembered.
+The app's ink and greys with orange for the one thing that matters on each slide, a lot of white space and box cards with a solid shadow. A lifted step card's shadow turns a light orange. The tenders from `tenders/` are redrawn as coarse peach blocks on one grid and baked into each slide's background, so they read as texture rather than objects. Slides change behind a cover transition (curtain, mosaic or wipe, set per slide with `data-tr`). The architecture slide is the one dark slide.
 
-- **Classic**: the app's own palette, kept light. The lifted step card's shadow turns a light orange. The tenders from `tenders/` are redrawn as coarse lilac blocks on one grid and baked into each slide's background, so they read as texture rather than objects.
-- **Classic orange**: Classic with orange in place of electric. Lives in `themes/orange.css`.
-
-Both use the app's pixel T mark and its fonts, Inter and JetBrains Mono (licences in `fonts/`). Classic orange only overrides colours, in `themes/orange.css`. Partner and tool logos in `logos/` belong to their owners; we use them only to name the services the app is built on.
+The deck uses the app's pixel T mark and its fonts, Inter and JetBrains Mono (licences in `fonts/`). Partner and tool logos in `logos/` belong to their owners; we use them only to name the services the app is built on.
 
 ## The demo slide
 

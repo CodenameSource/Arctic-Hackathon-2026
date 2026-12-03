@@ -15,7 +15,7 @@
   addEventListener("resize", fit)
   fit()
 
-  /* ---------- classic and its orange twin: tenders redrawn as coarse blocks on one grid, baked into each slide's background ---------- */
+  /* ---------- tenders redrawn as coarse blocks on one grid, baked into each slide's background ---------- */
   // [x, y (centre), sprite, width, rotation]
   const PIXELS = {
     claim: [[1640, 400, "glazed", 520, -14], [1810, 250, "plain", 210, 18], [1180, 1000, "crumbly", 380, 8]],
@@ -23,15 +23,12 @@
     demo: [[250, 770, "glazed", 300, -10]],
   }
   // block tones from dark to light
-  const PIXEL_PALETTES = {
-    classic: ["#c0baff", "#d6d1ff", "#e6e3ff", "#f1efff"],
-    orange: ["#ffc2a3", "#ffd5c0", "#ffe4d6", "#fff1ea"],
-  }
+  const TONES = ["#ffc2a3", "#ffd5c0", "#ffe4d6", "#fff1ea"]
   const BLOCK = 20
   const sprites = {}
   const sprite = async (name) => { if (!sprites[name]) { const img = new Image(); img.src = `tenders/${name}.png`; await img.decode(); sprites[name] = img } return sprites[name] }
   async function pixelate() {
-    for (const [theme, TONES] of Object.entries(PIXEL_PALETTES)) for (const [name, list] of Object.entries(PIXELS)) {
+    for (const [name, list] of Object.entries(PIXELS)) {
       const slide = document.querySelector(`.slide[data-name="${name}"]`)
       const out = document.createElement("canvas"); out.width = W; out.height = H
       const o = out.getContext("2d")
@@ -56,7 +53,7 @@
           o.fillRect(gx + i * BLOCK + 1, gy + j * BLOCK + 1, BLOCK - 2, BLOCK - 2)
         }
       }
-      slide.style.setProperty(`--pixels-${theme}`, `url(${out.toDataURL()})`)
+      slide.style.setProperty("--pixels", `url(${out.toDataURL()})`)
     }
   }
   pixelate().catch((e) => console.warn("pixel tenders", e))
@@ -185,7 +182,6 @@
 
   /* ---------- cover transitions: shapes close over the stage, the slide swaps underneath, they open again ---------- */
   const COVER_PALETTES = {
-    classic: { accent: "#2f0ac2", deep: "#000114", mid: "#6244f2", ice: "#c0baff", tones: ["#2f0ac2", "#2f0ac2", "#2f0ac2", "#6244f2", "#000114", "#c0baff"] },
     orange: { accent: "#f25410", deep: "#000114", mid: "#ff7a3d", ice: "#ffd0b8", tones: ["#f25410", "#f25410", "#f25410", "#ff7a3d", "#000114", "#ffd0b8"] },
   }
   const NS = "http://www.w3.org/2000/svg"
@@ -287,7 +283,7 @@
     }
     if (instant || !prev) { enter(); return }
     moving = true
-    const palette = COVER_PALETTES[document.documentElement.dataset.theme]
+    const palette = COVER_PALETTES.orange
     if (palette && !reduced) {
       cover(next.dataset.tr || "curtain", palette, () => { prev.classList.remove("on", "out"); enter() }).then(() => { moving = false })
       return
@@ -296,30 +292,6 @@
     setTimeout(() => { prev.classList.remove("on", "out"); enter(); moving = false }, FADE * 0.6)
   }
   const go = (d) => show(cur + d)
-
-  /* ---------- design explorations: D cycles, ?theme= picks one, the last choice is kept ---------- */
-  const THEMES = [["classic", "Classic"], ["orange", "Classic orange"]]
-  const tag = document.getElementById("theme-tag")
-  let themeAt = Math.max(0, THEMES.findIndex(([id]) => id === (new URLSearchParams(location.search).get("theme") || localStorage.getItem("deck.theme"))))
-  let tagT
-  function applyTheme(announce) {
-    const [id, name] = THEMES[themeAt]
-    document.documentElement.dataset.theme = id
-    localStorage.setItem("deck.theme", id)
-    if (typeof markPicker === "function") markPicker()
-    if (!announce) return
-    tag.textContent = name; tag.classList.add("is-on")
-    clearTimeout(tagT); tagT = setTimeout(() => tag.classList.remove("is-on"), 1400)
-    // replay the current slide's reveals in the new look
-    const s = slides[cur]; if (s) { s.classList.remove("on"); deal(s); void s.offsetWidth; s.classList.add("on"); play(s) }
-  }
-  const picker = document.getElementById("picker")
-  const markPicker = () => picker.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.themeId === THEMES[themeAt][0])))
-  picker.addEventListener("click", (e) => {
-    const b = e.target.closest("button"); if (!b) return
-    themeAt = THEMES.findIndex(([id]) => id === b.dataset.themeId); applyTheme(true); b.blur()
-  })
-  applyTheme(false)
 
   /* ---------- timer: T starts and hides, R resets ---------- */
   const timerEl = document.getElementById("timer")
@@ -437,7 +409,6 @@
     else if (k === "Home") show(0)
     else if (k === "End") show(slides.length - 1)
     else if (k === "f" || k === "F") document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
-    else if (k === "d" || k === "D") { themeAt = (themeAt + 1) % THEMES.length; applyTheme(true) }
     else if (k === "t" || k === "T") toggleTimer()
     else if (k === "r" || k === "R") { left = 180; paint() }
     else if (/^[1-9]$/.test(k)) show(Number(k) - 1)
