@@ -8,10 +8,10 @@ export const TENDER_FORMAT = `\`tenders/<id>/tender.md\`. The platform assigns \
 title: Cloud GPU capacity for research computing
 buyer: CSC, IT Center for Science
 country: FI               # ISO code of the buyer's country, or EU for EU institutions
-market: nordics           # eu | de | ch | uk | us | ca | nordics
+market: nordics           # eu | de | ch | uk | us | ca | nordics (FI SE DK NO IS); eu for EU institutions and other EU countries
 type: Services            # Services | Supplies | Works | RFI
 value: 2400000            # a number, or null if the notice does not say
-currency: EUR             # EUR | USD | CHF | GBP | DKK
+currency: EUR             # ISO 4217 code of the notice (EUR, SEK, NOK, ...); never convert
 valueNote: Lot 1, excl. VAT   # optional
 deadline: 2027-01-15      # submission deadline, YYYY-MM-DD
 deadlineNote: 12:00 EET   # optional: time, or "join any time" for open systems
@@ -25,12 +25,16 @@ why:
   - Short reasons, each tied to a fact in profile.md
 reqs:
   - name: ISO 27001 certification
-    state: met            # met: the company already has it; likely: it can get it; hard: unlikely or costly
+    state: met            # met: the company already has it; likely: it can get it; hard: unlikely or costly; unknown: the notice does not say enough to judge
     note: Listed in profile.md
   - name: Turnover of at least 5M EUR in each of the last 3 years
     state: likely
     note: Profile gives no turnover figure; check the annual report
     effort: 1 hour
+people:                   # optional: who is involved and how to reach them, as the notice states
+  - role: Contracting authority
+    org: CSC, IT Center for Science
+    how: Questions through the tender portal until the deadline
 found: 2026-12-03
 ---
 
