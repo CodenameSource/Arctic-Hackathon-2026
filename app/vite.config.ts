@@ -31,5 +31,7 @@ export default defineConfig(async ({ mode }) => {
     } satisfies Plugin)],
     resolve: { alias: { "@": path.resolve(import.meta.dirname, "./src") } },
     server: { fs: { allow: [import.meta.dirname] } },
+    // crispytenders.app (named Cloudflare tunnel) and quick tunnels for previews
+    preview: { allowedHosts: [".crispytenders.app", ".trycloudflare.com"] },
   }
 })
