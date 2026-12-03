@@ -1,0 +1,90 @@
+# Storage
+
+How we store data, how to read and write files through our API, and how to change the database schema.
+
+## Concepts
+- **One Supabase project.** Auth for logins, Postgres for the few things we look up, Storage for files.
+- **Content lives in files, the database points at them.** A company's profile, its documents and its tenders are files in its own folder. Tables hold ids, ownership and paths.
+- **Each org has its own folder.** The API maps every request to the caller's org and never lets a path leave that folder.
+- **Everything goes through our API.** The browser, the CEO's agent and our org agents use the same endpoints; none of them talks to Supabase directly, so access rules live in one place.
+
+## Org folder
+Paths in the API are relative to the org's folder:
+
+```
+profile.md                         company profile
+documents/<id>/<filename>          deal room: company documents
+tenders/<id>/tender.md             tender details, requirements, stage
+tenders/<id>/source/<filename>     notice and tender documents we fetched
+tenders/<id>/drafts/<filename>     cover letter, filled forms, the pack we submit
+```
+
+## Login
+Every call carries `Authorization: Bearer <token>`. The API turns the token into an org:
+
+| Caller | Token |
+|---|---|
+| Human in the browser | Supabase access token, after logging in with a magic link |
+| CEO's agent | `tnd_…` key returned once by `POST /signup {email, company}` |
+| Org agent | internal key, plus `X-Org-Id` |
+
+The CEO can log in later in the browser with a magic link to the signup email and lands in the same org.
+
+## File API
+| Call | Does |
+|---|---|
+| `GET /files?prefix=tenders/` | list files under a folder: path, size, updated |
+| `GET /files/{path}` | text files (`.md`, `.txt`, `.json`): the content. Other files: a redirect to a signed URL valid 10 minutes |
+| `PUT /files/{path}` | create or replace a file; body is the file, `Content-Type` set. Up to 20 MB |
+| `DELETE /files/{path}` | delete a file |
+
+```sh
+curl -H "Authorization: Bearer $KEY" "$API/files?prefix=documents/"
+curl -H "Authorization: Bearer $KEY" "$API/files/profile.md"
+curl -X PUT -H "Authorization: Bearer $KEY" -H "Content-Type: text/markdown" \
+  --data-binary @profile.md "$API/files/profile.md"
+```
+
+Rules:
+- Paths are relative, without `..`; anything that would leave the org folder is refused.
+- Writes replace the whole file; the last write wins. Keep files small and separate (one per tender) so two writers rarely collide.
+- Large files never stream through the API on the way out: clients download from the signed URL.
+
+**Documents and tenders** have a thin layer on top, because they need an id and a row:
+- `POST /documents` (multipart, field `file`) creates the id, stores the file at `documents/<id>/<filename>`, and returns the id and path.
+- `POST /tenders` creates the id and `tenders/<id>/tender.md`; after that, use the file API on its folder.
+- Deleting one removes its files and its row.
+
+## Migrations
+Every schema change is a SQL file in `supabase/migrations/`, reviewed in a PR like code.
+
+**Once per machine**
+```sh
+brew install supabase/tap/supabase
+supabase login
+supabase link --project-ref <ref>   # ref is in the project URL; asks for the database password
+```
+
+**Change the schema**
+```sh
+git pull                                 # get everyone's migrations first
+supabase migration new add_tender_stage  # creates supabase/migrations/<timestamp>_add_tender_stage.sql
+# write the SQL, open a PR
+supabase db push --dry-run               # shows what would run against the project
+```
+After the PR merges, its author runs `supabase db push` from an up-to-date `main`.
+
+**Rules**
+- Never edit a migration that has been pushed. Write a new one.
+- No schema changes in the dashboard. They're invisible to everyone else and the next push won't know about them.
+- Add tables and columns only when a feature needs them. Prefer adding over renaming or dropping: someone else's code may still read the old name.
+- Every new table gets row level security turned on with no policies, so only the API (secret key) can reach it.
+- If `db push` refuses because your file is older than one already pushed, run `supabase migration new` again and move your SQL into the new file.
+
+## Configuration
+| Variable | Used by | Notes |
+|---|---|---|
+| `SUPABASE_URL` | API, browser | |
+| `SUPABASE_PUBLISHABLE_KEY` | browser | login only |
+| `SUPABASE_SECRET_KEY` | API | never in the browser or the repo |
+| `INTERNAL_API_KEY` | API, org agent runner | |
