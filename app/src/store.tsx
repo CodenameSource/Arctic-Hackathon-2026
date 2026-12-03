@@ -1,9 +1,9 @@
 /* App state from the API: the org and its onboarding status, tenders (tender.md) and deals (deal.json). Tiny hash router. */
-import { createContext, useCallback, useContext, useEffect, useState } from "react"
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { api, ApiError, loggedIn } from "./api"
-import { parseApplication } from "./application"
-import type { Application, Deal, DealFile, Stage, Tender } from "./data"
+import { parseApplication, parseSubmission } from "./application"
+import type { Application, Deal, DealFile, Stage, Submission, Tender } from "./data"
 import { parseTender } from "./tenders"
 
 export function useRoute() {
@@ -29,6 +29,8 @@ export type Onboarding = {
 type Row = { id: string; md: string; deal: DealFile | null; files: string[] }
 /** POST /v1/tenders/{id}/apply: the deal, and whether the org agent took the apply job. */
 export type Applied = { deal: DealFile; run: { id: string } | null; agent: "started" | "offline" | "failed" }
+/** POST /v1/tenders/{id}/submit: whether the org agent took the submit job. */
+export type Started = { run: { id: string } | null; agent: "started" | "offline" | "failed" }
 
 type Store = {
   ready: boolean; error: string | null
@@ -41,7 +43,8 @@ type Store = {
   move: (dealId: string, stage: Stage) => Promise<void>
   approve: (dealId: string, file: string) => Promise<void>
   approveAll: (dealId: string) => Promise<void>
-  submitted: (dealId: string, reference: string) => Promise<void>
+  submitted: (dealId: string, reference: string, at?: string) => Promise<void>
+  submit: (dealId: string) => Promise<Started>
   remove: (dealId: string) => Promise<Deal | undefined>
   restore: (deal: Deal) => Promise<void>
 }
@@ -49,7 +52,7 @@ const Ctx = createContext<Store | null>(null)
 
 const dealPath = (tenderId: string) => `/v1/files/tenders/${encodeURIComponent(tenderId)}/deal.json`
 /** Writes every deal.json field back, known or not; only what the app derives from other files stays out. */
-const putDeal = ({ id: _id, tenderId, drafts: _d, application: _a, changed: _c, ...deal }: Deal) =>
+const putDeal = ({ id: _id, tenderId, drafts: _d, application: _a, submission: _s, changed: _c, ...deal }: Deal) =>
   api(dealPath(tenderId), { method: "PUT", body: JSON.stringify({ ...deal, updated_at: new Date().toISOString() }), headers: { "content-type": "application/json" } })
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
@@ -64,22 +67,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (!loggedIn()) return setReady(true)
     try {
       const [status, { tenders: rows }] = await Promise.all([api<Onboarding>("/v1/onboarding"), api<{ tenders: Row[] }>("/v1/tenders")])
-      // Deals with an application.md: read it, and when each file changed (a draft changed after its approval needs review again).
+      // Deals with an application.md or submission.md: read them, and when each file changed (a draft changed after its approval needs review again).
       const live = rows.filter((r) => r.deal?.stage)
-      const withApp = live.filter((r) => r.files.includes(`tenders/${r.id}/application.md`))
-      const [listing, apps] = await Promise.all([
-        withApp.length ? api<{ files: { path: string; updated: string }[] }>("/v1/files?prefix=tenders/") : { files: [] },
-        Promise.all(withApp.map((r) => api<string>(`/v1/files/tenders/${encodeURIComponent(r.id)}/application.md`)
-          .then((md) => [r.id, typeof md === "string" ? parseApplication(md) : null] as const, () => [r.id, null] as const))),
+      const has = (r: Row, name: string) => r.files.includes(`tenders/${r.id}/${name}`)
+      const read = <T,>(name: string, parse: (md: string) => T | null) => Promise.all(live.filter((r) => has(r, name))
+        .map((r) => api<string>(`/v1/files/tenders/${encodeURIComponent(r.id)}/${name}`)
+          .then((md) => [r.id, typeof md === "string" ? parse(md) : null] as const, () => [r.id, null] as const)))
+      const [listing, apps, subs] = await Promise.all([
+        live.some((r) => has(r, "application.md")) ? api<{ files: { path: string; updated: string }[] }>("/v1/files?prefix=tenders/") : { files: [] },
+        read("application.md", parseApplication), read("submission.md", parseSubmission),
       ])
-      const app = new Map<string, Application | null>(apps)
+      const app = new Map<string, Application | null>(apps), sub = new Map<string, Submission | null>(subs)
       setMe(status)
       setTenders(rows.map((r) => parseTender(r.id, r.md)).filter((t): t is Tender => !!t))
       setDeals(live.map((r) => {
         const dir = `tenders/${r.id}/`
         return {
           ...r.deal!, id: r.id, tenderId: r.id, drafts: r.files.filter((f) => f.startsWith(`${dir}drafts/`)).length,
-          application: app.get(r.id) ?? null,
+          application: app.get(r.id) ?? null, submission: sub.get(r.id) ?? null,
           changed: Object.fromEntries(listing.files.filter((f) => f.path.startsWith(dir)).map((f) => [f.path.slice(dir.length), f.updated])),
         }
       }).sort((a, b) => (b.applied_at ?? "").localeCompare(a.applied_at ?? "")))
@@ -122,7 +127,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const apply = useCallback(async (tenderId: string, contact = "") => {
     const who = contact.trim() || undefined
     const deal: Deal = deals.find((d) => d.id === tenderId)
-      ?? { id: tenderId, tenderId, stage: "preparing", contact: who, applied_at: new Date().toISOString(), drafts: 0, application: null, changed: {} }
+      ?? { id: tenderId, tenderId, stage: "preparing", contact: who, applied_at: new Date().toISOString(), drafts: 0, application: null, submission: null, changed: {} }
     let out: Applied | undefined
     await change((ds) => [deal, ...ds.filter((d) => d.id !== tenderId)],
       async () => { out = await api<Applied>(`/v1/tenders/${encodeURIComponent(tenderId)}/apply`, { json: who ? { contact: who } : {} }) })
@@ -142,9 +147,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     approved: [...(d.approved ?? []).filter((a) => a.file !== file), { file, at: new Date(Math.max(Date.now(), Date.parse(d.changed[file] ?? "") + 1 || 0)).toISOString() }],
   })), [update])
   const approveAll = useCallback((dealId: string) => update(dealId, () => ({ approved_at: new Date().toISOString() })), [update])
-  /** The company submitted on the buyer's portal (or by email, post) and has the receipt. */
-  const submitted = useCallback((dealId: string, reference: string) =>
-    update(dealId, () => ({ stage: "submitted", submitted_at: new Date().toISOString(), reference: reference.trim() })), [update])
+  /** Submitted on the buyer's portal (or by email, post), by the company or its agent, with the receipt. */
+  const submitted = useCallback((dealId: string, reference: string, at?: string) =>
+    update(dealId, () => ({ stage: "submitted", submitted_at: at ?? new Date().toISOString(), reference: reference.trim() || undefined })), [update])
+  /** The API starts the org agent's submit job and keeps its id in deal.json `submit_run`; mirror it so our next write keeps it. */
+  const submit = useCallback(async (dealId: string) => {
+    const res = await api<Started>(`/v1/tenders/${encodeURIComponent(dealId)}/submit`, { method: "POST" })
+    if (res.run) setDeals((ds) => ds.map((d) => d.id === dealId ? { ...d, submit_run: res.run!.id } : d))
+    return res
+  }, [])
+  // The agent's submission.md says submitted: record it in deal.json the way the manual confirm does, once per deal.
+  const recorded = useRef(new Set<string>())
+  useEffect(() => {
+    for (const d of deals) {
+      const s = d.submission
+      if (s?.status !== "submitted" || d.submitted_at || recorded.current.has(d.id)) continue
+      recorded.current.add(d.id)
+      void submitted(d.id, s.reference ?? "", s.submitted_at ?? undefined).catch(() => {})
+    }
+  }, [deals, submitted])
   const remove = useCallback(async (dealId: string) => {
     const gone = deals.find((d) => d.id === dealId)
     if (gone) await change((ds) => ds.filter((d) => d.id !== dealId), () => api(dealPath(gone.tenderId), { method: "DELETE" }))
@@ -152,7 +173,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [deals, change])
   const restore = useCallback(async (deal: Deal) => { await change((ds) => [deal, ...ds], () => putDeal(deal)) }, [change])
 
-  return <Ctx.Provider value={{ ready, error, me, tenders, deals, reload, paywall, setPaywall, gate, apply, move, approve, approveAll, submitted, remove, restore }}>{children}</Ctx.Provider>
+  return <Ctx.Provider value={{ ready, error, me, tenders, deals, reload, paywall, setPaywall, gate, apply, move, approve, approveAll, submitted, submit, remove, restore }}>{children}</Ctx.Provider>
 }
 export const useStore = () => {
   const s = useContext(Ctx)

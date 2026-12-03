@@ -1,39 +1,20 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { api, askAgent } from "../api"
+import { api, ApiError, askAgent } from "../api"
 import { isApproved, language, METHOD, progress, review, REVIEW } from "../application"
 import type { AppDoc, Application, Deal } from "../data"
 import { Meter, Px, Sq, Starburst, TextLink, Win } from "../ds"
 import { Md } from "../components/Md"
+import { isLive, type Run, runPath, useRun } from "../runs"
 import { useStore } from "../store"
 import { dateLong, deadline } from "../tenders"
 
-type Run = { id: string; status: "running" | "done" | "failed"; errors?: string[] }
 const filePath = (path: string) => `/v1/files/${path.split("/").map(encodeURIComponent).join("/")}`
-
-/** The apply run while there is no application.md yet. null: no run, or the API can't say (404, 503); the store reloads every 30 s anyway. */
-function useRun(deal: Deal | undefined, reload: () => Promise<void>) {
-  const [run, setRun] = useState<Run | null>(null)
-  const id = deal && !deal.application ? deal.run : undefined
-  useEffect(() => {
-    if (!id) return
-    let stop = false, timer = 0
-    const poll = () => api<Run>(`/v1/agent/runs/${encodeURIComponent(id)}`).then((r) => {
-      if (stop) return
-      setRun(r)
-      if (r.status === "running") timer = window.setTimeout(poll, 5000)
-      else void reload()
-    }, () => {})
-    void poll()
-    return () => { stop = true; window.clearTimeout(timer) }
-  }, [id, reload])
-  return run?.id === id ? run : null
-}
 
 /** A text file of the org; reloads when `version` (its change time) moves. undefined: loading, null: missing. */
 function useText(path: string | null, version?: string) {
@@ -70,25 +51,124 @@ async function download(dir: string, doc: AppDoc, n: number) {
 const HOW: Record<Application["method"], string> = {
   portal: "You submit it on the buyer's portal.", email: "You send it to the buyer by email.", post: "You send it to the buyer by post.", unknown: "The notice doesn't say how to submit: check it before the deadline.",
 }
+const dateTime = (iso: string) => Number.isNaN(Date.parse(iso)) ? "date unknown"
+  : new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
 
-/** Guided submission: we prepared everything, the company submits it itself and confirms with the receipt. */
-function Submit({ deal, app, title, dir }: { deal: Deal; app: Application; title: string; dir: string }) {
+function Done({ deal }: { deal: Deal }) {
+  const s = deal.submission?.status === "submitted" ? deal.submission : null
+  const at = deal.submitted_at ?? s?.submitted_at ?? deal.changed["submission.md"]
+  const ref = deal.reference ?? s?.reference
+  return (
+    <Win title="submitted" status={s ? "Submitted by your agent · submission.md" : undefined}>
+      <div className="ap-submitted">
+        <Sq color="#34c759" />
+        <p><b>Submitted{at ? ` on ${dateTime(at)}` : ""}.</b> {ref ? <>Reference <code>{ref}</code>. </> : null}We watch for the award and tell you.</p>
+      </div>
+      {s?.notes && <div className="ap-run-note"><Md text={s.notes} /></div>}
+    </Win>
+  )
+}
+
+/** The open question. A secret is typed into a plain password input, read once on send and cleared: never in React state. */
+function Ask({ run, onSent }: { run: Run; onSent: () => void }) {
+  const q = run.question!
+  const box = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  const [sent, setSent] = useState(false)
+  useEffect(() => { box.current?.focus({ preventScroll: true }) }, [])
+  const answer = (text: string) => {
+    setBusy(true)
+    api(`${runPath(run.id)}/answer`, { json: { question: q.id, text } }).then(() => {
+      if (box.current) box.current.value = ""
+      setSent(true); onSent()
+    }, (e) => {
+      if (e instanceof ApiError && e.status === 409) { toast.error("That question is closed. Showing the latest."); onSent() }
+      else toast.error(e instanceof ApiError && e.status !== 404 ? e.message : "Could not reach the agent. Try again.")
+    }).finally(() => setBusy(false))
+  }
+  const send = () => {
+    const el = box.current
+    if (!el || !el.value.trim() || busy) return
+    const text = el.value
+    if (q.secret) el.value = ""
+    answer(text)
+  }
+  if (sent) return <div className="ap-preparing"><Starburst /><div><b>Sent. The agent goes on.</b></div></div>
+  return (
+    <div className="ap-ask-you">
+      <span className="ap-ask-flag"><Sq color="#fff" blink />The agent needs you</span>
+      {q.kind === "confirm" ? (
+        <>
+          <p className="ap-ask-summary">{q.text}</p>
+          <div className="ap-ask-row">
+            <Button className="td-btn is-small" disabled={busy} onClick={() => answer("no")}>No</Button>
+            <Button className="td-btn is-primary" disabled={busy} onClick={() => answer("yes")}>Yes</Button>
+          </div>
+        </>
+      ) : (
+        <form autoComplete="off" onSubmit={(e) => { e.preventDefault(); send() }}>
+          <label htmlFor="ap-answer" className="ap-ask-q">{q.text}</label>
+          <div className="ap-ask-row">
+            <input ref={box} id="ap-answer" className="ap-answer" type={q.secret ? "password" : "text"} autoComplete="off" spellCheck={false} maxLength={2000} data-1p-ignore data-lpignore="true" />
+            <Button type="submit" className="td-btn is-primary" disabled={busy}>{busy ? <Starburst /> : "Send"}</Button>
+          </div>
+          {q.secret && <small className="ap-ask-hint">Goes to the agent for this run only. Never saved, never shown again.</small>}
+        </form>
+      )}
+    </div>
+  )
+}
+
+/** The agent's submit run while it runs or waits for you: its progress, and the question it asks. */
+function Live({ run, onAnswered }: { run: Run | null; onAnswered: () => void }) {
+  const q = run?.status === "waiting" ? run.question ?? null : null
+  const ref = useRef<HTMLDivElement>(null)
+  const qid = q?.id
+  useEffect(() => {
+    if (!qid) return
+    ref.current?.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })
+    const was = document.title
+    document.title = `Agent needs you · ${was}`
+    return () => { document.title = was }
+  }, [qid])
+  const log = run?.log ?? []
+  return (
+    <div ref={ref}>
+      <Win title={q ? "agent · waiting for you" : "agent · submitting"} lead className={q ? "ap-run is-waiting" : "ap-run"}
+        status={q ? "It waits 15 minutes for your answer, then stops" : "Keep this page open: the agent asks you here when it needs you"}>
+        {q ? <Ask key={q.id} run={run!} onSent={onAnswered} /> : (
+          <div className="ap-preparing">
+            <Starburst />
+            <div>
+              <b>{run ? "The agent is submitting your application" : "Starting the agent…"}</b>
+              <p>It opens the portal, uploads the approved files in order and fills in the form. It asks you here for the login, any code and a final yes.</p>
+            </div>
+          </div>
+        )}
+        {log.length > 0 && (
+          <ol className="ap-log ap-run-log" aria-label="Progress">
+            {log.map((l, i) => {
+              const last = i === log.length - 1 && !q
+              return <li key={i} className={last ? "is-live" : undefined}><time>{String(i + 1).padStart(2, "0")}</time><span>{l}{last && <i className="ap-caret" />}</span></li>
+            })}
+          </ol>
+        )}
+      </Win>
+    </div>
+  )
+}
+
+/** The guided path: steps, files in order, and the receipt. `alt`: the agent could submit it, so this is the other way. */
+function Manual({ deal, app, title, dir, alt }: { deal: Deal; app: Application; title: string; dir: string; alt: boolean }) {
   const { submitted } = useStore()
   const [done, setDone] = useState<Set<number>>(new Set())
   const [reference, setReference] = useState("")
   const [saving, setSaving] = useState(false)
-  if (deal.submitted_at) return (
-    <Win title="submitted">
-      <div className="ap-submitted">
-        <Sq color="#34c759" />
-        <p><b>Submitted on {dateLong(deal.submitted_at)}.</b> {deal.reference ? <>Reference <code>{deal.reference}</code>. </> : null}We watch for the award and tell you.</p>
-      </div>
-    </Win>
-  )
   const w = app.where
+  const btn = alt ? "td-btn is-small ap-go" : "td-btn is-primary ap-go"
   const cta = !w ? null
-    : app.method === "email" ? <a className="td-btn is-primary ap-go" href={`mailto:${w}?subject=${encodeURIComponent(title)}`}>Write the email</a>
-    : /^https?:\/\//.test(w) ? <a className="td-btn is-primary ap-go" href={w} target="_blank" rel="noreferrer">Open the portal</a>
+    : app.method === "email" ? <a className={btn} href={`mailto:${w}?subject=${encodeURIComponent(title)}`}>Write the email</a>
+    : /^https?:\/\//.test(w) ? <a className={btn} href={w} target="_blank" rel="noreferrer">Open the portal</a>
     : null
   const confirm = () => {
     if (!reference.trim()) return
@@ -96,12 +176,19 @@ function Submit({ deal, app, title, dir }: { deal: Deal; app: Application; title
     submitted(deal.id, reference).then(() => toast.success("Marked as submitted"), () => {}).finally(() => setSaving(false))
   }
   return (
-    <Win title="submit" lead>
-      <div className="ap-submit-head">
-        <div>
-          <b>We prepared everything. {HOW[app.method]}</b>
-          <p>We don't log in or send anything for you. Once it's in, enter the receipt below.{w && !cta ? ` Address: ${w}.` : ""}</p>
-        </div>
+    <>
+      <div className={alt ? "ap-submit-head ap-or" : "ap-submit-head"}>
+        {alt ? (
+          <div>
+            <b>Or submit it yourself</b>
+            <p>Open the portal, follow the steps with the approved files, then enter the receipt below.</p>
+          </div>
+        ) : (
+          <div>
+            <b>We prepared everything. {HOW[app.method]}</b>
+            <p>We don't log in or send anything for you. Once it's in, enter the receipt below.{w && !cta ? ` Address: ${w}.` : ""}</p>
+          </div>
+        )}
         {cta}
       </div>
       <div className="ap-submit-grid">
@@ -136,6 +223,56 @@ function Submit({ deal, app, title, dir }: { deal: Deal; app: Application; title
         </div>
         <Button type="submit" className="td-btn is-primary" disabled={!reference.trim() || saving}>I submitted it</Button>
       </form>
+    </>
+  )
+}
+
+/** Submit: on a portal, the agent does it with you in the loop (POST /v1/tenders/{id}/submit); the guided manual path stays below. */
+function Submit({ deal, app, title, dir }: { deal: Deal; app: Application; title: string; dir: string }) {
+  const { submit, reload } = useStore()
+  const [busy, setBusy] = useState(false)
+  const [started, setStarted] = useState<string>()
+  const { run, lost, refresh } = useRun(deal.submitted_at ? undefined : deal.submit_run, 3000, reload)
+  const s = deal.submission
+  if (deal.submitted_at || s?.status === "submitted") return <Done deal={deal} />
+
+  const live = !lost && isLive(run)
+  if (busy || live || (started && started === deal.submit_run && !run && !lost)) return <Live run={live ? run : null} onAnswered={refresh} />
+
+  const agent = app.method === "portal"
+  const start = () => {
+    setBusy(true)
+    submit(deal.id).then((r) => {
+      if (r.agent === "started" && r.run) setStarted(r.run.id)
+      else toast.error(r.agent === "offline" ? "The agent is not connected yet. Submit it yourself below." : "The agent didn't answer. Try again in a minute.")
+    }, (e) => toast.error(e instanceof ApiError && e.code === "not_approved" ? "Approve the application first." : e instanceof Error ? e.message : "Could not start the agent."))
+      .finally(() => setBusy(false))
+  }
+  // Why the last run ended without a receipt: the agent's own note first.
+  const why = s ? { title: s.status === "stopped" ? "The agent stopped before submitting" : "The agent couldn't submit it", text: s.notes }
+    : lost === "gone" ? { title: "The agent restarted and lost this run", text: "Check the portal before you try again: it may have got part of the way." }
+    : lost === "offline" ? { title: "Can't reach the agent right now", text: "Check the portal, then try again or submit it yourself." }
+    : run?.status === "failed" ? { title: "The agent stopped", text: run.errors?.[0] ?? "" }
+    : run?.status === "done" ? { title: "The agent finished", text: "Its report should show up here in a moment. Check the portal if it doesn't." }
+    : null
+  return (
+    <Win title="submit" lead>
+      {agent && why && (
+        <div className="ap-outcome">
+          <Sq color="#ff9f0a" />
+          <div><b>{why.title}</b>{why.text && <Md text={why.text} />}</div>
+        </div>
+      )}
+      {agent && (
+        <div className="ap-submit-head">
+          <div>
+            <b>Let the agent submit it</b>
+            <p>It opens the portal, uploads the approved files in order and fills in the form. It asks you here for the login, any code and a final yes. Your login is used for this run only and never saved.</p>
+          </div>
+          <Button className="td-btn is-primary" onClick={start}>{why ? "Let the agent try again" : "Let the agent submit"}</Button>
+        </div>
+      )}
+      <Manual deal={deal} app={app} title={title} dir={dir} alt={agent} />
     </Win>
   )
 }
@@ -145,7 +282,7 @@ export default function ApplicationPage({ id }: { id: string }) {
   const t = tenders.find((x) => x.id === id)
   const deal = deals.find((d) => d.tenderId === id)
   const app = deal?.application ?? null
-  const run = useRun(deal, reload)
+  const { run } = useRun(deal && !deal.application ? deal.run : undefined, 5000, reload)
   const [pick, setPick] = useState<number | null>(null)
   const [asking, setAsking] = useState(false)
   const [change, setChange] = useState("")
@@ -240,7 +377,7 @@ export default function ApplicationPage({ id }: { id: string }) {
         </dl>
       </section>
 
-      {(isApproved(deal) || deal.submitted_at) && (
+      {(isApproved(deal) || deal.submitted_at || deal.submission?.status === "submitted") && (
         <section className="ap-section">
           <Submit deal={deal} app={app} title={t.title} dir={dir} />
         </section>
