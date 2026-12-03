@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react"
 import { MARKETS } from "../data"
-import { Fit, Px, Sq, Win, WorldMap } from "../ds"
+import { Fit, Flag, MarketFlags, Px, Sq, Win, WorldMap } from "../ds"
 import { cn } from "@/lib/utils"
 import { useStore } from "../store"
-import { daysLeft, deadline, go, isClosed, money, status } from "../tenders"
+import { counts, daysLeft, deadline, go, isClosed, money, STATE, status } from "../tenders"
 
 const VIEWS = [
   { id: "all", name: "All matches", note: "Every open tender that fits" },
@@ -11,6 +11,8 @@ const VIEWS = [
   { id: "fit", name: "Best fit", note: "Fit of 4 or 5" },
 ] as const
 type View = (typeof VIEWS)[number]["id"]
+
+const ORDER = ["met", "likely", "unknown", "hard"]
 
 export default function Tenders() {
   const { deals, tenders: TENDERS, me } = useStore()
@@ -57,7 +59,7 @@ export default function Tenders() {
               return (
                 <li key={m.id}>
                   <button type="button" aria-pressed={market === m.id} onClick={() => setMarket(market === m.id ? null : m.id)}>
-                    <span><b>{m.name}</b><small>{m.source}</small></span>
+                    <span className="flex items-start gap-2.5"><MarketFlags market={m.id} /><span><b>{m.name}</b><small>{m.source}</small></span></span>
                     <span className={cn("font-mono", !n && "text-[#a1a1a1]")}>{n}</span>
                   </button>
                 </li>
@@ -74,7 +76,7 @@ export default function Tenders() {
       </section>
 
       <section className="ap-section">
-        <Win title={`Tenders (${shown.length})`}>
+        <Win title={`tenders · ${shown.filter((t) => !isClosed(t)).length} open`}>
           <div className="ap-tabs" role="tablist" aria-label="View">
             {VIEWS.map((v) => (
               <button key={v.id} type="button" role="tab" aria-selected={view === v.id} title={v.note} onClick={() => setView(v.id)}>{v.name}</button>
@@ -98,7 +100,7 @@ export default function Tenders() {
           ) : (
             <div className="overflow-x-auto">
               <table className="td-table ap-tenders">
-                <thead><tr><th>Tender</th><th>Fit</th><th>Value</th><th>Deadline</th><th>Status</th><th>Effort</th></tr></thead>
+                <thead><tr><th>Tender</th><th>Fit</th><th>Value</th><th>Deadline</th><th>Requirements</th><th>Work to qualify</th></tr></thead>
                 <tbody>
                   {shown.map((t) => {
                     const s = status(t), closed = isClosed(t), d = daysLeft(t)
@@ -106,12 +108,17 @@ export default function Tenders() {
                       <tr key={t.id} className={cn("cursor-pointer", closed && "is-closed")} onClick={() => go(`/tenders/${t.id}`)}>
                         <td>
                           <a href={`#/tenders/${t.id}`} onClick={(e) => e.stopPropagation()}><b>{t.title}</b></a>
-                          <small>{t.buyer} · {t.country} · {t.type}{applied.has(t.id) && <span className="td-tag is-ink">In deals</span>}</small>
+                          <small>{t.buyer} · <Flag code={t.country} />{t.country} · {t.type}{applied.has(t.id) && <span className="td-tag is-ink">In deals</span>}</small>
                         </td>
                         <td><Fit value={t.fit} /></td>
                         <td className="font-mono text-[14px] whitespace-nowrap">{money(t)}</td>
                         <td className="whitespace-nowrap"><b className={cn("td-price", !closed && d <= 14 && "!text-[#ff3b30]")}>{deadline(t)}</b>{t.deadlineNote && !closed && <small>{t.deadlineNote}</small>}</td>
-                        <td className="whitespace-nowrap"><span className="inline-flex items-center gap-2 text-[13px]"><Sq color={s.color} />{s.label}</span></td>
+                        <td className="whitespace-nowrap">{closed || !t.reqs.length ? <span className="inline-flex items-center gap-2 text-[13px]"><Sq color={s.color} />{s.label}</span> : (
+                          <span className="grid gap-1.5" aria-label={`${counts(t).met} of ${t.reqs.length} requirements met, ${s.label}`}>
+                            <span className="ap-reqbar">{[...t.reqs].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state)).map((r, i) => <i key={i} style={{ background: STATE[r.state].color }} />)}</span>
+                            <small className="!mt-0">{counts(t).met}/{t.reqs.length} met · {s.label}</small>
+                          </span>
+                        )}</td>
                         <td className="font-mono text-[13px] whitespace-nowrap">{closed ? "—" : t.effort}</td>
                       </tr>
                     )
