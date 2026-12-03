@@ -8,20 +8,10 @@ import { Label } from "@/components/ui/label"
 import { Buyer } from "../components/Buyer"
 import { type Req } from "../data"
 import { Fit, Flag, Meter, Px, Starburst, TextLink, Win } from "../ds"
-import { api, ApiError } from "../api"
+import { askAgent } from "../api"
+import { appPath, isApproved, progress } from "../application"
 import { useStore } from "../store"
 import { counts, dateLong, deadline, go, isClosed, money, STATE } from "../tenders"
-
-/** One chat turn with the org agent; the reply as a toast. */
-function askAgent(text: string, loading: string) {
-  const turn = api<{ reply: string }>("/v1/agent/chat", { json: { text } })
-  toast.promise(turn, {
-    loading,
-    success: (r) => r.reply.length > 220 ? r.reply.slice(0, 220) + "…" : r.reply || "Done",
-    error: (e) => e instanceof ApiError && e.code === "agent_offline" ? "The agent is not connected yet. Ask it on WhatsApp or in your own agent." : e.message,
-  })
-  return turn
-}
 
 export default function TenderPage({ id }: { id: string }) {
   const { deals, apply, tenders, reload, paywall, gate } = useStore()
@@ -42,6 +32,7 @@ export default function TenderPage({ id }: { id: string }) {
 
   const c = counts(t), closed = isClosed(t)
   const deal = deals.find((d) => d.tenderId === t.id)
+  const prog = deal?.application ? progress(deal) : null
   const open = t.reqs.filter((r) => r.state !== "met")
 
   const file = `tenders/${t.id}/tender.md`
@@ -54,11 +45,12 @@ export default function TenderPage({ id }: { id: string }) {
   }
   const submit = async () => {
     if (gate()) return
-    try { await apply(t.id, contact) } catch { return }
+    let r
+    try { r = await apply(t.id, contact) } catch { return }
     setApplying(false); setContact(""); setConfirmed(false)
-    toast.success("Added to your deals", { action: { label: "Open deals", onClick: () => go("/deals") } })
-    askAgent(`We are applying to the tender in ${file}. Contact person for the buyer: ${contact.trim() || "not given"}. Prepare the application: draft the documents it needs into tenders/${t.id}/drafts/ and list what only we can provide.`,
-      "Asking the agent to prepare the application…").then(() => reload(), () => {})
+    if (r.agent === "started") toast.success("The agent is drafting your application")
+    else toast(r.agent === "offline" ? "Added to your deals. The agent is not connected yet." : "Added to your deals. The agent didn't answer: try again from the application.")
+    go(appPath(t.id))
   }
 
   return (
@@ -117,8 +109,15 @@ export default function TenderPage({ id }: { id: string }) {
               <p className="td-muted !text-[14px]">Closed on {dateLong(t.deadline)}. We watch for the award and the next round.</p>
             ) : deal ? (
               <>
-                <p className="!text-[15px]">{deal.stage === "preparing" ? (deal.drafts ? `${deal.drafts} draft${deal.drafts > 1 ? "s" : ""} ready for your review.` : "Preparing. Drafts show up here when the agent writes them.") : `Status: ${deal.stage}.`}</p>
-                <Button className="td-btn is-outline" onClick={() => go("/deals")}>Open deal board</Button>
+                {deal.stage !== "preparing" ? <p className="!text-[15px]">{deal.submitted_at ? `Submitted on ${dateLong(deal.submitted_at)}${deal.reference ? `, reference ${deal.reference}` : ""}.` : `Status: ${deal.stage}.`}</p>
+                  : !prog ? <p className="!text-[15px]">The agent is preparing the application. Drafts show up for your review as it writes them.</p>
+                  : (
+                    <div className="grid gap-2">
+                      <Meter value={prog.approved} max={Math.max(prog.drafts, 1)} segments={Math.max(prog.drafts * 4, 4)} />
+                      <p className="!text-[15px]">{prog.approved} of {prog.drafts} drafts approved{prog.needs ? `, ${prog.needs} document${prog.needs > 1 ? "s" : ""} from you` : ""}.</p>
+                    </div>
+                  )}
+                <Button className={deal.stage === "preparing" ? "td-btn is-primary" : "td-btn is-outline"} onClick={() => go(appPath(t.id))}>{deal.stage !== "preparing" ? "Open the application" : isApproved(deal) ? "Submit the application" : "Review the application"}</Button>
               </>
             ) : (
               <>

@@ -1,5 +1,6 @@
 /* The Crispy Tenders API (api/), same origin in dev (vite mounts it), VITE_API_URL elsewhere.
    Login: the magic link lands here with #access_token=…; the Supabase session is the bearer. */
+import { toast } from "sonner"
 const BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "")
 const KEY = "tendora.session"
 type Session = { access_token: string; refresh_token: string; expires_at: number }
@@ -61,4 +62,15 @@ export async function api<T = any>(path: string, init: { method?: string; json?:
   const body = (() => { try { return JSON.parse(text) } catch { return text } })()
   if (!r.ok) throw new ApiError(r.status, body?.error?.code ?? "error", body?.error?.message ?? `Request failed (${r.status})`)
   return body as T
+}
+
+/** One chat turn with the org agent; the reply as a toast. */
+export function askAgent(text: string, loading: string) {
+  const turn = api<{ reply: string }>("/v1/agent/chat", { json: { text } })
+  toast.promise(turn, {
+    loading,
+    success: (r) => r.reply.length > 220 ? r.reply.slice(0, 220) + "…" : r.reply || "Done",
+    error: (e) => e instanceof ApiError && e.code === "agent_offline" ? "The agent is not connected yet. Ask it on WhatsApp or in your own agent." : e.message,
+  })
+  return turn
 }

@@ -233,6 +233,46 @@ for (const [slug, b] of Object.entries(BUYERS)) {
   await call("PUT", `/files/buyers/${slug}.md`, `---\nname: ${b.name}\ncountry: ${b.country}\nids: []\nchecked: 2026-12-03\n---\n\n## Past awards\n${b.awards.map((a) => `- ${a}`).join("\n")}\n\n## Patterns\n${b.patterns.map((p) => `- ${p}`).join("\n")}\n`);
 }
 
+// An application for the gigafactory deal in the apply job's format, so the review page has something to show. Never over the agent's own.
+const giga = ((await call("GET", "/tenders")).tenders as { id: string; md: string; files: string[] }[])
+  .find((h) => h.md.includes(TENDERS.find((t) => t.id === "gigafactory")!.source.url));
+if (giga && !giga.files.includes(`tenders/${giga.id}/application.md`)) {
+  const dir = `/files/tenders/${giga.id}`;
+  await call("PUT", `${dir}/drafts/cover-letter.md`, `# Cover letter\n\nTo the EuroHPC Joint Undertaking,\n\nVerda (Helsinki, Finland) takes part in the call for AI Gigafactories, lot 2, as a founding partner of the AI Gigafactory Northern consortium with Nokia, Nscale, Skeleton and Telia.\n\nVerda runs the GPU cloud of the consortium: instances, clusters and managed inference endpoints in EU data centres on renewable power. We hold SOC 2 Type II, ISO 27001 and C5.\n\n## What Verda brings\n- Operations of multi-node GPU clusters since 2020\n- 250 MW of capacity planned for 2027\n- References: Melious, a frontier AI lab\n\nKind regards,\nVerda tender desk\n`);
+  await call("PUT", `${dir}/drafts/fs-pp-declaration.md`, `# Foreign subsidies declaration (FS-PP)\n\nVerda declares the financial contributions it received from third countries in the three years before this tender.\n\n## Contributions of 4 million euros or more per country\n- None from public bodies of a third country\n\n## Basis\n- Series B (September 2026) and the previous round (April 2026) are private equity, not financial contributions under the FSR\n`);
+  await call("PUT", `${dir}/application.md`, `---
+method: portal
+where: https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/home
+language: en
+docs:
+  - name: Cover letter
+    file: drafts/cover-letter.md
+    state: drafted
+    note: Verda's part in AIGF Northern, from profile.md
+  - name: Foreign subsidies declaration (FS-PP)
+    file: drafts/fs-pp-declaration.md
+    state: drafted
+    note: Contributions of 4M EUR or more per country
+  - name: Energy and water sustainability plan
+    file: null
+    state: needs-you
+    note: Prepared by the consortium lead
+  - name: Declaration of honour
+    file: null
+    state: needs-you
+    note: Signed by a legal representative
+steps:
+  - Check Verda's PIC in the Participant Register
+  - The consortium lead opens the submission in eSubmission and adds Verda
+  - Upload the documents in the order above
+  - Submit before 2026-12-30 17:00 CET and save the receipt
+---
+
+## Notes
+- Agree the price split with AIGF Northern before the lead submits.
+`);
+}
+
 const { complete } = await call("GET", "/onboarding");
 await db.update("api_keys", `id=eq.${row.id}`, { revoked_at: new Date().toISOString() });
 server.close();
