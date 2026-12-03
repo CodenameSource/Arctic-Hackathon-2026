@@ -4,7 +4,7 @@ import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { query } from "@anthropic-ai/claude-agent-sdk";
-import type { McpServerConfig, Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { EffortLevel, McpServerConfig, Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { fileApi } from "./files.ts";
 import type { FileApi } from "./files.ts";
 import { systemPrompt } from "./prompts.ts";
@@ -15,6 +15,8 @@ const env = process.env;
 export const STATE_DIR = resolve(env.AGENT_STATE_DIR ?? join(homedir(), ".tendora-agent"));
 const MODEL = env.AGENT_MODEL ?? "claude-opus-5-5";
 const MAX_BUDGET_USD = Number(env.AGENT_MAX_BUDGET_USD ?? 5);
+// AGENT_EFFORT overrides the per-job effort the caller asks for; neither set means the model's default.
+const EFFORT = env.AGENT_EFFORT as EffortLevel | undefined;
 
 export const ALLOWED_TOOLS = [
   "mcp__tendora__list_files", "mcp__tendora__read_file", "mcp__tendora__write_file",
@@ -24,13 +26,13 @@ export const ALLOWED_TOOLS = [
 
 export type RunResult = { ok: boolean; text: string; sessionId: string; costUsd: number; turns: number; errors: string[] };
 export type RunInput = {
-  org: string; prompt: string; resume?: string; files?: FileApi;
+  org: string; prompt: string; resume?: string; files?: FileApi; effort?: EffortLevel;
   onMessage?: (m: SDKMessage) => void; signal?: AbortSignal;
 };
 
-/** Org ids go into a header and a directory name: keep them plain. */
+/** Org ids are the orgs table's uuids: they go into X-Org-Id and name a directory. */
 export function checkOrg(org: string): string {
-  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(org)) throw new Error(`bad org id: ${org}`);
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(org)) throw new Error(`bad org id: ${org}`);
   return org;
 }
 
@@ -40,13 +42,14 @@ function keenable(): McpServerConfig {
   return { type: "http", url: env.KEENABLE_MCP_URL ?? "https://api.keenable.ai/mcp", headers, alwaysLoad: true };
 }
 
-export function options(org: string, files: FileApi, resume?: string): Options {
+export function options(org: string, files: FileApi, resume?: string, effort?: EffortLevel): Options {
   // An empty per-org working dir: the SDK keys its session transcripts by cwd, so resume needs a stable one.
   const cwd = join(STATE_DIR, "work", checkOrg(org));
   mkdirSync(cwd, { recursive: true });
   return {
     cwd,
     model: MODEL,
+    effort: EFFORT ?? effort,
     systemPrompt: systemPrompt(org),
     tools: [], // no built-ins: no Bash, no disk, no built-in web
     mcpServers: { tendora: tendoraTools(files), keenable: keenable() },
@@ -54,6 +57,9 @@ export function options(org: string, files: FileApi, resume?: string): Options {
     allowedTools: ALLOWED_TOOLS,
     permissionMode: "dontAsk",
     settingSources: [], // isolation: no host settings, CLAUDE.md or skills leak in
+    // nor the host's MCP servers, nor the claude.ai connectors a subscription login would bring
+    strictMcpConfig: true,
+    settings: { disableClaudeAiConnectors: true },
     maxTurns: 60,
     maxBudgetUsd: MAX_BUDGET_USD,
     resume,
@@ -62,15 +68,23 @@ export function options(org: string, files: FileApi, resume?: string): Options {
 }
 
 /** Run one turn of the org agent to completion. */
-export async function runAgent({ org, prompt, resume, files, onMessage, signal }: RunInput): Promise<RunResult> {
+export async function runAgent({ org, prompt, resume, files, effort, onMessage, signal }: RunInput): Promise<RunResult> {
   const abortController = new AbortController();
   signal?.addEventListener("abort", () => abortController.abort());
   let sessionId = resume ?? "";
   const apiErrors: string[] = []; // e.g. authentication_failed: the SDK still ends with a "success" result whose text is the error
-  const opts = options(org, files ?? fileApi(org), resume);
+  const opts = options(org, files ?? fileApi(checkOrg(org)), resume, effort);
   for await (const m of query({ prompt, options: { ...opts, abortController } })) {
     onMessage?.(m);
-    if (m.type === "system" && m.subtype === "init") sessionId = m.session_id;
+    if (m.type === "system" && m.subtype === "init") {
+      sessionId = m.session_id;
+      // A server whose tools fail to load still reports "connected", and the agent then answers without the web.
+      const missing = ALLOWED_TOOLS.filter((t) => !m.tools.includes(t));
+      if (missing.length) {
+        abortController.abort();
+        return { ok: false, text: "", sessionId, costUsd: 0, turns: 0, errors: [`tools did not load: ${missing.join(", ")}`] };
+      }
+    }
     if (m.type === "assistant" && m.error) apiErrors.push(m.error);
     if (m.type === "result") {
       const ok = m.subtype === "success" && !m.is_error && !apiErrors.length;

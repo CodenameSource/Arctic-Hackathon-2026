@@ -25,7 +25,8 @@ function log(m: SDKMessage) {
 
 const today = new Date().toISOString().slice(0, 10);
 const prompt = cmd === "search" ? searchPrompt(today) : rest.join(" ");
-const res = await runAgent({ org, prompt, onMessage: log });
+// A search is long research where a skipped check costs a bad tender; a chat turn is a short answer.
+const res = await runAgent({ org, prompt, effort: cmd === "search" ? "high" : "low", onMessage: log });
 console.log(res.text || res.errors.join("\n"));
 console.error(`${res.ok ? "ok" : "failed"} · ${res.turns} turns · $${res.costUsd.toFixed(2)} · session ${res.sessionId}`);
 process.exit(res.ok ? 0 : 1);

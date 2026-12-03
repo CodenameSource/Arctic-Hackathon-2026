@@ -11,16 +11,18 @@ assert.equal(cleanPath("profile.md"), "profile.md");
 assert.equal(cleanPath("./tenders/a/tender.md"), "tenders/a/tender.md");
 for (const bad of ["", "/etc/passwd", "../x", "tenders/../../x", "a//b", "a\\b", "tenders/./x"]) assert.throws(() => cleanPath(bad), bad);
 
-// org ids
-assert.equal(checkOrg("verda"), "verda");
-assert.equal(checkOrg("8f14e45f-ceea-467f-a0e6-0b3e5c8a1d2c"), "8f14e45f-ceea-467f-a0e6-0b3e5c8a1d2c");
-for (const bad of ["../x", "a/b", "", "-x", "a b"]) assert.throws(() => checkOrg(bad), bad);
+// org ids are the orgs uuids
+const uuid = "8f14e45f-ceea-467f-a0e6-0b3e5c8a1d2c";
+assert.equal(checkOrg(uuid), uuid);
+for (const bad of ["verda", "../x", `${uuid}/x`, "", uuid.toUpperCase()]) assert.throws(() => checkOrg(bad), bad);
 
 // tools: no built-ins, only our tools and Keenable search/fetch, nothing else auto-approved
-const o = options("acme", fileApi("acme", "http://x", "k"));
+const o = options(uuid, fileApi(uuid, "http://x", "k"));
 assert.deepEqual(o.tools, []);
 assert.equal(o.permissionMode, "dontAsk");
 assert.deepEqual(o.settingSources, []);
+assert.equal(o.strictMcpConfig, true);
+assert.deepEqual(o.settings, { disableClaudeAiConnectors: true });
 assert.ok(ALLOWED_TOOLS.every((t) => /^mcp__(tendora__|keenable__(search_web_pages|fetch_page_content)$)/.test(t)));
 
 // front matter
@@ -44,14 +46,14 @@ const stub = createServer(async (req, res) => {
   res.writeHead(404).end("nope");
 }).listen(0);
 const base = `http://127.0.0.1:${(stub.address() as AddressInfo).port}`;
-const files = fileApi("acme", base, "k");
+const files = fileApi(uuid, base, "k");
 await files.write("tenders/a b/tender.md", "x");
 assert.equal(await files.read("tenders/a b/tender.md"), "x");
 assert.deepEqual(await files.createTender("T", (id) => withId("---\ntitle: T\n---", id)), { id: "t9", path: "tenders/t9/tender.md" });
 assert.equal(store.get("tenders/t9/tender.md"), "---\nid: t9\ntitle: T\n---");
 assert.deepEqual((await files.list("tenders/")).map((f) => f.path), ["tenders/a b/tender.md", "tenders/t9/tender.md"]);
 await assert.rejects(files.read("missing.md"), /404/);
-assert.ok(seen.every((s) => s.endsWith(" acme Bearer k")), "every call carries the org and the key");
-assert.ok(seen.includes("PUT /files/tenders/a%20b/tender.md acme Bearer k"));
+assert.ok(seen.every((s) => s.endsWith(` ${uuid} Bearer k`)), "every call carries the org and the key");
+assert.ok(seen.includes(`PUT /files/tenders/a%20b/tender.md ${uuid} Bearer k`));
 stub.close();
 console.log("ok");

@@ -70,7 +70,7 @@ export function searchPrompt(today: string, limit = 5): string {
 2. Write search-terms.md: the markets, countries, CPV codes and search terms (in the relevant languages) that fit this company, with one line on why for each.
 3. Search with Keenable for open public tenders that match. Use several focused searches, including site-restricted ones (e.g. ted.europa.eu) and national portals for the company's markets.
 4. Open the most promising notices with fetch_page_content and check deadline, buyer, value and requirements.
-5. Store the ${limit} best open tenders (deadline after today): call list_tenders, then create_tender for new ones and write_file for ones already there.
+5. Store up to ${limit} open tenders (deadline after today) with fit 3 or more; fewer is fine, never pad the list. Call list_tenders, then create_tender for new ones and write_file for ones already there.
 
 End with a short summary: how many tenders you created or updated, and for each its id, fit and deadline.`;
 }

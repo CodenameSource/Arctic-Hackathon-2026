@@ -1,4 +1,4 @@
-// Org files through our file API (docs/storage.md). The org agent never touches Supabase or a disk folder:
+// Org files through our file API (docs/storage.md, api/). TENDORA_API_URL is its /v1 base. The org agent never touches Supabase or a disk folder:
 // every call carries the internal key and X-Org-Id, and the API keeps paths inside that org's folder.
 
 export type FileEntry = { path: string; size?: number; updated?: string };
