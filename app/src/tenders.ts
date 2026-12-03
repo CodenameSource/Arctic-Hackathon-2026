@@ -5,8 +5,19 @@ import type { MarketId, Odds, Person, Req, ReqState, Stage, Tender } from "./dat
 export const go = (to: string) => { window.location.hash = to }
 
 
-const list = <T,>(v: unknown): T[] => Array.isArray(v) ? v.filter((x) => x != null) : []
-const text = (v: unknown) => v == null ? undefined : String(v)
+export const list = <T,>(v: unknown): T[] => Array.isArray(v) ? v.filter((x) => x != null) : []
+export const text = (v: unknown) => v == null ? undefined : String(v)
+
+/** The YAML front matter of a file the agent writes, and the markdown after it. f: null without valid front matter. */
+export function frontMatter(md: string): { f: Record<string, any> | null; body: string } {
+  const m = md.match(/^---\r?\n([\s\S]*?)\r?\n---[^\n]*\n?/)
+  if (!m) return { f: null, body: md }
+  try {
+    const f = yaml(m[1])
+    return { f: f && typeof f === "object" ? f : null, body: md.slice(m[0].length) }
+  } catch { return { f: null, body: md } }
+}
+
 const num = (v: unknown) => typeof v === "number" && Number.isFinite(v) ? v : null
 
 /** The `odds` block; a partial one keeps what it has, an empty or missing one is undefined. */
@@ -21,10 +32,8 @@ function odds(o: any): Odds | undefined {
 
 /** The agent's front matter (agent/prompts.ts), with defaults for anything it left out. A file without front matter yet: null. */
 export function parseTender(id: string, md: string): Tender | null {
-  const m = md.match(/^---\r?\n([\s\S]*?)\r?\n---/)
-  let f: Record<string, any>
-  try { f = m ? yaml(m[1]) : null } catch { return null }
-  if (!f || typeof f !== "object" || !f.title) return null
+  const { f } = frontMatter(md)
+  if (!f || !f.title) return null
   return {
     id, title: String(f.title), buyer: text(f.buyer) ?? "Buyer unknown", country: text(f.country) ?? "",
     market: (text(f.market) ?? "eu") as MarketId, type: text(f.type) ?? "Services",

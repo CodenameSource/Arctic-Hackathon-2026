@@ -4,8 +4,16 @@ import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
 import { Flag, Meter, Px, Sq, TextLink } from "../ds"
+import { appPath, progress } from "../application"
+import type { Deal } from "../data"
 import { useStore } from "../store"
 import { deadline, go, isClosed, money, STAGES } from "../tenders"
+
+function reviewNote(d: Deal) {
+  if (!d.application) return "Agent preparing the application"
+  const p = progress(d)
+  return `${p.approved} of ${p.drafts} approved${p.needs ? ` · ${p.needs} from you` : ""}`
+}
 
 export default function Deals() {
   const { deals, tenders, move, remove, restore } = useStore()
@@ -52,6 +60,7 @@ export default function Deals() {
                               <DropdownMenuTrigger render={<button type="button" className="td-icon-btn" aria-label={`Actions for ${t.title}`} />}><MoreHorizontal className="size-4" /></DropdownMenuTrigger>
                               <DropdownMenuContent align="end" className="w-44">
                                 <DropdownMenuItem onClick={() => go(`/tenders/${t.id}`)}>Open tender</DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => go(appPath(t.id))}>Open application</DropdownMenuItem>
                                 {STAGES.filter((x) => x.id !== d.stage).map((x) => <DropdownMenuItem key={x.id} onClick={() => void move(d.id, x.id).catch(() => {})}>Move to {x.name}</DropdownMenuItem>)}
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem variant="destructive" onClick={() => void remove(d.id).then((gone) => { if (gone) toast(`${t.title} removed`, { action: { label: "Undo", onClick: () => void restore(gone).catch(() => {}) } }) }, () => {})}>Remove</DropdownMenuItem>
@@ -66,7 +75,7 @@ export default function Deals() {
                           </div>
                           {preparing
                             ? <>
-                                <small className="ap-note">{d.drafts ? `${d.drafts} draft${d.drafts > 1 ? "s" : ""} ready` : "No drafts yet"}</small>
+                                <a href={`#${appPath(t.id)}`} className="ap-note ap-card-app">{reviewNote(d)}<span aria-hidden>→</span></a>
                                 <Button className="td-btn is-small is-go mt-3 w-full" onClick={() => void move(d.id, "submitted").then(() => toast.success(`Marked as submitted to ${t.buyer}`), () => {})}>Mark as submitted</Button>
                               </>
                               : d.stage === "won" || d.stage === "lost" ? null

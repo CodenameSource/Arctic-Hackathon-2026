@@ -11,8 +11,23 @@ export type Tender = {
   source: { name: string; url: string }; why: string[]; reqs: Req[]; people?: Person[]; found?: string
 }
 export type Stage = "preparing" | "submitted" | "won" | "lost"
-/** tenders/<id>/deal.json; one per tender, so the deal id is the tender id. */
-export type Deal = { id: string; tenderId: string; stage: Stage; note?: string; contact?: string; applied_at?: string; drafts: number }
+/** tenders/<id>/deal.json, written by the app and the API. `approved[].file` is relative to tenders/<id>/. */
+export type DealFile = {
+  stage: Stage; note?: string; contact?: string; applied_at?: string; updated_at?: string
+  approved?: { file: string; at: string }[]; approved_at?: string; submitted_at?: string; reference?: string; run?: string
+}
+/** One per tender, so the deal id is the tender id. The rest is read from the tender's other files. */
+export type Deal = DealFile & {
+  id: string; tenderId: string; drafts: number
+  application: Application | null   // tenders/<id>/application.md, null until the agent writes it
+  changed: Record<string, string>   // file under tenders/<id>/ → when it last changed
+}
+
+/** tenders/<id>/application.md, written by the org agent's apply job. `file` is relative to tenders/<id>/. */
+export type DocState = "drafted" | "needs-you"
+export type AppDoc = { name: string; file: string | null; state: DocState; note?: string }
+export type Method = "portal" | "email" | "post" | "unknown"
+export type Application = { method: Method; where: string | null; language: string; docs: AppDoc[]; steps: string[]; notes: string }
 
 export type MarketId = "eu" | "de" | "ch" | "uk" | "us" | "ca" | "nordics"
 export const MARKETS: { id: MarketId; name: string; source: string }[] = [
