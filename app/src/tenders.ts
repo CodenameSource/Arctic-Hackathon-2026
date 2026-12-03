@@ -17,12 +17,12 @@ export function parseTender(id: string, md: string): Tender | null {
   return {
     id, title: String(f.title), buyer: text(f.buyer) ?? "Buyer unknown", country: text(f.country) ?? "",
     market: (text(f.market) ?? "eu") as MarketId, type: text(f.type) ?? "Services",
-    value: typeof f.value === "number" ? f.value : null, currency: f.currency in SYM ? f.currency : "EUR", valueNote: text(f.valueNote),
+    value: typeof f.value === "number" ? f.value : null, currency: /^[A-Z]{3}$/.test(f.currency) ? f.currency : "EUR", valueNote: text(f.valueNote),
     deadline: f.deadline instanceof Date ? f.deadline.toISOString().slice(0, 10) : String(f.deadline ?? ""), deadlineNote: text(f.deadlineNote),
     fit: Number(f.fit) || 0, chance: Number(f.chance) || 0, effort: text(f.effort) ?? "—",
     source: { name: text(f.source?.name) ?? "Notice", url: text(f.source?.url) ?? "" },
     why: list<unknown>(f.why).map(String),
-    reqs: list<Req>(f.reqs).map((r) => ({ ...r, name: String(r.name), note: text(r.note) ?? "", state: (["met", "likely", "hard"].includes(r.state) ? r.state : "likely") as ReqState })),
+    reqs: list<Req>(f.reqs).map((r) => ({ ...r, name: String(r.name), note: text(r.note) ?? "", state: (r.state in STATE ? r.state : "unknown") as ReqState })),
     people: list<Person>(f.people), found: text(f.found),
   }
 }
