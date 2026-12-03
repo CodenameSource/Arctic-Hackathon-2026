@@ -7,18 +7,18 @@ import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomUUID, timingSafeEqual } from "node:crypto";
-import { join, relative, resolve } from "node:path";
+import { join } from "node:path";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { ORGS_DIR, orgDir, runAgent } from "./runtime.ts";
+import { FileApiError, fileApi } from "./files.ts";
+import { STATE_DIR, checkOrg, runAgent } from "./runtime.ts";
 import { searchPrompt } from "./prompts.ts";
 
 const env = process.env;
 const PORT = Number(env.PORT ?? 8788);
 const KEY = env.AGENT_API_KEY ?? "";
+if (!env.TENDORA_API_URL) throw new Error("TENDORA_API_URL is not set: the agent reads org files through our API");
 // No key → only this machine may call us.
 const HOST = env.HOST ?? (KEY ? "0.0.0.0" : "127.0.0.1");
-// Outside every org folder: slugs can't start with a dot.
-const STATE_DIR = env.AGENT_STATE_DIR ?? join(ORGS_DIR, ".agent");
 
 // ── chat sessions: (org, session) → SDK session id, so each sender keeps a thread ──
 const SESSIONS_FILE = join(STATE_DIR, "sessions.json");
@@ -60,14 +60,17 @@ const runs = new Map<string, Run>(); // ponytail: in memory, lost on restart; fi
 function startRun(org: string, job: "search"): Run {
   const run: Run = { id: randomUUID(), org, job, status: "running", started: new Date().toISOString(), files: [] };
   runs.set(run.id, run);
-  const dir = orgDir(org);
+  const wrote = (path: unknown) => typeof path === "string" && !run.files.includes(path) && run.files.push(path);
   const onMessage = (m: SDKMessage) => {
-    if (m.type !== "assistant") return;
-    for (const b of m.message.content)
-      if (b.type === "tool_use" && (b.name === "Write" || b.name === "Edit")) {
-        const file = relative(dir, resolve(dir, String((b.input as { file_path?: string }).file_path ?? "")));
-        if (!run.files.includes(file)) run.files.push(file);
-      }
+    // write_file names its path up front; create_tender's path comes back in its result
+    if (m.type === "assistant")
+      for (const b of m.message.content)
+        if (b.type === "tool_use" && b.name === "mcp__tendora__write_file") wrote((b.input as { path?: string }).path);
+    if (m.type === "user" && Array.isArray(m.message.content))
+      for (const b of m.message.content)
+        if (b.type === "tool_result" && !b.is_error && Array.isArray(b.content))
+          for (const c of b.content)
+            if (c.type === "text" && c.text.startsWith("{\"id\"")) try { wrote(JSON.parse(c.text).path); } catch {}
   };
   serial(org, () => runAgent({ org, prompt: searchPrompt(run.started.slice(0, 10)), onMessage }))
     .then((res) => Object.assign(run, { status: res.ok ? "done" : "failed", summary: res.text, errors: res.errors, costUsd: res.costUsd, turns: res.turns }))
@@ -98,11 +101,14 @@ class HttpError extends Error {
   constructor(status: number, message: string) { super(message); this.status = status; }
 }
 
-function knownOrg(org: unknown): string {
+/** The org must exist and have a profile: one cheap read through the file API before spending on the agent. */
+async function knownOrg(org: unknown): Promise<string> {
   if (typeof org !== "string") throw new HttpError(400, "org required");
-  let dir: string;
-  try { dir = orgDir(org); } catch { throw new HttpError(400, "bad org"); }
-  if (!existsSync(dir)) throw new HttpError(404, `unknown org ${org}`);
+  try { checkOrg(org); } catch { throw new HttpError(400, "bad org"); }
+  try { await fileApi(org).read("profile.md"); } catch (e) {
+    if (e instanceof FileApiError && e.status === 404) throw new HttpError(404, `unknown org ${org}, or no profile.md yet`);
+    throw e;
+  }
   return org;
 }
 
@@ -113,14 +119,14 @@ async function route(req: IncomingMessage): Promise<[number, unknown]> {
 
   if (req.method === "POST" && url.pathname === "/agent/chat") {
     const b = await body(req);
-    const org = knownOrg(b.org);
+    const org = await knownOrg(b.org);
     if (typeof b.session !== "string" || !b.session || typeof b.text !== "string" || !b.text.trim())
       throw new HttpError(400, "session and text required");
     return [200, { reply: await chat(org, b.session, b.text) }];
   }
   if (req.method === "POST" && url.pathname === "/agent/runs") {
     const b = await body(req);
-    const org = knownOrg(b.org);
+    const org = await knownOrg(b.org);
     if ((b.job ?? "search") !== "search") throw new HttpError(400, "job must be search");
     return [202, startRun(org, "search")];
   }
@@ -144,4 +150,4 @@ createServer((req, res) => {
       if (status === 500) log({ error: String(e), path: req.url });
       send(res, status, { error: status === 500 ? "agent failed" : e.message });
     });
-}).listen(PORT, HOST, () => log({ listening: `${HOST}:${PORT}`, orgs: ORGS_DIR, auth: KEY ? "bearer" : "none (localhost only)" }));
+}).listen(PORT, HOST, () => log({ listening: `${HOST}:${PORT}`, api: env.TENDORA_API_URL, auth: KEY ? "bearer" : "none (localhost only)" }));
