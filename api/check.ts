@@ -145,6 +145,33 @@ assert.equal(await (await fetch(`${API}/v1/files/${tender.path}`, { headers: age
 assert.equal((await fetch(`${API}/v1/files`, { headers: { ...agent, authorization: "Bearer wrong-internal-key-0123456789abcdef" } })).status, 401);
 assert.equal((await fetch(`${API}/v1/files`, { headers: { ...agent, "x-org-id": "nope" } })).status, 400);
 
+// the app: every tender in one call, with its deal.json
+assert.equal((await fetch(`${API}/v1/files/tenders/${tender.id}/deal.json`, { method: "PUT", headers: agent, body: '{"stage":"preparing"}' })).status, 200);
+const all = await (await fetch(`${API}/v1/tenders`, { headers: agent })).json();
+const mine = all.tenders.find((x: any) => x.id === tender.id);
+assert.deepEqual([mine.md, mine.deal, mine.files], ["# IT support desk\n", { stage: "preparing" }, [`tenders/${tender.id}/deal.json`, tender.path]]);
+assert.deepEqual((await call("GET", "/v1/tenders", { key: other })).body.tenders, []);
+
+// API keys: create, list, use, revoke; other orgs can't touch them
+const made = await call("POST", "/v1/keys", { key: k });
+assert.equal(made.status, 201);
+assert.ok((await call("GET", "/v1/keys", { key: k })).body.keys.some((x: any) => x.id === made.body.id && x.prefix === made.body.key.slice(0, 12)));
+assert.equal((await call("GET", "/v1/onboarding", { key: made.body.key })).status, 200);
+assert.equal((await call("DELETE", `/v1/keys/${made.body.id}`, { key: other })).status, 404);
+assert.equal((await call("DELETE", `/v1/keys/${made.body.id}`, { key: k })).status, 204);
+assert.equal((await call("GET", "/v1/onboarding", { key: made.body.key })).status, 401);
+
+// browser: magic link → Supabase access token as the bearer → the org with that email; refresh; unknown login
+assert.deepEqual((await call("POST", "/v1/login", { json: { email: `nobody+${run}@x.example` } })).body, { sent: true });
+const link = await fetch(await db.loginLink(email, "http://localhost:5173/"), { redirect: "manual" });
+const hash = new URLSearchParams(new URL(link.headers.get("location")!).hash.slice(1));
+const me = await call("GET", "/v1/onboarding", { key: hash.get("access_token")! });
+assert.deepEqual([me.status, me.body.org.email, me.body.org.id], [200, email, org.id]);
+const fresh = await call("POST", "/v1/session/refresh", { json: { refresh_token: hash.get("refresh_token") } });
+assert.equal((await call("GET", "/v1/onboarding", { key: fresh.body.access_token })).body.org.id, org.id);
+assert.equal((await call("POST", "/v1/session/refresh", { json: { refresh_token: "nope" } })).body.error.code, "session_expired");
+assert.equal((await call("GET", "/v1/onboarding", { key: "a.b.c" })).body.error.code, "session_expired");
+
 // delete: a document file takes its row with it
 assert.equal((await call("DELETE", "/v1/files/tenders/t1/notes.md", { key: k })).status, 204);
 assert.equal((await call("DELETE", "/v1/files/tenders/t1/notes.md", { key: k })).status, 404);

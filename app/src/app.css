@@ -210,3 +210,12 @@
 .ap-chip.is-on { box-shadow: none; }
 .ap-chip.is-off { background: none; padding-left: 0; }
 .ap-certs span { border: 0; box-shadow: none; padding: 4px 10px 4px 0; }
+
+/* wired to the API */
+.ap-side-out { justify-self: start; padding: 4px 8px; font-size: 13px; color: var(--muted); }
+.ap-side-out:hover { color: var(--ink); }
+.ap-loading { min-height: 60vh; }
+.ap-md { display: grid; gap: 10px; font-size: 14px; line-height: 1.5; }
+.ap-md p { margin: 0; }
+.ap-md-h { display: block; margin-top: 6px; font-weight: 600; }
+.ap-md .td-bullets { margin: 0; }

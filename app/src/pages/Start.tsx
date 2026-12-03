@@ -3,11 +3,13 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { api, apiBase, loggedIn } from "../api"
 import { PixelField, Px, TextLink, Win } from "../ds"
 
 const PROMPT = `Set up my company on Tendora so it can find public tenders we can win.
-Follow https://tendora.app/setup.md?via=start step by step.
+Follow ${apiBase()}/setup.md?via=start step by step.
 Show me each part before you send it.`
+const toLogin = () => document.getElementById("login")?.scrollIntoView({ behavior: "smooth" })
 
 const STEPS = [
   ["01", "Paste the prompt", "Into Claude, ChatGPT, Codex or any agent that knows your company."],
@@ -18,6 +20,14 @@ const STEPS = [
 export default function Start() {
   const [email, setEmail] = useState("")
   const [sent, setSent] = useState(false)
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState(() => { const e = sessionStorage.getItem("tendora.loginError"); sessionStorage.removeItem("tendora.loginError"); return e ? `${e}. Request a new link.` : "" })
+  const send = async () => {
+    setSending(true); setError("")
+    try { await api("/v1/login", { json: { email: email.trim() } }); setSent(true) }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not send the link. Try again.") }
+    finally { setSending(false) }
+  }
   const copy = () => { navigator.clipboard?.writeText(PROMPT).catch(() => {}); toast.success("Prompt copied. Paste it into your agent.") }
 
   return (
@@ -26,7 +36,7 @@ export default function Start() {
         <div className="td-container td-nav-inner">
           <a href="#/start" className="td-logo"><Px icon="mark" size={22} /><span>Tendora</span></a>
           <div className="td-nav-right ml-auto">
-            <a href="#login" className="td-link">Log in</a>
+            {loggedIn() ? <a href="#/" className="td-link">Open workspace</a> : <button type="button" onClick={toLogin} className="td-link">Log in</button>}
           </div>
         </div>
       </header>
@@ -39,7 +49,7 @@ export default function Start() {
             <p className="td-muted">We watch tender portals worldwide, tell you which ones you can win, what each one requires, and do the paperwork with you.</p>
             <div className="flex flex-wrap items-center gap-4">
               <Button className="td-btn is-primary" onClick={copy}>Copy prompt for your agent</Button>
-              <TextLink href="#login">Log in with email</TextLink>
+              <TextLink onClick={toLogin}>Log in with email</TextLink>
             </div>
           </div>
           <Win title="prompt.md" action={<button className="td-win-action" onClick={copy}>Copy</button>} status="Works with any agent that can browse and call an API">
@@ -60,22 +70,23 @@ export default function Start() {
         </section>
 
         <section id="login" className="ap-login">
-          <Win title="login" status={sent ? "The link works once and expires in 15 minutes" : "No password. We email you a link."}>
+          <Win title="login" status={sent ? "The link works once and expires in 1 hour" : "No password. We email you a link."}>
             {sent ? (
               <div className="td-empty !py-6">
                 <Px icon="doc" size={36} />
                 <b>Check your inbox</b>
-                <p className="td-muted -mt-2 text-center !text-[14px]">We sent a login link to {email}.</p>
+                <p className="td-muted -mt-2 text-center !text-[14px]">If {email} has a Tendora account, a login link is on its way.</p>
                 <TextLink onClick={() => setSent(false)}>Use another email</TextLink>
               </div>
             ) : (
-              <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); if (email.includes("@")) setSent(true) }}>
+              <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); if (email.includes("@") && !sending) void send() }}>
                 <div className="grid gap-2">
                   <Label htmlFor="ap-email" className="td-field-label">Work email</Label>
                   <Input id="ap-email" type="email" required placeholder="ceo@company.com" value={email} onChange={(e) => setEmail(e.target.value)} className="td-input" />
                 </div>
-                <Button type="submit" className="td-btn is-primary w-full">Send login link</Button>
-                <p className="td-muted !text-[13px]">Agents log in with an API key instead. <a className="underline" href="#/settings">Manage keys</a></p>
+                {error && <p className="text-sm text-[#ff3b30]" role="alert">{error}</p>}
+                <Button type="submit" disabled={sending} className="td-btn is-primary w-full">{sending ? "Sending…" : "Send login link"}</Button>
+                <p className="td-muted !text-[13px]">Use the email your agent signed up with. Agents use an API key instead.</p>
               </form>
             )}
           </Win>
@@ -84,7 +95,7 @@ export default function Start() {
 
       <footer className="td-container td-foot">
         <span>Tendora</span>
-        <a href="#/" className="font-mono">Open the demo workspace →</a>
+        {loggedIn() && <a href="#/" className="font-mono">Open your workspace →</a>}
       </footer>
     </div>
   )

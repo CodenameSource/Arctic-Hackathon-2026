@@ -78,6 +78,28 @@ export async function listFiles(org: string, prefix = ""): Promise<FileInfo[]> {
   return files.filter((f) => f.path.startsWith(prefix)).sort((a, b) => a.path.localeCompare(b.path));
 }
 
+/** The Supabase Auth user behind a browser access token; undefined if the token is invalid or expired. */
+export async function getUser(token: string): Promise<Row | undefined> {
+  const res = await fetch(`${URL_}/auth/v1/user`, { headers: { apikey: KEY, authorization: `Bearer ${token}` } });
+  return res.ok ? res.json() : undefined;
+}
+
+/** A fresh browser session for a refresh token; undefined if it was used or revoked. */
+export async function refreshSession(refresh_token: string): Promise<Row | undefined> {
+  const res = await fetch(`${URL_}/auth/v1/token?grant_type=refresh_token`, {
+    method: "POST", headers: { apikey: KEY, "content-type": "application/json" }, body: JSON.stringify({ refresh_token }),
+  });
+  return res.ok ? res.json() : undefined;
+}
+
+/** A one-time login link without sending an email (seed and support). */
+export async function loginLink(email: string, redirect?: string): Promise<string> {
+  const res = await sb(`/auth/v1/admin/generate_link`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "magiclink", email, redirect_to: redirect }),
+  });
+  return (await res!.json()).action_link;
+}
+
 /** Supabase Auth magic link to `email`; creates the login user on first use. */
 export async function sendMagicLink(email: string, redirect?: string) {
   await sb(`/auth/v1/otp${redirect ? `?redirect_to=${q(redirect)}` : ""}`, {

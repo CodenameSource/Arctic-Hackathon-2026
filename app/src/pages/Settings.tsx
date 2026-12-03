@@ -1,30 +1,38 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { api } from "../api"
 import { Px, Win } from "../ds"
 import BillingSettings from "./BillingSettings"
 
-type Key = { id: string; name: string; created: string; used: string }
+type Key = { id: string; prefix: string; created_at: string }
+const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
 
 export default function Settings() {
   const [phone, setPhone] = useState("")
   const [connected, setConnected] = useState(false)
-  const [keys, setKeys] = useState<Key[]>([
-    { id: "k1", name: "Claude Code · CEO laptop", created: "3 Dec", used: "2 min ago" },
-    { id: "k2", name: "WhatsApp bridge", created: "3 Dec", used: "1 h ago" },
-  ])
+  const [keys, setKeys] = useState<Key[] | null>(null)
   const [naming, setNaming] = useState(false)
-  const [keyName, setKeyName] = useState("")
+  const [creating, setCreating] = useState(false)
   const [secret, setSecret] = useState<string | null>(null)
+  useEffect(() => { api<{ keys: Key[] }>("/v1/keys").then((r) => setKeys(r.keys), (e) => { setKeys([]); toast.error(e.message) }) }, [])
 
-  const create = () => {
-    const name = keyName.trim() || "New agent"
-    setKeys((ks) => [{ id: `k${Date.now()}`, name, created: "Today", used: "Never" }, ...ks])
-    setSecret(`td_live_${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 10)}`)
-    setKeyName("")
+  const create = async () => {
+    setCreating(true)
+    try {
+      const k = await api<Key & { key: string }>("/v1/keys", { method: "POST" })
+      setKeys((ks) => [k, ...(ks ?? [])])
+      setSecret(k.key)
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Could not create a key") }
+    finally { setCreating(false) }
+  }
+  const revoke = async (k: Key) => {
+    setKeys((ks) => ks?.filter((x) => x.id !== k.id) ?? null)
+    try { await api(`/v1/keys/${k.id}`, { method: "DELETE" }); toast(`Key ${k.prefix}… revoked. Agents using it are locked out.`) }
+    catch (e) { setKeys((ks) => [k, ...(ks ?? [])]); toast.error(e instanceof Error ? e.message : "Could not revoke") }
   }
 
   return (
@@ -62,13 +70,14 @@ export default function Settings() {
 
         <Win title="api-keys" className="ap-span-2" action={<button className="td-win-action" onClick={() => setNaming(true)}>New key</button>}>
           <ul className="ap-list">
-            {keys.map((k) => (
+            {keys?.map((k) => (
               <li key={k.id}>
-                <span className="inline-flex items-center gap-3"><Px icon="key" size={20} /><span><b>{k.name}</b><small>Created {k.created} · used {k.used}</small></span></span>
-                <Button className="td-btn is-small" onClick={() => { setKeys((ks) => ks.filter((x) => x.id !== k.id)); toast(`${k.name} revoked`, { action: { label: "Undo", onClick: () => setKeys((ks) => [k, ...ks]) } }) }}>Revoke</Button>
+                <span className="inline-flex items-center gap-3"><Px icon="key" size={20} /><span><b className="font-mono !text-[14px]">{k.prefix}…</b><small>Created {day(k.created_at)}</small></span></span>
+                <Button className="td-btn is-small" onClick={() => void revoke(k)}>Revoke</Button>
               </li>
             ))}
-            {keys.length === 0 && <li><span className="td-muted !text-[14px]">No keys. Agents can't reach your account.</span></li>}
+            {keys === null && <li><span className="td-muted !text-[14px]">Loading…</span></li>}
+            {keys?.length === 0 && <li><span className="td-muted !text-[14px]">No keys. Agents can't reach your account.</span></li>}
           </ul>
         </Win>
       </section>
@@ -87,18 +96,14 @@ export default function Settings() {
               </DialogFooter>
             </div>
           ) : (
-            <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); create() }}>
+            <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); if (!creating) void create() }}>
               <DialogHeader>
                 <DialogTitle>New API key</DialogTitle>
-                <DialogDescription>Name it after the agent that will use it.</DialogDescription>
+                <DialogDescription>A key gives an agent full access to your Tendora account. Revoke it here any time.</DialogDescription>
               </DialogHeader>
-              <div className="grid gap-1.5">
-                <Label htmlFor="ap-keyname">Name</Label>
-                <Input id="ap-keyname" placeholder="Codex · finance laptop" value={keyName} onChange={(e) => setKeyName(e.target.value)} autoComplete="off" />
-              </div>
               <DialogFooter>
                 <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
-                <Button type="submit" className="bg-[#2f0ac2] text-white hover:bg-[#6244f2]">Create key</Button>
+                <Button type="submit" disabled={creating} className="bg-[#2f0ac2] text-white hover:bg-[#6244f2]">{creating ? "Creating…" : "Create key"}</Button>
               </DialogFooter>
             </form>
           )}
