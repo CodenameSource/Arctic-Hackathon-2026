@@ -1,0 +1,37 @@
+# WhatsApp bridge
+
+WhatsApp chat ⇄ org agent. Meta sends each message to `/webhooks/whatsapp`; we pass it to the agent and send the reply back. Standalone, no dependencies, Node ≥ 23.6.
+
+```sh
+node whatsapp/check.ts             # self-check
+set -a; . ./whatsapp.env; set +a   # see env below
+node whatsapp/server.ts            # listens on :8787
+```
+
+## Env
+| Var | |
+|---|---|
+| `WHATSAPP_VERIFY_TOKEN` | any random string; same value in Meta → WhatsApp → Configuration |
+| `WHATSAPP_APP_SECRET` | Meta app → Settings → Basic; checks every webhook signature |
+| `WHATSAPP_ACCESS_TOKEN` | Meta → WhatsApp → API Setup. Empty = replies are logged, not sent |
+| `WHATSAPP_PHONE_NUMBER_ID` | Meta → WhatsApp → API Setup |
+| `WHATSAPP_ORGS` | `4917612345678:verda,4915112345678:acme`: sender phone (digits) → org |
+| `AGENT_URL`, `AGENT_API_KEY` | agent endpoint (#8). Empty = echo |
+| `PORT`, `WHATSAPP_API_VERSION` | default `8787`, `v23.0` |
+
+## Agent contract
+`POST AGENT_URL` `{ "org": "verda", "session": "4917612345678", "text": "Any new tenders?" }` → `{ "reply": "markdown" }`. `session` is the sender's phone, so each person keeps their own thread.
+
+## Run on the team VM
+Meta needs a public HTTPS URL. No root on the VM, so a Cloudflare quick tunnel (no account) provides it:
+
+```sh
+whatsapp/start.sh                       # tmux session "wa": bridge + tunnel
+grep -o 'https://.*trycloudflare.com' tunnel.log | head -1
+```
+
+Callback URL in Meta: `<that URL>/webhooks/whatsapp`, subscribe to `messages`. The URL changes whenever the tunnel restarts; update Meta then. After an env change restart only the bridge, which keeps the URL: `tmux respawn-window -k -t wa:0`. Expects `node` and `cloudflared` in `~/.local/bin`.
+
+## Limits
+- Text only. Replies only within 24 h of the user's last message; proactive alerts need approved templates.
+- Meta's test number reaches at most 5 verified phones.
