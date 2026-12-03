@@ -62,7 +62,7 @@ Every schema change is a SQL file in `supabase/migrations/`, reviewed in a PR li
 ```sh
 brew install supabase/tap/supabase
 supabase login
-supabase link --project-ref <ref>   # ref is in the project URL; asks for the database password
+supabase link --project-ref sdcnmvcgnddvtevkaxpt   # asks for the database password
 ```
 
 **Change the schema**
@@ -70,9 +70,9 @@ supabase link --project-ref <ref>   # ref is in the project URL; asks for the da
 git pull                                 # get everyone's migrations first
 supabase migration new add_tender_stage  # creates supabase/migrations/<timestamp>_add_tender_stage.sql
 # write the SQL, open a PR
-supabase db push --dry-run               # shows what would run against the project
+supabase db push --remote --dry-run      # shows what would run against the hosted project
 ```
-After the PR merges, its author runs `supabase db push` from an up-to-date `main`.
+After the PR merges, its author runs `supabase db push --remote` from an up-to-date `main`.
 
 **Rules**
 - Never edit a migration that has been pushed. Write a new one.
