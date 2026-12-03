@@ -45,10 +45,22 @@ supabase db reset               # check it applies on a clean database
 Open a PR. After it merges, its author applies it to the hosted project:
 
 ```sh
-supabase login                       # once per machine
-supabase link --project-ref <ref>    # once per machine
-supabase db push --dry-run           # what would run
-supabase db push
+supabase db push --remote --dry-run  # what would run
+supabase db push --remote
+```
+
+Without `--remote`, `db push` targets the local stack.
+
+## Hosted project
+Project `tendora` in the Supabase organisation **Tendora**, region Stockholm (eu-north-1).
+Dashboard: https://supabase.com/dashboard/project/sdcnmvcgnddvtevkaxpt. Ask a teammate to invite you to the organisation.
+
+Once per machine:
+
+```sh
+cp .env.example .env                 # then fill in the secrets from a teammate
+supabase login
+supabase link --project-ref sdcnmvcgnddvtevkaxpt   # asks for SUPABASE_DB_PASSWORD
 ```
 
 Rules for migrations: [docs/storage.md](../docs/storage.md#migrations).
