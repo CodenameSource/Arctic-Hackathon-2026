@@ -24,11 +24,16 @@ export const ALLOWED_TOOLS = [
   "mcp__tendora__list_tenders", "mcp__tendora__create_tender",
   "mcp__keenable__search_web_pages", "mcp__keenable__fetch_page_content",
 ];
+// Submit runs only, on top of the above: the browser and the line to the user (submit.ts).
+export const PORTAL_TOOLS = ["navigate", "snapshot", "click", "type", "type_secret", "select", "upload", "screenshot", "ask_user", "progress"]
+  .map((t) => `mcp__portal__${t}`);
 
 export type RunResult = { ok: boolean; text: string; sessionId: string; costUsd: number; turns: number; errors: string[] };
 export type RunInput = {
   org: string; prompt: string; resume?: string; files?: FileApi; effort?: EffortLevel;
   onMessage?: (m: SDKMessage) => void; signal?: AbortSignal;
+  /** A submit run's browser tools (submit.ts). No other job gets them. */
+  portal?: McpServerConfig;
 };
 
 /** Org ids are the orgs table's uuids: they go into X-Org-Id and name a directory. */
@@ -43,7 +48,7 @@ function keenable(): McpServerConfig {
   return { type: "http", url: env.KEENABLE_MCP_URL ?? "https://api.keenable.ai/mcp", headers, alwaysLoad: true };
 }
 
-export function options(org: string, files: FileApi, resume?: string, effort?: EffortLevel): Options {
+export function options(org: string, files: FileApi, resume?: string, effort?: EffortLevel, portal?: McpServerConfig): Options {
   // An empty per-org working dir: the SDK keys its session transcripts by cwd, so resume needs a stable one.
   const cwd = join(STATE_DIR, "work", checkOrg(org));
   mkdirSync(cwd, { recursive: true });
@@ -53,16 +58,19 @@ export function options(org: string, files: FileApi, resume?: string, effort?: E
     effort: EFFORT ?? effort,
     systemPrompt: systemPrompt(org),
     tools: [], // no built-ins: no Bash, no disk, no built-in web
-    mcpServers: { tendora: tendoraTools(files), keenable: keenable() },
+    mcpServers: { tendora: tendoraTools(files), keenable: keenable(), ...(portal ? { portal } : {}) },
     // Only these run; dontAsk denies anything else (other Keenable tools such as delete_monitor) without asking
-    allowedTools: ALLOWED_TOOLS,
+    allowedTools: portal ? [...ALLOWED_TOOLS, ...PORTAL_TOOLS] : ALLOWED_TOOLS,
     permissionMode: "dontAsk",
     settingSources: [], // isolation: no host settings, CLAUDE.md or skills leak in
     // nor the host's MCP servers, nor the claude.ai connectors a subscription login would bring
     strictMcpConfig: true,
     settings: { disableClaudeAiConnectors: true },
-    maxTurns: 60,
+    // A portal takes many small steps: log in, fill forms, upload, confirm.
+    maxTurns: portal ? 150 : 60,
     maxBudgetUsd: MAX_BUDGET_USD,
+    // A submit run's transcript holds the portal's pages: none on disk.
+    ...(portal ? { persistSession: false } : {}),
     resume,
     env: { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: "crispy-tenders-agent/0.1" },
   };
@@ -84,19 +92,19 @@ export function forgetNeedsAuth(servers: string[], configDir = env.CLAUDE_CONFIG
 }
 
 /** Run one turn of the org agent to completion. */
-export async function runAgent({ org, prompt, resume, files, effort, onMessage, signal }: RunInput): Promise<RunResult> {
+export async function runAgent({ org, prompt, resume, files, effort, onMessage, signal, portal }: RunInput): Promise<RunResult> {
   const abortController = new AbortController();
   signal?.addEventListener("abort", () => abortController.abort());
   let sessionId = resume ?? "";
   const apiErrors: string[] = []; // e.g. authentication_failed: the SDK still ends with a "success" result whose text is the error
-  const opts = options(org, files ?? fileApi(checkOrg(org)), resume, effort);
+  const opts = options(org, files ?? fileApi(checkOrg(org)), resume, effort, portal);
   forgetNeedsAuth(["keenable"]);
   for await (const m of query({ prompt, options: { ...opts, abortController } })) {
     onMessage?.(m);
     if (m.type === "system" && m.subtype === "init") {
       sessionId = m.session_id;
       // A server whose tools fail to load still reports "connected", and the agent then answers without the web.
-      const missing = ALLOWED_TOOLS.filter((t) => !m.tools.includes(t));
+      const missing = (opts.allowedTools ?? []).filter((t) => !m.tools.includes(t));
       if (missing.length) {
         abortController.abort();
         const servers = m.mcp_servers.filter((s) => s.status !== "connected").map((s) => `${s.name}: ${s.status}`);

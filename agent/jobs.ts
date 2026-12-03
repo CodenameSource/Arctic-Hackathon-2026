@@ -1,13 +1,16 @@
-// What the HTTP API runs: chat turns that keep a thread per sender, and background runs (tender search, applications).
+// What the HTTP API runs: chat turns that keep a thread per sender, and background runs (tender search, applications, submissions).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileApi } from "./files.ts";
-import { applyPrompt, searchPrompt } from "./prompts.ts";
+import type { FileApi } from "./files.ts";
+import { applyPrompt, searchPrompt, submitPrompt } from "./prompts.ts";
 import { STATE_DIR, runAgent } from "./runtime.ts";
 import type { RunResult } from "./runtime.ts";
-import { readOnly } from "./tools.ts";
+import { Submit } from "./submit.ts";
+import type { Question } from "./submit.ts";
+import { frontMatter, readOnly } from "./tools.ts";
 
 export const log = (o: object) => console.log(JSON.stringify({ t: new Date().toISOString(), ...o }));
 
@@ -45,20 +48,33 @@ export function chat(org: string, session: string, text: string): Promise<string
 }
 
 // ── background runs ──
-export type Job = "search" | "apply";
+export type Job = "search" | "apply" | "submit";
 export type Run = {
-  id: string; org: string; job: Job; tender?: string; status: "running" | "done" | "failed"; started: string; ended?: string;
+  id: string; org: string; job: Job; tender?: string; status: "running" | "waiting" | "done" | "failed"; started: string; ended?: string;
   summary?: string; errors?: string[]; costUsd?: number; turns?: number; files: string[]; retries?: number;
+  question?: Question; log?: string[]; // submit runs: the open question (while waiting) and public progress lines
 };
 const runs = new Map<string, Run>(); // in memory, lost on restart; fine while runs take minutes
+// The live side of a submit run: its browser, open question and secrets. Never part of the Run that GET returns.
+const submits = new Map<string, Submit>();
 // A run that failed before the agent did anything (tools did not load, file API down) is tried again after these
 // waits. The first search runs once per org, so giving up would leave a new org without tenders; an apply run
-// is started once per press of Apply.
+// is started once per press of Apply. A submit run is not retried: the user is watching it.
 const RETRY_MINUTES = (process.env.AGENT_RETRY_MINUTES ?? "1,5,15").split(",").filter(Boolean).map(Number);
 
 export const getRun = (id: string) => runs.get(id);
 
-/** A background run; `tender` is the tender id for an apply run. One run per org at a time. */
+/** The submit run of this tender that is still going, if any. */
+export const activeSubmit = (org: string, tender: string) =>
+  [...runs.values()].find((r) => r.org === org && r.job === "submit" && r.tender === tender && (r.status === "running" || r.status === "waiting"));
+
+/** The user's answer to a submit run's open question. Never logged. */
+export function answer(id: string, question: string, text: string): "ok" | "unknown run" | "not open" {
+  if (!runs.has(id)) return "unknown run";
+  return submits.get(id)?.answer(question, text) ? "ok" : "not open";
+}
+
+/** A background run; `tender` is the tender id for an apply or submit run. One run per org at a time. */
 export function startRun(org: string, job: Job = "search", tender?: string): Run {
   const run: Run = { id: randomUUID(), org, job, ...(tender ? { tender } : {}), status: "running", started: new Date().toISOString(), files: [] };
   runs.set(run.id, run);
@@ -79,21 +95,50 @@ export function startRun(org: string, job: Job = "search", tender?: string): Run
 /** One attempt. True when it failed before the agent spent anything, so trying again is free. */
 async function attempt(run: Run): Promise<boolean> {
   const today = new Date().toISOString().slice(0, 10);
-  const prompt = run.job === "apply" ? applyPrompt(today, run.tender!) : searchPrompt(today);
+  const prompt = run.job === "apply" ? applyPrompt(today, run.tender!) : run.job === "submit" ? submitPrompt(today, run.tender!) : searchPrompt(today);
   const files = fileApi(run.org);
-  let res: RunResult;
-  let before: Map<string, string | undefined>;
+  const abort = new AbortController();
+  const submit = run.job === "submit" ? new Submit(run, files, run.tender!, abort) : undefined;
+  if (submit) submits.set(run.id, submit);
   try {
-    before = new Map((await files.list()).map((f) => [f.path, f.updated]));
-    // Both are long work where a skipped check costs a bad tender or a wrong bid.
-    res = await runAgent({ org: run.org, prompt, effort: "high" });
-  } catch (e) {
-    Object.assign(run, { status: "failed", errors: [String(e)] });
-    return true;
+    let res: RunResult;
+    let before: Map<string, string | undefined>;
+    try {
+      before = new Map((await files.list()).map((f) => [f.path, f.updated]));
+      // All are long work where a skipped check costs a bad tender or a wrong bid.
+      res = await runAgent({ org: run.org, prompt, effort: "high", portal: submit?.tools(), signal: abort.signal });
+    } catch (e) {
+      Object.assign(run, { status: "failed", errors: [submit?.failure ?? String(e)] });
+      return !submit;
+    }
+    // Whatever is new or changed since the start is what the agent wrote. It can't write documents/ or deal.json,
+    // so changes there are uploads or the app's own writes (the run id, approvals) made during the run.
+    const changed = (await files.list()).filter((f) => !readOnly(f.path) && before.get(f.path) !== f.updated).map((f) => f.path);
+    const failure = submit?.failure;
+    Object.assign(run, { status: res.ok && !failure ? "done" : "failed", summary: res.text, errors: failure ? [failure] : res.errors, costUsd: res.costUsd, turns: res.turns, files: changed });
+    return !submit && !res.ok && res.turns === 0 && !res.costUsd;
+  } finally {
+    if (submit) await endSubmit(run, submit, files);
   }
-  // Whatever is new or changed since the start is what the agent wrote. It can't write documents/ or deal.json,
-  // so changes there are uploads or the app's own writes (the run id, approvals) made during the run.
-  const changed = (await files.list()).filter((f) => !readOnly(f.path) && before.get(f.path) !== f.updated).map((f) => f.path);
-  Object.assign(run, { status: res.ok ? "done" : "failed", summary: res.text, errors: res.errors, costUsd: res.costUsd, turns: res.turns, files: changed });
-  return !res.ok && res.turns === 0 && !res.costUsd;
+}
+
+/** Scrub what the run shows, make sure submission.md exists, then drop the browser, the downloads and the secrets. */
+async function endSubmit(run: Run, submit: Submit, files: FileApi): Promise<void> {
+  try {
+    if (run.summary) run.summary = submit.redact(run.summary);
+    if (run.errors) run.errors = run.errors.map((e) => submit.redact(e));
+    const path = `tenders/${run.tender}/submission.md`;
+    if (!run.files.includes(path)) {
+      // The agent ended without its report (no answer, budget, a crash): the app still needs one.
+      const app = await files.read(`tenders/${run.tender}/application.md`).catch(() => "");
+      const where = frontMatter(app).match(/^where:\s*(\S+)/m)?.[1] ?? "null";
+      const why = run.errors?.join("; ") || "it ended without a report";
+      await files.write(path, `---\nstatus: failed\nreference: null\nsubmitted_at: null\nportal: ${where}\n---\nThe agent stopped before it finished: ${why}.\nNothing is confirmed as sent. Check the portal before trying again, or submit by hand following application.md.\n`);
+      run.files.push(path);
+    }
+  } catch (e) { log({ run: run.id, error: `submission.md: ${submit.redact(String(e))}` }); }
+  finally {
+    await submit.close();
+    submits.delete(run.id);
+  }
 }
