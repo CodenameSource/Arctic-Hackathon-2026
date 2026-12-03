@@ -10,9 +10,9 @@ import { useStore } from "../store"
 const PERKS = ["Your agent prepares each application", "Help with every open requirement", "Your agent on WhatsApp"]
 const ENDED = new Set(["canceled", "expired", "paused"]), FAILED = new Set(["past_due", "unpaid"])
 const LABEL: Record<string, [string, string]> = {
-  none: ["Free: first search", "#a1a1a1"], active: ["Active", "#34c759"], trialing: ["Trial", "#34c759"],
-  scheduled_cancel: ["Active until the period ends", "#f5b000"], paused: ["Paused", "#f5b000"],
-  canceled: ["Ended", "#a1a1a1"], expired: ["Ended", "#a1a1a1"], past_due: ["Payment failed", "#ff3b30"], unpaid: ["Payment failed", "#ff3b30"],
+  none: ["Free: first search", "#a1a1a1"], active: ["Active", "#000114"], trialing: ["Trial", "#000114"],
+  scheduled_cancel: ["Active until the period ends", "#4d4d4d"], paused: ["Paused", "#4d4d4d"],
+  canceled: ["Ended", "#a1a1a1"], expired: ["Ended", "#a1a1a1"], past_due: ["Payment failed", "#f25410"], unpaid: ["Payment failed", "#f25410"],
 }
 const primary = "bg-[#f25410] text-white hover:bg-[#ff7a3d]"
 
@@ -73,7 +73,7 @@ export function Paywall() {
               <span className="font-mono text-[12px]">{b.price ?? "Monthly"}</span>
             </div>
           </>}
-          {error && <p className="text-sm text-[#d70015]" role="alert">{error}</p>}
+          {error && <p className="text-sm text-[#f25410]" role="alert">{error}</p>}
           {!(activating && !slow) && <DialogFooter>
             {!b.checkout ? <Button variant="outline" onClick={close}>Close</Button>
               : back && b.paid ? <Button className={primary} onClick={close}>Continue</Button>

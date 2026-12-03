@@ -43,7 +43,7 @@ function Shell({ path, children }: { path: string; children: React.ReactNode }) 
             <div className={searching ? "ap-side-agent is-working" : "ap-side-agent"}>
               <span className="td-label">Agent</span>
               <span className="inline-flex items-center gap-2">
-                <Sq color={!me.complete ? "#f5b000" : searching ? "#f25410" : "#34c759"} blink={searching} />
+                <Sq color={!me.complete || searching ? "#f25410" : "#000114"} blink={searching} />
                 {!me.complete ? "Waiting for your profile" : searching ? "Searching for tenders" : `${open.length} open in ${markets} market${markets === 1 ? "" : "s"}`}
               </span>
             </div>

@@ -69,10 +69,10 @@
     --accent-foreground: #000114;
     --brand: #f25410;
     --brand-foreground: #ffffff;
-    --success: #34c759;
-    --warning: #f5b000;
+    --success: #000114;
+    --warning: #f25410;
     --info: #ff7a3d;
-    --destructive: #ff3b30;
+    --destructive: #f25410;
     --border: #e5e7eb;
     --input: #d1d5db;
     --ring: #ff7a3d;

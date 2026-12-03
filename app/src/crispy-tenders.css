@@ -191,7 +191,7 @@
 @keyframes td-blink { 50% { opacity: .25; } }
 .td-meter { display: inline-flex; gap: 2px; }
 .td-meter i { width: 4px; height: 4px; background: var(--g1); }
-.td-meter i[data-on] { background: var(--electric); }
+.td-meter i[data-on] { background: var(--ink); }
 .td-bench { display: grid; gap: 10px; border-top: 1px solid var(--g1); padding-top: 14px; }
 .td-bench > div { display: grid; grid-template-columns: 52px 1fr auto; align-items: center; gap: 12px; }
 .td-bench i { height: 4px; background: var(--electric); }

@@ -40,8 +40,8 @@ export function parseSubmission(md: string): Submission | null {
 export type Review = "drafted" | "changed" | "approved" | "needs-you" | "later" | "provided" | "yours"
 export const REVIEW: Record<Review, { label: string; color: string }> = {
   drafted: { label: "To review", color: "#f25410" }, changed: { label: "Changed", color: "#f25410" },
-  approved: { label: "Approved", color: "#34c759" }, "needs-you": { label: "Needs you", color: "#f5b000" },
-  later: { label: "If asked", color: "#8e8e93" }, provided: { label: "Uploaded", color: "#34c759" }, yours: { label: "You send it", color: "#34c759" },
+  approved: { label: "Approved", color: "#000114" }, "needs-you": { label: "Needs you", color: "#f25410" },
+  later: { label: "If asked", color: "#a1a1a1" }, provided: { label: "Uploaded", color: "#000114" }, yours: { label: "You send it", color: "#000114" },
 }
 
 /** A draft the user approved and that changed after that needs review again. A needs-you doc: uploaded, sent by the user, only if the buyer asks, or still open. */

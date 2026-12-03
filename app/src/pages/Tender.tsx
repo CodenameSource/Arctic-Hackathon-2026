@@ -86,13 +86,13 @@ export default function TenderPage({ id }: { id: string }) {
               const st = ok ? STATE.met : STATE[r.state]
               return (
                 <li key={r.name}>
-                  <i className="ap-state" style={{ background: st.color }} aria-label={st.label}>{st.glyph}</i>
+                  <i className="ap-state" style={{ background: st.color, color: st === STATE.likely ? "#000114" : undefined }} aria-label={st.label}>{st.glyph}</i>
                   <div>
                     <b>{r.name}</b>
                     <small>{r.note}</small>
                   </div>
                   <span className="ap-effort">{ok ? "" : r.effort}</span>
-                  {ok ? <span className="td-label !text-[#34c759]">Met</span>
+                  {ok ? <span className="td-label !text-[#000114]">Met</span>
                     : !closed ? (
                       <Button className={r.action?.auto ? "td-btn is-small is-go" : "td-btn is-small"} disabled={busy === r.name} onClick={() => act(r)}>
                         {busy === r.name ? <Starburst /> : r.action?.label ?? "Ask agent"}
