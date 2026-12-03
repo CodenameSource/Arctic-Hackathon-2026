@@ -2,10 +2,12 @@
 export type ReqState = "met" | "likely" | "hard" | "unknown"
 export type Req = { name: string; state: ReqState; note: string; effort?: string; action?: { label: string; auto: boolean } }
 export type Person = { role: string; org: string; how: string }
+/** What chance rests on: the buyer's past awards (null: not found). `file` is the buyer's history, buyers/<slug>.md. */
+export type Odds = { basis: string; awards?: number | null; bidders?: number | null; smeWins?: number | null; incumbent?: string | null; notes?: string[]; file?: string }
 export type Tender = {
   id: string; title: string; buyer: string; country: string; market: MarketId; type: string
   value: number | null; currency: string /* ISO 4217, as in the notice */; valueNote?: string
-  deadline: string; deadlineNote?: string; fit: number; chance: number; effort: string
+  deadline: string; deadlineNote?: string; fit: number; chance: number; odds?: Odds; effort: string
   source: { name: string; url: string }; why: string[]; reqs: Req[]; people?: Person[]; found?: string
 }
 export type Stage = "preparing" | "submitted" | "won" | "lost"
