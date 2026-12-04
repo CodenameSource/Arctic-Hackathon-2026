@@ -169,6 +169,18 @@ const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a
 const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from("jpeg check")]);
 const putPicture = (data: Buffer | string, headers: Record<string, string> = { authorization: `Bearer ${k}` }) =>
   fetch(`${API}/v1/profile/picture`, { method: "PUT", headers, body: data });
+// rename: name and website change, the email stays; only the caller's org
+const rename = (json: object, key = k) => call("PATCH", "/v1/org", { key, json });
+const renamed = await rename({ name: "  Nordwind Cloud SE ", website: "https://cloud.nordwind.example" });
+assert.equal(renamed.status, 200, JSON.stringify(renamed.body));
+assert.deepEqual([renamed.body.org.name, renamed.body.org.website, renamed.body.org.email], ["Nordwind Cloud SE", "https://cloud.nordwind.example", email]);
+assert.equal((await call("GET", "/v1/onboarding", { key: k })).body.org.name, "Nordwind Cloud SE");
+assert.equal((await call("GET", "/v1/onboarding", { key: other })).body.org.name, "Other", "other org untouched");
+assert.equal((await rename({ website: null })).body.org.website, null, "null clears the website");
+for (const body of [{}, { name: "" }, { name: "a\nb" }, { name: "x".repeat(121) }, { website: "ftp://x" }, { name: 5 }, { email: "x@x.example" }])
+  assert.equal((await rename(body)).body.error?.code, "invalid_request", JSON.stringify(body));
+assert.equal((await rename({ name: "Nordwind GmbH", website: "https://nordwind.example" })).status, 200);
+assert.equal((await call("PATCH", "/v1/org", { json: { name: "Nope" } })).status, 401);
 const pictureOf = async (key = k) => (await call("GET", "/v1/onboarding", { key })).body.org.picture;
 assert.equal(await pictureOf(), null);
 assert.equal((await putPicture('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')).status, 415, "no SVG");

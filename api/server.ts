@@ -16,6 +16,7 @@
 //   GET|POST /v1/keys, DELETE /v1/keys/{id}   the org's API keys
 //   POST /v1/tenders/{id}/apply {contact?}   deal.json (stage preparing) + the org agent's apply job (#44)
 //   POST /v1/tenders/{id}/submit        once approved: the org agent's submit job, on the buyer's portal with a browser
+//   PATCH /v1/org {name?, website?}     rename the company; the email stays
 //   POST /v1/agent/chat {text}          a chat turn with the org agent (#22), for the app
 //   POST /v1/search                     search again with the current profile; the first search starts on its own
 //   POST /v1/billing/checkout           a CREEM checkout link for the org's plan; POST /webhooks/creem sets orgs.plan_status
@@ -107,6 +108,9 @@ async function json(req: IncomingMessage): Promise<Record<string, unknown>> {
 // ── auth ──
 type Org = db.Row;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// The same rules at signup and on a rename.
+const validName = (s: string) => !!s && s.length <= 120 && !/[\r\n]/.test(s);
+const validWebsite = (s: string) => /^https?:\/\/\S+$/.test(s) && s.length <= 200;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** Our own org agents: the internal key plus X-Org-Id. */
@@ -364,8 +368,8 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     const b = await json(req);
     const email = String(b.email ?? "").trim().toLowerCase(), company = String(b.company ?? "").trim(), website = String(b.website ?? "").trim();
     if (!EMAIL.test(email) || email.length > 200) throw bad("invalid_request", "email must be an email address.", "Ask your user for their work email.");
-    if (!company || company.length > 120 || /[\r\n]/.test(company)) throw bad("invalid_request", "company is required (one line, up to 120 characters).");
-    if (website && (!/^https?:\/\/\S+$/.test(website) || website.length > 200)) throw bad("invalid_request", "website must be an http(s) URL.");
+    if (!validName(company)) throw bad("invalid_request", "company is required (one line, up to 120 characters).");
+    if (website && !validWebsite(website)) throw bad("invalid_request", "website must be an http(s) URL.");
     const [taken] = await db.select("orgs", `email=eq.${db.q(email)}&select=*`);
     if (taken) {
       const sent = await emailCode(taken);
@@ -533,6 +537,27 @@ export async function route(req: IncomingMessage): Promise<Reply> {
       search: { state: "starting", started_at: started },
       next: { call: "GET /v1/onboarding", say: "The search runs in the background: search.state goes to running, then done with found." },
     }];
+  }
+
+  // Rename: the company's name and website, set at signup. The email stays: it is the login.
+  if (m === "PATCH" && p === "/v1/org") {
+    const b = await json(req), change: Record<string, string | null> = {};
+    if ("name" in b) {
+      const name = typeof b.name === "string" ? b.name.trim() : "";
+      if (!validName(name)) throw bad("invalid_request", "name must be one line, up to 120 characters.");
+      change.name = name;
+    }
+    if ("website" in b) {
+      const website = typeof b.website === "string" ? b.website.trim() : b.website;
+      if (website !== null && website !== "" && !(typeof website === "string" && validWebsite(website)))
+        throw bad("invalid_request", "website must be an http(s) URL, or null to clear it.");
+      change.website = website || null;
+    }
+    if (!Object.keys(change).length) throw bad("invalid_request", "Send name, website or both.");
+    const [row] = await db.update("orgs", `id=eq.${org.id}`, change);
+    log({ org: org.id, renamed: Object.keys(change) });
+    const { id, name, email, website } = row;
+    return [200, { org: { id, name, email, website }, next: { call: "GET /v1/onboarding", say: "The app and WhatsApp use the new name from now on." } }];
   }
 
   if (m === "POST" && p === "/v1/billing/checkout") {
@@ -918,7 +943,7 @@ export function handler(req: IncomingMessage, res: ServerResponse) {
   // CORS for the platform UI (#9): bearer keys, no cookies.
   res.setHeader("access-control-allow-origin", "*");
   res.setHeader("access-control-allow-headers", "authorization, content-type, idempotency-key, x-org-id");
-  res.setHeader("access-control-allow-methods", "GET, PUT, POST, DELETE, OPTIONS");
+  res.setHeader("access-control-allow-methods", "GET, PUT, PATCH, POST, DELETE, OPTIONS");
   if (req.method === "OPTIONS") return void res.writeHead(204).end();
   if (env.LOG_REQUESTS) res.on("finish", () => log({ req: `${req.method} ${req.url}`, status: res.statusCode }));
   route(req)
