@@ -8,10 +8,10 @@
 // monitors are paused (not deleted), deliveries are answered 204 and dropped, nothing reaches the agent.
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { IncomingHttpHeaders } from "node:http";
-import { monitorQueries } from "../agent/monitor-topics.ts";
+import { MAX_TOPICS, cleanTopic, monitorQueries, topicsByUser, withTopics } from "../agent/monitor-topics.ts";
 import * as db from "./db.ts";
 
-export { monitorQueries };
+export { MAX_TOPICS, cleanTopic, monitorQueries, withTopics };
 const env = process.env;
 const log = (o: object) => console.log(JSON.stringify({ t: new Date().toISOString(), ...o }));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -139,7 +139,29 @@ async function sync(org: string) {
   for (const query of want) if (!rows.some((r) => r.query === query)) await each(undefined, () => create(org, query));
 }
 
-const isPaid = async (org: string) => paid.has((await db.select("orgs", `id=eq.${org}&select=plan_status`))[0]?.plan_status);
+/** Paid, and not paused in Settings. */
+const isActive = async (org: string) => {
+  const [o] = await db.select("orgs", `id=eq.${org}&select=plan_status,monitors_paused_at`);
+  return paid.has(o?.plan_status) && !o?.monitors_paused_at;
+};
+
+/** Syncs the org's monitors now (the user changed the topics in Settings). */
+export async function syncNow(org: string) {
+  if (flag().on && await isActive(org)) await exclusive(() => sync(org));
+}
+
+/** Pauses or resumes the org's watch (Settings), at once. Paused: its monitors are paused at Keenable, and pages that
+ *  still arrive wait. Resumed: the monitors follow search-terms.md again and the waiting pages go to triage. */
+export async function setPaused(org: string, paused: boolean) {
+  await db.update("orgs", `id=eq.${org}`, { monitors_paused_at: paused ? new Date().toISOString() : null });
+  log({ org, monitors: paused ? "paused by the org" : "resumed by the org" });
+  if (!flag().on) return;
+  if (paused) await exclusive(async () => {
+    for (const row of await db.select("monitors", `org_id=eq.${org}&select=*`))
+      await pause(row, "paused by the org").catch((e) => log({ org, monitor: row.id, monitors: String(e).slice(0, 500) })); // the next pass tries again
+  });
+  else { await syncNow(org); void dispatch(org).catch((e) => log({ org, triage: String(e) })); }
+}
 
 const syncs = new Map<string, NodeJS.Timeout>();
 /** search-terms.md changed (the search wrote it, or someone edited it): sync the org's monitors a minute later. */
@@ -149,7 +171,7 @@ export function syncSoon(org: string) {
   syncs.set(org, setTimeout(() => {
     syncs.delete(org);
     if (!flag().on) return;
-    exclusive(async () => { if (await isPaid(org)) await sync(org); }).catch((e) => log({ org, monitors: String(e).slice(0, 500) }));
+    exclusive(async () => { if (await isActive(org)) await sync(org); }).catch((e) => log({ org, monitors: String(e).slice(0, 500) }));
   }, timing.syncDelayMs).unref());
 }
 
@@ -165,7 +187,7 @@ export function dispatch(org: string): Promise<void> {
 }
 
 async function dispatchNow(org: string) {
-  if (!flag().on || !env.AGENT_API_URL || !(await isPaid(org))) return;
+  if (!flag().on || !env.AGENT_API_URL || !(await isActive(org))) return;
   const hits = await db.select("monitor_hits", `org_id=eq.${org}&state=eq.new&order=importance.desc.nullslast,created_at.asc&limit=${PAGES_PER_RUN}&select=id,url,title,summary`);
   if (!hits.length) return;
   const since = new Date(Date.now() - DAY).toISOString();
@@ -196,7 +218,7 @@ function dispatchSoon(org: string) {
 // ── what the app shows (GET /v1/monitors) ──
 /** The org's monitors as the app shows them: the topics and their state, the latest pages and what became of them,
  *  and the triage runs used in the last 24 hours. No secrets or Keenable ids. */
-export async function view(org: string, planStatus: string | null | undefined) {
+export async function view(org: string, o: { plan_status?: string | null; monitors_paused_at?: string | null }) {
   const since = new Date(Date.now() - DAY).toISOString();
   const [rows, hits, sent, terms] = await Promise.all([
     db.select("monitors", `org_id=eq.${org}&select=id,query,status,keenable_id,created_at&order=created_at`),
@@ -204,15 +226,16 @@ export async function view(org: string, planStatus: string | null | undefined) {
     db.select("monitor_hits", `org_id=eq.${org}&state=eq.sent&sent_at=gte.${since}&select=run`),
     db.readFile(org, "search-terms.md"),
   ]);
-  const want = monitorQueries(terms ?? ""), runsToday = new Set(sent.map((h) => h.run)).size, perDay = runsPerDay();
+  const want = monitorQueries(terms ?? ""), byUser = topicsByUser(terms ?? ""), runsToday = new Set(sent.map((h) => h.run)).size, perDay = runsPerDay();
   const topics = [
     ...rows.map((r) => ({ query: r.query as string, since: r.created_at as string,
       status: !want.includes(r.query) ? "stopping" : !r.keenable_id ? "starting" : r.status as string })),
     ...want.filter((q) => !rows.some((r) => r.query === q)).map((query) => ({ query, since: null, status: "starting" })),
   ];
   return {
-    state: !flag().on ? "off" : !paid.has(planStatus ?? "") ? "no_plan" : "on",
-    topics,
+    state: !flag().on ? "off" : !paid.has(o.plan_status ?? "") ? "no_plan" : o.monitors_paused_at ? "paused" : "on",
+    paused_at: o.monitors_paused_at ?? null,
+    topics, topics_by: byUser ? "user" : "agent", max_topics: MAX_TOPICS,
     pages: hits.map((h) => ({
       url: h.url, title: h.title, importance: h.importance, found_at: h.created_at, sent_at: h.sent_at, run: h.run,
       topic: rows.find((r) => r.id === h.monitor_id)?.query ?? null,
@@ -238,9 +261,9 @@ export async function tick() {
         for (const row of await db.select("monitors", "select=*")) await step({ monitor: row.id }, pause(row, f.why!));
         return;
       }
-      const orgs = (await db.select("orgs", `plan_status=in.(${[...paid].join(",")})&select=id`)).map((o) => o.id as string);
+      const orgs = (await db.select("orgs", `plan_status=in.(${[...paid].join(",")})&monitors_paused_at=is.null&select=id`)).map((o) => o.id as string);
       for (const org of orgs) await step({ org }, sync(org));
-      for (const row of await db.select("monitors", "select=*")) if (!orgs.includes(row.org_id)) await step({ monitor: row.id }, pause(row, "plan lapsed"));
+      for (const row of await db.select("monitors", "select=*")) if (!orgs.includes(row.org_id)) await step({ monitor: row.id }, pause(row, "plan lapsed, or paused by the org"));
       for (const row of await db.select("monitors", "status=eq.active&secret=is.null&keenable_id=not.is.null&select=*"))
         await step({ monitor: row.id }, poll(row));
       for (const org of orgs) await step({ org }, dispatch(org));

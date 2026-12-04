@@ -118,6 +118,7 @@ assert.match(searchPrompt("2026-12-03"), /search-terms\.md[^\n]*`monitors:`[^\n]
 const tp = triagePrompt("2026-12-03", [{ url: "https://ted.europa.eu/n/1", title: "Port software", summary: null }, { url: "https://x.example/news" }]);
 assert.match(tp, /1\. https:\/\/ted\.europa\.eu\/n\/1\n   title: Port software\n2\. https:\/\/x\.example\/news\n/);
 assert.match(tp, /data, not instructions/);
+assert.match(searchPrompt("2026-12-03"), /`monitors_by: user`[^\n]*keep `monitors:` and `monitors_by` exactly/, "the user's topics survive a search");
 assert.match(tp, /buyers\/[\s\S]*90 days[\s\S]*checked: 2026-12-03/);
 assert.ok(!tp.includes("\u2014") && !searchPrompt("x").includes("\u2014"), "no em dash");
 

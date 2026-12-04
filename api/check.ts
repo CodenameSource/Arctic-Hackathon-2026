@@ -756,6 +756,39 @@ assert.equal((await searchAgain()).body.error.code, "payment_required", "the fre
   assert.deepEqual(ours().slice(before).map((c) => c.body), [{ status: "paused" }, { status: "paused" }, { status: "paused" }]);
   await db.update("orgs", `id=eq.${org.id}`, { plan_status: "active" });
 
+  // Settings: the user sets the topics (marked as theirs, synced at once), pauses and resumes the watch, hands topics back
+  const patch = (json: object) => call("PATCH", "/v1/monitors", { key: k, json });
+  const callsOf = async (fn: () => Promise<unknown>) => { const b = ours().length; await fn(); return ours().slice(b).map((c) => [c.method, c.body?.status ?? c.path]).sort(); };
+  let changed = await callsOf(() => patch({ topics: [` ${topics[0]} `, topics[2]] }));
+  assert.deepEqual(changed, [["DELETE", `/v1/monitors/${kept.keenable_id}`], ["PATCH", "active"], ["PATCH", "active"]], "the dropped topic deleted, the others resumed, without a pass");
+  v = await shown();
+  assert.deepEqual([v.state, v.topics_by, v.topics.map((t: any) => t.query)], ["on", "user", [topics[0], topics[2]]]);
+  const termsMd = (await call("GET", "/v1/files/search-terms.md", { key: k })).body;
+  assert.match(termsMd, /monitors_by: user/);
+  assert.deepEqual(monitors.monitorQueries(termsMd), [topics[0], topics[2]]);
+  changed = await callsOf(() => patch({ paused: true }));
+  assert.deepEqual(changed, [["PATCH", "paused"], ["PATCH", "paused"]], "paused at once");
+  v = await shown();
+  assert.equal(v.state, "paused");
+  assert.ok(v.paused_at);
+  assert.deepEqual(await callsOf(() => monitors.tick()), [], "a pass leaves a paused org alone");
+  assert.equal((await deliver(m1, found(`${notice}-paused`))).status, 204);
+  await monitors.dispatch(org.id);
+  assert.equal(triaged.length, 3, "no triage while paused");
+  process.env.MONITOR_RUNS_PER_DAY = "10"; // 3 used above
+  changed = await callsOf(() => patch({ paused: false }));
+  assert.deepEqual(changed, [["PATCH", "active"], ["PATCH", "active"]], "resumed at once");
+  await new Promise((r) => setTimeout(r, 300)); // the waiting page goes to triage right after
+  assert.equal(triaged.length, 4, "the page that waited goes to triage");
+  delete process.env.MONITOR_RUNS_PER_DAY;
+  changed = await callsOf(() => patch({ topics: [] }));
+  assert.deepEqual(changed.map((c) => c[0]), ["DELETE", "DELETE"], "no topics: monitors removed");
+  v = await shown();
+  assert.deepEqual([v.topics, v.topics_by], [[], "agent"], "the next search picks topics again");
+  for (const bad of [{}, { paused: "yes" }, { topics: ["short"] }, { topics: topics }, { topics: "x" }])
+    assert.equal((await patch(bad)).status, 400, JSON.stringify(bad));
+  assert.equal((await call("PATCH", "/v1/monitors", { json: { paused: true } })).status, 401);
+
   agent.close(); agent.closeAllConnections();
   delete process.env.AGENT_API_URL;
   await db.remove("monitors", `org_id=eq.${org.id}`); // no leftovers for the next run of this check

@@ -26,6 +26,7 @@
 //   POST /v1/billing/checkout           a CREEM checkout link for the org's plan; POST /webhooks/creem sets orgs.plan_status
 //   POST /webhooks/keenable/{id}        a Keenable monitor's delivery: new pages for the org agent's triage (api/monitors.ts)
 //   GET  /v1/monitors                   the org's monitors: topics, the latest pages and what became of them, runs today
+//   PATCH /v1/monitors {paused?, topics?}  pause or resume them; set the topics (searches then keep them; [] hands them back)
 //   GET  /v1/agent/runs/{runId}         one of the org's agent runs: status, files written, open question, progress log
 //   POST /v1/agent/runs/{runId}/answer {question, text}   answer the run's open question (login, 2FA code, confirm)
 //   POST /v1/login, /v1/session/refresh  browser login: magic link → Supabase access token as the bearer
@@ -563,7 +564,29 @@ export async function route(req: IncomingMessage): Promise<Reply> {
   }
 
   // Keenable Monitors: what the org's watch is doing, for Settings (api/monitors.ts)
-  if (p === "/v1/monitors" && m === "GET") return [200, await monitors.view(org.id, org.plan_status)];
+  if (p === "/v1/monitors" && m === "GET") return [200, await monitors.view(org.id, org)];
+  // Pause or resume the watch; set the topics (search-terms.md, marked as the user's so searches keep them; [] hands them back)
+  if (p === "/v1/monitors" && m === "PATCH") {
+    const b = await json(req);
+    if (!("paused" in b) && !("topics" in b)) throw bad("invalid_request", "Send paused, topics or both.");
+    if ("paused" in b && typeof b.paused !== "boolean") throw bad("invalid_request", "paused must be true or false.");
+    if ("topics" in b) {
+      const topics = Array.isArray(b.topics) && b.topics.every((t: unknown) => typeof t === "string") ? (b.topics as string[]).map(monitors.cleanTopic) : [null];
+      if (topics.length > monitors.MAX_TOPICS || topics.some((t) => !t))
+        throw bad("invalid_request", `topics: up to ${monitors.MAX_TOPICS} sentences, 10 to 300 characters each.`, "Send [] to let the next search pick them.");
+      await serial(`${org.id}/search-terms.md`, async () => {
+        let md: string;
+        try { md = monitors.withTopics((await db.readFile(org.id, "search-terms.md")) ?? "# Search terms\n", [...new Set(topics as string[])]); }
+        catch { throw new ApiError(409, "terms_unreadable", "The front matter of search-terms.md does not parse.", "Fix or delete search-terms.md, then retry."); }
+        await db.writeFile(org.id, "search-terms.md", md);
+      });
+      log({ org: org.id, monitorTopics: topics.length });
+    }
+    if ("paused" in b) await monitors.setPaused(org.id, b.paused);
+    else await monitors.syncNow(org.id);
+    const [fresh] = await db.select("orgs", `id=eq.${org.id}&select=plan_status,monitors_paused_at`);
+    return [200, await monitors.view(org.id, fresh)];
+  }
 
   if (p === "/v1/keys" && m === "GET")
     return [200, { keys: await db.select("api_keys", `org_id=eq.${org.id}&revoked_at=is.null&select=id,prefix,created_at&order=created_at.desc`) }];

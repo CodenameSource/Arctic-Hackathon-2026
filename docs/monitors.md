@@ -18,6 +18,10 @@ A search finds what is open today. Monitors watch the web for what gets publishe
 ## In the app
 **Settings → monitors** (`app/src/components/Monitors.tsx`, from `GET /v1/monitors`) shows the org's watch: each topic and its state (watching, starting, paused, turning back on, stopping), the agent runs used out of the daily limit, and the last 30 pages found. Pages not yet checked are listed as waiting (or queued, when the daily limit is used up); checked pages are grouped by the agent's run, live while it works (polled, and on the live socket), then with its summary. A triage run in the Agent activity panel links here. The view carries no secrets and no Keenable ids.
 
+The card also lets the org steer it (`PATCH /v1/monitors`, applied at once, not at the next pass):
+- **Pause / Resume.** Paused (`orgs.monitors_paused_at`): its monitors are paused at Keenable, the hourly pass leaves them alone, and pages that still arrive wait. Resume: the monitors follow `search-terms.md` again and the waiting pages go to triage.
+- **Edit topics.** Up to 3 sentences, written into the front matter of `search-terms.md` with `monitors_by: user`. The search prompt keeps a list marked so; otherwise the agent may change its own topics at a search when the profile changed. Saving no topics removes both, and the next search picks topics again.
+
 ## Feature flag
 `KEENABLE_MONITORS`, read by the API on every pass. **On by default.** `0` (or `off`, `false`) turns it off. It is also off while `KEENABLE_API_KEY` is unset, so a server without a key behaves as before.
 

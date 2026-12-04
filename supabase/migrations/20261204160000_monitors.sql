@@ -33,3 +33,6 @@ create index monitor_hits_sent on monitor_hits (org_id, sent_at) where state = '
 -- No policies: only the secret key, which bypasses RLS, can reach these tables.
 alter table monitors enable row level security;
 alter table monitor_hits enable row level security;
+
+-- Paused by the org in Settings: its monitors are paused at Keenable and its pages wait. Null: on.
+alter table orgs add column monitors_paused_at timestamptz;
