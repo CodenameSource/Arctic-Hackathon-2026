@@ -1,6 +1,6 @@
 /* The company's documents: upload, arrange in folders, search. The agent reads them when it prepares a bid.
    Folders are paths like "Finance/2025"; "" is the top. Moving a document only changes its folder, never its file. */
-import { MoreHorizontal, Search } from "lucide-react"
+import { ChevronRight, MoreHorizontal, Search } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -24,6 +24,9 @@ const MAX_FILE = 20 * 1024 * 1024
 const ACCEPT = ".pdf,.docx,.xlsx,.png,.jpg,.jpeg,.md,.txt"
 // Drags inside the page carry what moves; files from the computer carry "Files".
 const DOC_DRAG = "application/x-crispy-document", FOLDER_DRAG = "application/x-crispy-folder"
+// Which folders are open in the tree, kept in the browser between visits.
+const OPEN_KEY = "ct.documents.open"
+const readOpen = () => { try { return new Set<string>(JSON.parse(localStorage.getItem(OPEN_KEY) ?? "[]")) } catch { return new Set<string>() } }
 
 const within = (folder: string, root: string) => !root || folder === root || folder.startsWith(`${root}/`)
 const base = (folder: string) => folder.slice(folder.lastIndexOf("/") + 1)
@@ -54,7 +57,8 @@ const matches = (d: Doc, q: string) => {
 export default function Documents() {
   const { reload } = useStore()
   const [list, setList] = useState<Listing | null>(null)
-  const [picked, setFolder] = useState("")
+  const [picked, setPicked] = useState("")
+  const [expanded, setExpanded] = useState(readOpen)
   const [q, setQ] = useState("")
   const [ask, setAsk] = useState<Ask | null>(null)
   const [uploading, setUploading] = useState(0)
@@ -68,6 +72,15 @@ export default function Documents() {
   useEffect(() => { void load() }, [load])
   // A folder that was renamed or deleted elsewhere: back to the top.
   const folder = list?.folders.includes(picked) ? picked : ""
+
+  const saveOpen = (next: Set<string>) => { setExpanded(next); localStorage.setItem(OPEN_KEY, JSON.stringify([...next])) }
+  const toggle = (f: string) => { const next = new Set(expanded); if (!next.delete(f)) next.add(f); saveOpen(next) }
+  /** Going into a folder opens it and the folders above it, so it shows in the tree. */
+  const setFolder = (f: string) => {
+    setPicked(f)
+    const path = f ? f.split("/").map((_, i, a) => a.slice(0, i + 1).join("/")) : []
+    if (path.some((p) => !expanded.has(p))) saveOpen(new Set([...expanded, ...path]))
+  }
 
   /** Runs a change, then reads the list again; the store too, since onboarding counts documents. */
   const change = async (run: () => Promise<unknown>, done?: string) => {
@@ -152,6 +165,9 @@ export default function Documents() {
   const shown = list.documents.filter((d) => searching ? matches(d, q) : d.folder === folder).sort((a, b) => a.name.localeCompare(b.name))
   const subfolders = searching ? [] : list.folders.filter((f) => parent(f) === folder)
   const count = (f: string) => list.documents.filter((d) => within(d.folder, f)).length
+  const hasSubfolders = (f: string) => list.folders.some((x) => parent(x) === f)
+  // A folder shows when every folder above it is open.
+  const visible = (f: string) => { for (let p = parent(f); p; p = parent(p)) if (!expanded.has(p)) return false; return true }
   const crumbs = folder ? folder.split("/") : []
 
   return (
@@ -173,14 +189,19 @@ export default function Documents() {
         <Win title="folders" action={<button className="td-win-action" onClick={() => newFolder()}>New folder</button>}>
           <ul className="ap-tree">
             <li>
-              <button type="button" aria-current={!searching && folder === "" ? "true" : undefined} className={dropOn === "" ? "is-drop" : undefined}
+              <button type="button" aria-current={!searching && folder === "" ? "true" : undefined} className={dropOn === "" ? "ap-tree-item is-drop" : "ap-tree-item"}
                 onClick={() => { setFolder(""); setQ("") }} {...dropProps("")}>
                 <Px icon="folder" size={16} /><span>Documents</span><small>{list.documents.length}</small>
               </button>
             </li>
-            {list.folders.map((f) => (
-              <li key={f} style={{ paddingLeft: f.split("/").length * 14 }}>
-                <button type="button" draggable aria-current={!searching && folder === f ? "true" : undefined} className={dropOn === f ? "is-drop" : undefined}
+            {list.folders.filter(visible).map((f) => (
+              <li key={f} style={{ paddingLeft: (f.split("/").length - 1) * 16 }}>
+                {hasSubfolders(f)
+                  ? <button type="button" className="ap-tree-toggle" aria-expanded={expanded.has(f)} aria-label={`${expanded.has(f) ? "Close" : "Open"} ${base(f)}`} onClick={() => toggle(f)}>
+                      <ChevronRight size={14} />
+                    </button>
+                  : <span className="ap-tree-toggle" aria-hidden />}
+                <button type="button" draggable aria-current={!searching && folder === f ? "true" : undefined} className={dropOn === f ? "ap-tree-item is-drop" : "ap-tree-item"}
                   onClick={() => { setFolder(f); setQ("") }} onDragStart={(e) => e.dataTransfer.setData(FOLDER_DRAG, f)} {...dropProps(f)}>
                   <Px icon="folder" size={16} /><span>{base(f)}</span><small>{count(f) || ""}</small>
                 </button>

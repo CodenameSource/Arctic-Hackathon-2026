@@ -24,7 +24,7 @@ Run the fixtures from the repository root with `node --test app/test/*.test.ts`.
 | `#/tenders/{id}` | one tender: requirements, apply, people, source |
 | `#/tenders/{id}/application` | the application: method, language, documents in order; read, approve or ask for changes per draft; once approved, the agent submits with you answering it live, or you submit with the guide and the receipt |
 | `#/deals` | Kanban: preparing, submitted, won, lost; "Agent needs you" when a submit run waits |
-| `#/documents` | the deal room: upload (button or drop), folders the user arranges (tree, drag a document or folder onto another), search by name, kind or folder; rename, move, change kind, delete |
+| `#/documents` | the deal room: upload (button or drop), folders the user arranges (a collapsible tree that remembers what is open; drag a document or folder onto another), search by name, kind or folder; rename, move, change kind, delete |
 | `#/profile` | company profile as markdown files, search terms |
 | `#/settings` | plan (the org's CREEM status), WhatsApp (open chat or scan QR; `VITE_WHATSAPP_NUMBER`), API keys |
 
