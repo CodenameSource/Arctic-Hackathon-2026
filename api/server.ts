@@ -5,7 +5,10 @@
 //   GET  /v1/onboarding                 status from profile.md + documents
 //   PUT  /v1/profile/sections/{id}      one `## <id>` block of profile.md, revision-checked
 //   PUT|DELETE /v1/profile/picture      the company's picture in the app: PNG, JPEG or WebP, up to 2 MB
-//   POST /v1/documents                  multipart file + kind, Idempotency-Key
+//   POST /v1/documents                  multipart file + kind (+ folder), Idempotency-Key
+//   GET  /v1/documents?q=&folder=       the org's documents and folders, searched by name, kind and folder
+//   GET|PATCH|DELETE /v1/documents/{id} one document (GET adds a download url); PATCH {name?, folder?, kind?}
+//   POST|PATCH|DELETE /v1/documents/folders   create {path}, rename or move {from, to}, delete ?path= (empty only)
 //   POST /v1/whatsapp                   one-time wa.me link; the phone that sends it chats with this org's agent
 //   DELETE /v1/whatsapp                 unlink the phone
 //   POST /internal/whatsapp             bridge only (INTERNAL_API_KEY): phone + text → org, linking on "link <code>"
@@ -173,6 +176,49 @@ async function orgStatus(org: Org) {
   const s = status(md ?? "", docs as { id: string; kind: string; name: string }[], !!org.claimed_at);
   if (s.complete && !org.search_started_at) onComplete(org).catch((e) => log({ org: org.id, onComplete: String(e) }));
   return { ...s, whatsapp: org.whatsapp ?? null };
+}
+
+// ── documents ── A folder is a path of names ("Finance/2025") on the document row; '' is the root. The file stays at
+// documents/<id>/<filename> whatever its folder, so agents and deals that point at it keep working after a move.
+type Doc = { id: string; name: string; kind: string; folder: string; size: number | null; path: string; created_at: string };
+const DOC = "id,name,kind,folder,size,path,created_at";
+const MAX_DEPTH = 6;
+
+/** A folder path from the user, tidied (trimmed names, no empty ones); throws if it can't be one. */
+function folderOf(raw: unknown): string {
+  if (raw === undefined || raw === null) return "";
+  if (typeof raw !== "string") throw bad("invalid_folder", "folder must be a path like Finance/2025.");
+  const parts = raw.split("/").map((s) => s.trim().replace(/\s+/g, " ")).filter(Boolean);
+  if (parts.length > MAX_DEPTH || parts.some((s) => s.length > 60 || s === "." || s === ".." || /[\x00-\x1f\x7f\\]/.test(s)))
+    throw bad("invalid_folder", `Bad folder: ${raw}`, `Up to ${MAX_DEPTH} folder names of up to 60 characters, separated by /.`);
+  return parts.join("/");
+}
+const within = (folder: string, root: string) => folder === root || folder.startsWith(`${root}/`);
+const withParents = (folder: string) => folder ? folder.split("/").map((_, i, a) => a.slice(0, i + 1).join("/")) : [];
+/** A file name safe to store and show; the extension is kept. */
+const cleanName = (raw: string) => raw.replace(/^.*[\\/]/, "").replace(/[^\p{L}\p{N}._ ()-]+/gu, "_").replace(/^\.+/, "").slice(-120) || "file";
+
+async function savedFolders(org: Org): Promise<string[]> {
+  const [row] = await db.select("orgs", `id=eq.${org.id}&select=document_folders`);
+  return row?.document_folders ?? [];
+}
+/** Folder changes read and write one list on the org: one at a time per org. */
+const editFolders = <T>(org: Org, fn: (folders: string[]) => Promise<T>) => serial(`${org.id}/folders`, async () => fn(await savedFolders(org)));
+const setFolders = (org: Org, folders: string[]) => db.update("orgs", `id=eq.${org.id}`, { document_folders: [...new Set(folders)].sort((a, b) => a.localeCompare(b)) });
+/** Keeps a folder (and the ones above it) once a document lands in it, so it outlives its last document. */
+const keepFolder = (org: Org, folder: string) => !folder ? Promise.resolve() : editFolders(org, async (have) => {
+  if (withParents(folder).some((f) => !have.includes(f))) await setFolders(org, [...have, ...withParents(folder)]);
+});
+
+async function documentsOf(org: Org) {
+  const [docs, saved] = await Promise.all([db.select("documents", `org_id=eq.${org.id}&select=${DOC}&order=created_at`) as Promise<Doc[]>, savedFolders(org)]);
+  const folders = [...new Set([...saved, ...docs.flatMap((d) => withParents(d.folder))])].sort((a, b) => a.localeCompare(b));
+  return { docs, folders };
+}
+async function documentById(org: Org, raw: string): Promise<Doc> {
+  const [doc] = UUID.test(raw) ? await db.select("documents", `org_id=eq.${org.id}&id=eq.${raw}&select=${DOC}`) : [];
+  if (!doc) throw new ApiError(404, "not_found", `No document ${raw}.`, "GET /v1/documents to list them.");
+  return doc as Doc;
 }
 
 /** The image type from its first bytes. SVG is refused: opened directly from storage, it could run script. */
@@ -684,7 +730,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
   if (m === "POST" && p === "/v1/documents") {
     const idem = String(req.headers["idempotency-key"] ?? "").slice(0, 200) || null;
     if (idem) {
-      const [seen] = await db.select("documents", `org_id=eq.${org.id}&idempotency_key=eq.${db.q(idem)}&select=id,path,kind`);
+      const [seen] = await db.select("documents", `org_id=eq.${org.id}&idempotency_key=eq.${db.q(idem)}&select=id,path,kind,folder`);
       if (seen) return [200, seen];
     }
     const type = req.headers["content-type"] ?? "";
@@ -692,18 +738,106 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     const raw = await body(req, MAX_FILE + 64_000);
     let form: FormData;
     try { form = await new Response(raw, { headers: { "content-type": type } }).formData(); } catch { throw bad("invalid_request", "Bad multipart body."); }
-    const file = form.get("file"), kind = String(form.get("kind") ?? "other");
+    const file = form.get("file"), kind = String(form.get("kind") ?? "other"), folder = folderOf(form.get("folder") ?? "");
     if (!(file instanceof File)) throw bad("invalid_request", "Field file is required.");
     if (!KINDS.includes(kind)) throw bad("invalid_request", `kind must be one of ${KINDS.join(", ")}.`);
-    const name = file.name.replace(/^.*[\\/]/, "").replace(/[^\p{L}\p{N}._ ()-]+/gu, "_").replace(/^\.+/, "").slice(-120) || "file";
+    const name = cleanName(file.name);
     const ext = extname(name).toLowerCase();
     if (!TYPES[ext]) throw new ApiError(415, "unsupported_type", `${ext || "No extension"}: not allowed.`, "Send PDF, DOCX, XLSX, PNG, JPG, MD or TXT.");
     if (file.size > MAX_FILE) throw new ApiError(413, "too_large", "Files up to 20 MB.");
     const id = randomUUID(), path = `documents/${id}/${name}`;
     await db.writeFile(org.id, path, file, TYPES[ext]);
-    await db.insert("documents", { id, org_id: org.id, path, kind, name, size: file.size, idempotency_key: idem });
-    log({ org: org.id, document: path, kind });
-    return [201, { id, path, kind }];
+    await db.insert("documents", { id, org_id: org.id, path, kind, name, folder, size: file.size, idempotency_key: idem });
+    await keepFolder(org, folder);
+    log({ org: org.id, document: path, kind, folder });
+    return [201, { id, path, kind, folder }];
+  }
+
+  // Without q: the documents in `folder` (all of them without it). With q: every word must match a document's name, kind
+  // or folder; `folder` then narrows the search to that folder and the ones inside it.
+  if (m === "GET" && p === "/v1/documents") {
+    const { docs, folders } = await documentsOf(org);
+    const folder = url.searchParams.has("folder") ? folderOf(url.searchParams.get("folder")) : null;
+    const words = (url.searchParams.get("q") ?? "").toLowerCase().split(/\s+/).filter(Boolean).slice(0, 10);
+    const found = docs.filter((d) => {
+      if (folder !== null && !(words.length ? within(d.folder, folder) || !folder : d.folder === folder)) return false;
+      const text = `${d.name} ${d.kind.replace(/_/g, " ")} ${d.folder}`.toLowerCase();
+      return words.every((w) => text.includes(w));
+    });
+    return [200, { folders, documents: found }];
+  }
+
+  if (p === "/v1/documents/folders") {
+    if (m === "POST") {
+      const path = folderOf((await json(req)).path);
+      if (!path) throw bad("invalid_folder", "path is the new folder, like Finance/2025.");
+      await keepFolder(org, path);
+      log({ org: org.id, folder: path, created: true });
+      return [201, { folder: path, folders: (await documentsOf(org)).folders }];
+    }
+    // Rename or move: the folder, the folders inside it and their documents all go to `to`.
+    if (m === "PATCH") {
+      const b = await json(req), from = folderOf(b.from), to = folderOf(b.to);
+      if (!from || !to) throw bad("invalid_folder", "Send from and to, both folder paths.");
+      if (within(to, from) && to !== from) throw bad("invalid_folder", "A folder can't move inside itself.");
+      return editFolders(org, async (saved): Promise<Reply> => {
+        const { docs, folders } = await documentsOf(org);
+        if (!folders.includes(from)) throw new ApiError(404, "not_found", `No folder ${from}.`, "GET /v1/documents to list folders.");
+        if (to === from) return [200, { folders }];
+        if (folders.includes(to)) throw new ApiError(409, "folder_exists", `${to} already exists.`, "Pick another name, or move the documents one by one.");
+        const moved = (f: string) => within(f, from) ? to + f.slice(from.length) : f;
+        for (const d of docs.filter((d) => within(d.folder, from)))
+          await db.update("documents", `org_id=eq.${org.id}&id=eq.${d.id}`, { folder: moved(d.folder) });
+        await setFolders(org, [...saved.map(moved), ...withParents(to)]);
+        log({ org: org.id, folder: from, to });
+        return [200, { folders: (await documentsOf(org)).folders }];
+      });
+    }
+    if (m === "DELETE") {
+      const path = folderOf(url.searchParams.get("path"));
+      if (!path) throw bad("invalid_folder", "path is the folder to delete.");
+      return editFolders(org, async (saved): Promise<Reply> => {
+        const { docs, folders } = await documentsOf(org);
+        if (!folders.includes(path)) throw new ApiError(404, "not_found", `No folder ${path}.`, "GET /v1/documents to list folders.");
+        const inside = docs.filter((d) => within(d.folder, path)).length;
+        if (inside) throw new ApiError(409, "folder_not_empty", `${path} holds ${inside} document${inside === 1 ? "" : "s"}.`, "Move or delete them first.");
+        await setFolders(org, saved.filter((f) => !within(f, path)));
+        log({ org: org.id, folder: path, deleted: true });
+        return [204, ""];
+      });
+    }
+  }
+
+  const docId = p.match(/^\/v1\/documents\/([^/]+)$/);
+  if (docId && m === "GET") {
+    const doc = await documentById(org, docId[1]);
+    return [200, { ...doc, url: await db.signedUrl(org.id, doc.path) ?? null }];
+  }
+  if (docId && m === "PATCH") {
+    const doc = await documentById(org, docId[1]), b = await json(req), change: Record<string, string> = {};
+    if ("name" in b) {
+      const name = typeof b.name === "string" ? cleanName(b.name.trim()) : "";
+      if (extname(name).toLowerCase() !== extname(doc.name).toLowerCase())
+        throw bad("invalid_request", `name must keep the extension ${extname(doc.name)}.`);
+      change.name = name;
+    }
+    if ("folder" in b) change.folder = folderOf(b.folder);
+    if ("kind" in b) {
+      if (!KINDS.includes(String(b.kind))) throw bad("invalid_request", `kind must be one of ${KINDS.join(", ")}.`);
+      change.kind = String(b.kind);
+    }
+    if (!Object.keys(change).length) throw bad("invalid_request", "Send name, folder, kind or several.");
+    await db.update("documents", `org_id=eq.${org.id}&id=eq.${doc.id}`, change);
+    if (change.folder) await keepFolder(org, change.folder);
+    log({ org: org.id, document: doc.id, changed: Object.keys(change) });
+    return [200, { ...doc, ...change }];
+  }
+  if (docId && m === "DELETE") {
+    const doc = await documentById(org, docId[1]);
+    await db.deleteFile(org.id, doc.path);
+    await db.remove("documents", `org_id=eq.${org.id}&id=eq.${doc.id}`);
+    log({ org: org.id, deleted: doc.path });
+    return [204, ""];
   }
 
   if (m === "GET" && p === "/v1/files") {

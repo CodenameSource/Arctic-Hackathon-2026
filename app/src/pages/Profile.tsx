@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { api } from "../api"
 import { Md } from "../components/Md"
 import { OrgMark } from "../components/OrgMark"
-import { Meter, Px, Sq, Win } from "../ds"
+import { Meter, Sq, Win } from "../ds"
 import { useStore } from "../store"
 
 /** profile.md → section id → markdown (the API's format: one `## <id>` block per section). */
@@ -139,17 +139,6 @@ export default function Profile() {
           {terms ? <Md text={terms.replace(/^# .*\n/, "")} /> : <p className="td-muted !text-[14px]">{terms === null ? "Loading…" : "The agent writes these on its first search."}</p>}
         </Win>
 
-        <Win title="documents" status="Your agent uploads these. Nothing leaves without your OK." className="ap-span-2">
-          <ul className="ap-list">
-            {me.documents.map((d) => (
-              <li key={d.id}>
-                <span className="inline-flex items-center gap-3"><Px icon="doc" size={16} /><code className="text-[13px]">{d.name}</code></span>
-                <span className="td-label">{d.kind.replace(/_/g, " ")}</span>
-              </li>
-            ))}
-            {me.documents.length === 0 && <li><span className="td-muted !text-[14px]">No documents yet. Certificates, annual reports and register extracts help with requirements.</span></li>}
-          </ul>
-        </Win>
       </section>
     </>
   )

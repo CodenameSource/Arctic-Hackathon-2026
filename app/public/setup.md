@@ -50,7 +50,7 @@ For `contracts`, if the user confirms a complete list of countries to search exc
 
 Check: the section shows `done` in the status.
 
-**4. Upload documents.** Certificates, last annual report, trade register extract, insurance, reference letters. Ask before each upload. `kind`: `certificate`, `annual_report`, `register_extract`, `insurance`, `reference_letter` or `other`.
+**4. Upload documents.** Certificates, last annual report, trade register extract, insurance, reference letters. Ask before each upload. `kind`: `certificate`, `annual_report`, `register_extract`, `insurance`, `reference_letter` or `other`. Optional `folder`, a path like `-F folder=Finance/2025`, if your user keeps their documents in folders; `GET /v1/documents` lists the folders that exist.
 ```sh
 curl -s -X POST -H "Authorization: Bearer $(cat ~/.config/crispy-tenders/key)" \
   -H "Idempotency-Key: $(uuidgen)" \

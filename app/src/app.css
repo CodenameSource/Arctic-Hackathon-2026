@@ -407,3 +407,32 @@
 .ap-need-tag { padding: 4px 8px; font-family: var(--ds-mono); font-size: 11px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; background: var(--electric); color: #fff; }
 .ap-need-tag.is-later { background: var(--g1); color: var(--ink); }
 .ap-need-done { display: flex; align-items: baseline; gap: 10px; }
+
+/* documents */
+.ap-library { display: grid; gap: 32px; grid-template-columns: 1fr; align-items: start; }
+@media (width >= 900px) { .ap-library { grid-template-columns: 260px minmax(0, 1fr); } }
+.ap-doc-search { display: flex; align-items: center; gap: 8px; width: min(100%, 360px); padding: 0 10px; border: 1px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); background: #fff; }
+.ap-doc-search:focus-within { box-shadow: 3px 3px 0 var(--electric); }
+.ap-doc-search input { height: 40px; border: 0; border-radius: 0; padding: 0; box-shadow: none !important; outline: none !important; }
+.ap-tree { display: grid; gap: 2px; margin: -8px -12px; }
+.ap-tree li { display: flex; align-items: center; gap: 2px; }
+.ap-tree li > button:first-child { display: flex; flex: 1; min-width: 0; align-items: center; gap: 8px; padding: 6px 8px; font-size: 14px; text-align: left; cursor: pointer; }
+.ap-tree li > button:first-child span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-tree small { font-family: var(--ds-mono); font-size: 11px; color: var(--g2); }
+.ap-tree li > button:first-child:hover { background: var(--hl-2); }
+.ap-tree [aria-current] { background: var(--hl); box-shadow: inset 3px 0 0 var(--ink); }
+.ap-tree .td-icon-btn { opacity: 0; }
+.ap-tree li:hover .td-icon-btn, .ap-tree .td-icon-btn[aria-expanded="true"], .ap-tree .td-icon-btn:focus-visible { opacity: 1; }
+.ap-library .is-drop { outline: 2px dashed var(--electric); outline-offset: -2px; background: var(--hl-2); }
+.ap-drop.is-drop { outline-offset: 4px; background: transparent; }
+.ap-doc-name { display: flex; flex: 1; min-width: 0; align-items: center; gap: 12px; text-align: left; cursor: pointer; }
+.ap-doc-name > span { min-width: 0; }
+.ap-doc-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-doc-name:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.ap-list li[draggable] { cursor: grab; }
+.ap-doc-crumbs button { cursor: pointer; }
+.ap-doc-crumbs button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.ap-list li.ap-doc-empty { justify-content: center; }
+.ap-doc-empty button { display: grid; justify-items: center; gap: 6px; width: 100%; padding: 32px 16px; border: 1px dashed var(--g2); text-align: center; cursor: pointer; }
+.ap-doc-empty button:hover { border-color: var(--ink); background: var(--hl-2); }
+.ap-doc-empty small { max-width: 44ch; }

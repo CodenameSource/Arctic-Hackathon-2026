@@ -24,7 +24,14 @@ Three human touches. Nothing waits on email: the link can be opened any time wit
 | `PATCH /v1/org {name?, website?}` | `200 {org, next}`: renames the company or changes its website (`null` clears it), same rules as signup. The email stays: it is the login |
 | `PUT /v1/profile/picture` body: the image | `200 {picture}`: the company's picture in the app, PNG, JPEG or WebP up to 2 MB (`415 unsupported_type`, `413 too_large`). Replaces the last one |
 | `DELETE /v1/profile/picture` | `204`; the app shows the name's first letter again |
-| `POST /v1/documents` multipart `file`, `kind` + `Idempotency-Key` | `201 {id, path, kind}`; same key again: `200`, same document |
+| `POST /v1/documents` multipart `file`, `kind`, optional `folder` + `Idempotency-Key` | `201 {id, path, kind, folder}`; same key again: `200`, same document. `folder` is a path like `Finance/2025`, created if new; none: the top |
+| `GET /v1/documents?q=&folder=` | `200 {folders, documents: [{id, name, kind, folder, size, path, created_at}]}`. Without `q`: the documents in `folder` (all without it). With `q`: every word matches the name, kind or folder; `folder` narrows the search to it and its subfolders |
+| `GET /v1/documents/{id}` | `200` the document plus `url`, a download link valid 10 minutes |
+| `PATCH /v1/documents/{id} {name?, folder?, kind?}` | `200` the document. `name` keeps its extension; the file itself stays at `path` |
+| `DELETE /v1/documents/{id}` | `204`: the file and its row |
+| `POST /v1/documents/folders {path}` | `201 {folder, folders}`: an empty folder, and the folders above it |
+| `PATCH /v1/documents/folders {from, to}` | `200 {folders}`: renames or moves a folder with its subfolders and documents. `409 folder_exists`, `404` for an unknown `from` |
+| `DELETE /v1/documents/folders?path=` | `204`: empty folders only, else `409 folder_not_empty` |
 | `POST /v1/whatsapp` | `201 {link, expires_at, whatsapp, message_for_user, next}`: a `wa.me` link with a one-time code, valid 15 minutes |
 | `DELETE /v1/whatsapp` | `200 {whatsapp: null}` |
 | `POST /v1/search` | `202 {search, next}`: searches again with the current profile, e.g. after a section changed. `409 search_running` while a search is starting or running, `409 profile_incomplete`, `402 payment_required` once the org has a tender and no plan, `503 agent_offline` |
@@ -33,6 +40,8 @@ Three human touches. Nothing waits on email: the link can be opened any time wit
 **WhatsApp:** the phone that sends `link <code>` to our number is linked to the org (`orgs.whatsapp`), so nobody can claim a number they don't hold. One phone, one org: a new link moves it. The status shows `whatsapp`. The bridge asks `POST /internal/whatsapp {phone, text}` with `INTERNAL_API_KEY` → `{org, name, linked}`, or `404 not_linked`.
 
 **Picture:** optional. The file goes to the org folder under `picture/` with a new name each time, and `orgs.picture` points at it. The status carries `org.picture`: a signed link valid a day, the same one until it is changed, or `null`, and then the app shows the first letter of the name. The org agent sets it with `set_profile_picture` from a public image URL, when the user asks.
+
+**Documents:** the app's Documents tab uploads, arranges and searches them with the calls above. A folder lives on the document's row (`documents.folder`) and in the org's folder list (`orgs.document_folders`, which keeps empty folders); the file stays at `documents/<id>/<filename>` whatever its folder, so moving or renaming never breaks a deal or the agent's links to it.
 
 Sections are written into the org's `profile.md` as `## <id>` blocks (headings inside start at `###`; resending identical content is a no-op); documents follow [storage.md](storage.md).
 
