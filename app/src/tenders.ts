@@ -35,11 +35,14 @@ const num = (v: unknown) => typeof v === "number" && Number.isFinite(v) ? v : nu
 
 /** The `odds` block; a partial one keeps what it has, an empty or missing one is undefined. */
 function odds(o: any): Odds | undefined {
-  if (!o || typeof o !== "object") return undefined
-  const r: Odds = { basis: text(o.basis) ?? "", awards: num(o.awards), bidders: num(o.bidders), smeWins: num(o.smeWins), incumbent: text(o.incumbent) ?? null,
-    notes: list<unknown>(o.notes).map(line), file: /^buyers\/[^/]+\.md$/.test(o.file) ? o.file : undefined }
+  if (!o || typeof o !== "object" || Array.isArray(o)) return undefined
+  const awards = num(o.awards)
+  const r: Odds = { basis: typeof o.basis === "string" ? o.basis.trim() : "",
+    awards: awards != null && Number.isInteger(awards) && awards >= 0 ? awards : null,
+    bidders: num(o.bidders), smeWins: num(o.smeWins), incumbent: text(o.incumbent) ?? null,
+    notes: list<unknown>(o.notes).map(line), file: typeof o.file === "string" && /^buyers\/[^/]+\.md$/.test(o.file) ? o.file : undefined }
   if (!r.basis && [r.awards, r.bidders, r.smeWins, r.incumbent].every((x) => x == null) && !r.notes!.length && !r.file) return undefined
-  r.basis ||= r.awards != null ? `${r.awards} past award${r.awards === 1 ? "" : "s"} of this buyer` : "Past awards of this buyer"
+  r.basis ||= r.awards ? `${r.awards} past award${r.awards === 1 ? "" : "s"} of this buyer` : "Buyer award history"
   return r
 }
 
@@ -66,16 +69,24 @@ function parseRequirement(id: string, r: Req, files: readonly string[]): Req {
   }
 }
 
+export function chanceBasis(t: Tender): string {
+  return t.odds?.awards ? t.odds.basis : "No documented buyer awards"
+}
+
 /** The agent's front matter (agent/prompts.ts), with defaults for anything it left out. A file without front matter yet: null. */
 export function parseTender(id: string, md: string, files: readonly string[] = []): Tender | null {
   const { f } = frontMatter(md)
   if (!f || !f.title) return null
+  const evidence = odds(f.odds)
+  const chance = typeof f.chance === "string" && f.chance.trim() ? Number(f.chance) : num(f.chance)
   return {
     id, title: String(f.title), titleOriginal: text(f.titleOriginal), buyer: text(f.buyer) ?? "Buyer unknown", country: text(f.country) ?? "",
     market: (text(f.market) ?? "eu") as MarketId, type: text(f.type) ?? "Services",
     value: typeof f.value === "number" ? f.value : null, currency: /^[A-Z]{3}$/.test(f.currency) ? f.currency : "EUR", valueNote: text(f.valueNote),
     deadline: f.deadline instanceof Date ? f.deadline.toISOString().slice(0, 10) : String(f.deadline ?? ""), deadlineNote: text(f.deadlineNote),
-    fit: Number(f.fit) || 0, chance: Number(f.chance) || 0, odds: odds(f.odds), effort: text(f.effort) ?? "—",
+    fit: Number(f.fit) || 0, effort: text(f.effort) ?? "—",
+    chance: evidence?.awards && chance != null && chance >= 0 && chance <= 100 ? chance : null,
+    odds: evidence,
     source: { name: text(f.source?.name) ?? "Notice", url: text(f.source?.url) ?? "" },
     why: list<unknown>(f.why).map(line),
     reqs: list<Req>(f.reqs).map((r) => parseRequirement(id, r, files)),

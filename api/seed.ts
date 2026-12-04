@@ -15,7 +15,7 @@ const TENDERS = [
   {
     id: "chemnitz", title: "AI inference service with an OpenAI-compatible API", buyer: "City of Chemnitz", country: "DE", market: "de", type: "Services",
     value: null, currency: "EUR", valueNote: "Not stated", deadline: "2026-12-18", fit: 5, chance: 62,
-    odds: { basis: "4 IT service awards on TED, 2022 to 2026", awards: 4, bidders: 3, smeWins: 2, incumbent: "Example Rechenzentrum GmbH",
+    odds: { basis: "Demo data: 4 IT service awards, 2022 to 2026", awards: 4, bidders: 3, smeWins: 2, incumbent: "Example Rechenzentrum GmbH",
       notes: ["Awarded on price in 3 of 4", "Never renewed a supplier without a new tender"], file: "buyers/city-of-chemnitz.md" },
     effort: "1 day + partner", source: { ...ted("800874-2026"), documents: "https://www.evergabe.de/unterlagen/3484646" },
     why: ["Exactly your product: managed inference endpoints", "German data centre and C5 attestation", "Pure service contract: no hardware to deliver"],
@@ -36,7 +36,7 @@ const TENDERS = [
   },
   {
     id: "empire", title: "AI system of up to 5 MW, Gamma phase (RFI)", buyer: "Empire AI Consortium, University at Buffalo", country: "US", market: "us", type: "RFI",
-    value: 160_000_000, currency: "USD", valueNote: "Gamma and Delta, estimated", deadline: "2026-12-04", deadlineNote: "16:00 ET", fit: 4, chance: 40, effort: "1 week",
+    value: 160_000_000, currency: "USD", valueNote: "Gamma and Delta, estimated", deadline: "2026-12-04", deadlineNote: "16:00 ET", fit: 4, effort: "1 week",
     source: { name: "RFI 2140363", url: "https://app.govly.com/public/opportunities/17302292" },
     why: ["Asks whether to run the system as a managed service", "No pre-qualification for the RFI", "RFP follows around 15 January"],
     reqs: [
@@ -52,7 +52,7 @@ const TENDERS = [
   },
   {
     id: "uk-dps", title: "AI dynamic purchasing system (RM6200)", buyer: "Government Commercial Agency", country: "UK", market: "uk", type: "Services",
-    value: null, currency: "GBP", valueNote: "Call-offs vary", deadline: "2029-02-23", deadlineNote: "Join any time", fit: 4, chance: 55, effort: "5 h",
+    value: null, currency: "GBP", valueNote: "Call-offs vary", deadline: "2029-02-23", deadlineNote: "Join any time", fit: 4, effort: "5 h",
     source: { name: "GCA RM6200", url: "https://www.gca.gov.uk/agreements/RM6200" },
     why: ["UK public bodies buy managed AI and model hosting here", "Join once, then bid on call-offs", "No UK entity required"],
     reqs: [
@@ -65,7 +65,7 @@ const TENDERS = [
   {
     id: "gigafactory", title: "AI Gigafactories, lot 2: large-scale", buyer: "EuroHPC Joint Undertaking", country: "EU", market: "eu", type: "Services",
     value: 6_000_000_000, currency: "EUR", valueNote: "3 consortia", deadline: "2026-12-30", deadlineNote: "17:00 CET", fit: 5, chance: 30,
-    odds: { basis: "2 system awards on TED, 2024 to 2025", awards: 2, bidders: 3, smeWins: 0, incumbent: null,
+    odds: { basis: "Demo data: 2 system awards, 2024 to 2025", awards: 2, bidders: 3, smeWins: 0, incumbent: null,
       notes: ["Large systems went to vendor consortia, never one company", "Scored 60% on quality, 40% on price"], file: "buyers/eurohpc-joint-undertaking.md" },
     effort: "Consortium",
     source: ted("821175-2026"),
@@ -82,7 +82,7 @@ const TENDERS = [
   },
   {
     id: "swiss-cloud", title: "Swiss Government Cloud, lot 2: public cloud with data in Switzerland", buyer: "Federal Office of Information Technology (BIT)", country: "CH", market: "ch", type: "Services",
-    value: 2_000_000_000, currency: "CHF", valueNote: "2 winners, up to 14 years", deadline: "2026-12-18", deadlineNote: "Request to participate", fit: 3, chance: 18, effort: "Partner",
+    value: 2_000_000_000, currency: "CHF", valueNote: "2 winners, up to 14 years", deadline: "2026-12-18", deadlineNote: "Request to participate", fit: 3, effort: "Partner",
     source: { name: "simap 45894", url: "https://www.simap.ch/de/project-detail/aa3343da-5b3c-4a84-abc2-4e8081a639e3" },
     why: ["Sovereign public cloud is your core offer", "Two winners for lot 2", "Blocked only by data residency"],
     reqs: [
@@ -95,7 +95,7 @@ const TENDERS = [
   },
   {
     id: "volucap", title: "Volumetric 3D and 4D data processing (framework)", buyer: "Volucap GmbH", country: "DE", market: "de", type: "Services",
-    value: 2_000_000, currency: "EUR", deadline: "2026-12-10", fit: 2, chance: 8, effort: "Partner", source: ted("772504-2026"),
+    value: 2_000_000, currency: "EUR", deadline: "2026-12-10", fit: 2, effort: "Partner", source: ted("772504-2026"),
     why: ["Scored partly on a GPU day rate", "Core work is volumetric video, not compute"],
     reqs: [
       { name: "GPU infrastructure for high-end processing", state: "met", note: "Your H100 clusters" },
@@ -107,7 +107,7 @@ const TENDERS = [
   },
   {
     id: "dmi", title: "GPU computing for AI weather and climate models", buyer: "Danish Meteorological Institute", country: "DK", market: "nordics", type: "Services",
-    value: 10_000_000, currency: "DKK", valueNote: "4 years + 2 × 12 months", deadline: "2026-09-25", fit: 5, chance: 0, effort: "—", source: ted("627881-2026"),
+    value: 10_000_000, currency: "DKK", valueNote: "4 years + 2 × 12 months", deadline: "2026-09-25", fit: 5, effort: "—", source: ted("627881-2026"),
     why: ["Exact fit: GPU compute as a service", "Closed before you joined"],
     reqs: [
       { name: "Equity of DKK 250M or more", state: "likely", note: "Check against your last annual report" },
