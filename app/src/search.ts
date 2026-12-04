@@ -7,8 +7,6 @@ export type AgentState = {
   color: string
   /** Blink and show work in progress. */
   working: boolean
-  /** The search is done: the tender count can stand in for the line. */
-  ok: boolean
   /** The empty tender list, when there are no tenders yet. */
   empty: { title: string; text: string }
 }
@@ -19,31 +17,31 @@ const ORANGE = "#f25410", INK = "#000114"
 export function agentState(me: Onboarding, tenders: number): AgentState {
   const s = me.search
   if (!me.complete) return {
-    line: "Waiting for your profile", color: ORANGE, working: false, ok: false,
+    line: "Waiting for your profile", color: ORANGE, working: false,
     empty: { title: "Your agent is still filling your profile", text: `${me.progress.done} of ${me.progress.required} sections done. The search starts when the profile is complete.` },
   }
   if (s?.state === "offline") return {
-    line: "Agent not connected", color: ORANGE, working: false, ok: false,
+    line: "Agent not connected", color: ORANGE, working: false,
     empty: { title: "Your search hasn't started", text: "Your profile is complete. The search starts as soon as the agent is connected." },
   }
   if (s?.state === "unreachable") return {
-    line: "Agent not answering", color: ORANGE, working: false, ok: false,
+    line: "Agent not answering", color: ORANGE, working: false,
     empty: { title: "Your agent isn't answering", text: "Your first search started, but the agent can't be reached right now. We check again in a moment." },
   }
   if (s?.state === "failed") return {
-    line: "Search failed", color: ORANGE, working: false, ok: false,
+    line: "Search failed", color: ORANGE, working: false,
     empty: { title: "Your first search failed", text: s.error ? `The agent stopped: ${s.error}` : "The agent stopped before it found anything." },
   }
   if (!s || s.state === "starting") return {
-    line: "Starting the search", color: INK, working: true, ok: false,
+    line: "Starting the search", color: INK, working: true,
     empty: { title: "Starting your first search", text: "Handing it to your agent. Matches show up here in a few minutes." },
   }
   if (s.state === "running") return {
-    line: "Searching for tenders", color: INK, working: true, ok: false,
+    line: "Searching for tenders", color: INK, working: true,
     empty: { title: "Searching for tenders", text: "The first search takes a few minutes. Matches show up here." },
   }
   return {
-    line: tenders ? "Up to date" : "No matches yet", color: INK, working: false, ok: true,
+    line: tenders ? "Up to date" : "No matches yet", color: INK, working: false,
     empty: { title: "No matching tenders yet", text: "Your first search found nothing that fits your profile." },
   }
 }
