@@ -14,7 +14,7 @@ export type Stage = "preparing" | "submitted" | "won" | "lost"
 /** tenders/<id>/deal.json, written by the app and the API. `approved[].file` is relative to tenders/<id>/. */
 export type DealFile = {
   stage: Stage; note?: string; contact?: string; applied_at?: string; updated_at?: string
-  approved?: { file: string; at: string }[]; approved_at?: string; submitted_at?: string; reference?: string; run?: string
+  approved?: { file: string; at: string; revision?: string }[]; approved_at?: string; submitted_at?: string; reference?: string; run?: string
   submit_run?: string   // the org agent's last submit run (POST /v1/tenders/{id}/submit)
   /** needs-you documents the user dealt with, by doc name: `file` uploaded to documents/ (the agent sends it), none: the user sends it. */
   provided?: { name: string; file?: string; at: string }[]
@@ -25,6 +25,7 @@ export type Deal = DealFile & {
   application: Application | null   // tenders/<id>/application.md, null until the agent writes it
   submission: Submission | null     // tenders/<id>/submission.md, the end of the agent's submit run
   changed: Record<string, string>   // file under tenders/<id>/ → when it last changed
+  documentFiles: string[]   // uploaded documents still present in storage
 }
 
 /** tenders/<id>/application.md, written by the org agent's apply job. `file` is relative to tenders/<id>/. */

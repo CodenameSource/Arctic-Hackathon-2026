@@ -21,7 +21,7 @@ node server.ts                       # HTTP on :8788
 | `POST /agent/chat` `{org, session, text}` → `{reply}` | one chat turn, the WhatsApp bridge contract (#17). `session` (the sender's phone) keeps its own thread; turns of one thread run one at a time |
 | `POST /agent/runs` `{org, job: "search"}` → `202 {id, status: "running"}` | tender search in the background, one run per org at a time. A run that fails before the agent spends anything (tools did not load, file API down) is retried after 1, 5 and 15 min |
 | `POST /agent/runs` `{org, job: "apply", tender}` → `202 {id, status: "running"}` | drafts the application for one tender in the background: `application.md` and `drafts/`. A rerun revises them. 404 if `tenders/<tender>/tender.md` does not exist. Same queue and retries as search |
-| `POST /agent/runs` `{org, job: "submit", tender}` → `202 {id, status: "running"}` | submits the approved application on the buyer's portal with a headless browser, asking the user as it goes ([below](#submit-runs)). 409 unless `tenders/<tender>/deal.json` has `approved_at` and `application.md` exists, or while a submit run of that tender is going. Same queue, no retries |
+| `POST /agent/runs` `{org, job: "submit", tender}` → `202 {id, status: "running"}` | starts a portal submission when the application is approved, the listed drafts match their approved revisions, and the required uploads are available ([below](#submit-runs)). Returns 409 if any check fails or the tender already has an active submit run. Same queue, no retries |
 | `GET /agent/runs/:id` | `job`, `tender` (apply, submit), `status` (running, waiting, done, failed), `summary`, `files` written, `costUsd`, `turns`, `errors`, `retries`. Submit runs also: `question` `{id, text, kind, secret}` while waiting, `log` (progress lines) |
 | `POST /agent/runs/:id/answer` `{question, text}` → `{ok: true}` | the user's answer to the open question (`text` up to 2,000 characters). 404 unknown run, 409 if `question` is not the open one. Never logged or echoed |
 | `GET /healthz` | `{ok: true}` |
@@ -29,7 +29,7 @@ node server.ts                       # HTTP on :8788
 Thread ids live in `AGENT_STATE_DIR/sessions.json`, transcripts in the SDK's own store (`~/.claude`). Runs live in `AGENT_STATE_DIR/runs.json` (kept 7 days after they end): after a restart a search that was cut off starts again under its id, an apply or submit run fails and asks its user to start it again. Logs are JSON lines on stdout.
 
 ## Submit runs
-Once the user approved the application, the agent can send it on the buyer's portal itself; the user follows the run in the app and answers its questions. Guided manual submission stays the fallback.
+The runner rechecks the approved file versions and required uploads when the queued job starts, around uploads and before the final click. The user can upload any required company documents for the agent or send them through guided manual submission. On-request documents without an upload can wait.
 
 1. Reads `application.md`, `deal.json` and `tender.md`, opens `where`, and posts short progress lines to the run's `log`.
 2. Logs in by asking: `ask_user` kind `login` for the username, kind `login` with `secret` for the password, kind `code` with `secret` for a 2FA code, kind `info` for a magic link or SSO the user approves elsewhere. The run is `waiting` while a question is open.

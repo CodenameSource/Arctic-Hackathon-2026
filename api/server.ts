@@ -27,6 +27,7 @@ import { readFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { SECTIONS, parse, revision, setSection, status } from "./onboarding.ts";
 import { buyerPortraitSchema, type BuyerPortrait, type StoredBuyerMap, type Outreach } from "../agent/buyer-map.ts";
+import { prepareSubmission, SubmissionBlocked } from "../agent/submission-readiness.ts";
 import * as db from "./db.ts";
 
 const env = process.env;
@@ -723,10 +724,13 @@ export async function route(req: IncomingMessage): Promise<Reply> {
   if (m === "POST" && submit) {
     await requirePaid(org);
     const id = tenderId(submit[1]), dir = `tenders/${id}`, dealPath = `${dir}/deal.json`;
-    const [md, raw] = await Promise.all([db.readFile(org.id, `${dir}/tender.md`), db.readFile(org.id, dealPath)]);
-    if (md === undefined) throw noTender(id);
-    if (raw === undefined || !dealOf(raw, dealPath).approved_at)
-      throw new ApiError(409, "not_approved", "The application is not approved yet.", "Review and approve every draft on the application page, then submit.");
+    if ((await db.readFile(org.id, `${dir}/tender.md`)) === undefined) throw noTender(id);
+    try {
+      await prepareSubmission(id, { read: (path) => db.readFile(org.id, path), list: (prefix) => db.listFiles(org.id, prefix) });
+    } catch (e) {
+      if (e instanceof SubmissionBlocked) throw new ApiError(409, e.code, e.message, "Review the application page before trying again.");
+      throw e;
+    }
     const { run, agent } = await startRun(org, "submit", id);
     if (run) await serial(`${org.id}/${dealPath}`, async () => {
       const raw = await db.readFile(org.id, dealPath);
@@ -803,6 +807,8 @@ async function startRun(org: Org, job: "apply" | "submit" | "research", tender: 
     body: JSON.stringify({ org: org.id, job, tender, ...(ifMissing ? { ifMissing } : {}) }),
   }).catch((e) => e as Error);
   const out: Record<string, unknown> = r instanceof Error ? {} : await r.json().catch(() => ({}));
+  if (job === "submit" && !(r instanceof Error) && r.status === 409 && typeof out.error === "string")
+    throw new ApiError(409, typeof out.code === "string" ? out.code : "submit_conflict", out.error, "Check the application page.");
   const run = !(r instanceof Error) && r.ok && typeof out.id === "string" ? { id: out.id } : null;
   log({ org: org.id, [job]: tender, agent: r instanceof Error ? String(r) : r.status, run: run?.id ?? out.error });
   return { run, agent: run ? "started" as const : "failed" as const };

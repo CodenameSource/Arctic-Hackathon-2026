@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
 import { Flag, Meter, Px, Sq, Starburst, TextLink } from "../ds"
-import { appPath, isApproved, progress } from "../application"
+import { agentBlockReason, appPath, isApproved, progress } from "../application"
 import type { Deal } from "../data"
 import { isLive, useRun } from "../runs"
 import { useStore } from "../store"
@@ -13,7 +13,7 @@ import { chanceBasis, deadline, go, isClosed, money, STAGES } from "../tenders"
 function reviewNote(d: Deal) {
   if (!d.application) return "Agent preparing the application"
   if (d.submission && d.submission.status !== "submitted") return "The agent stopped. See why"
-  if (isApproved(d)) return "Approved, ready to submit"
+  if (isApproved(d)) return d.application.method === "portal" && agentBlockReason(d) ? "Approved · see submission steps" : "Approved, ready to submit"
   const p = progress(d)
   return `${p.approved} of ${p.drafts} approved${p.open ? ` · ${p.open} to provide` : ""}`
 }

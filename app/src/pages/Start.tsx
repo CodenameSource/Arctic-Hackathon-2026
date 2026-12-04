@@ -1,7 +1,7 @@
 import claude from "../brands/claude.svg"
 import codex from "../brands/codex.svg"
 import openai from "../brands/openai.svg"
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -13,7 +13,6 @@ import { PixelField, Px, TextLink, WhatsAppLogo, Win } from "../ds"
 export const setupPrompt = (email?: string | null) => `Set up my company on Crispy Tenders so it can find public tenders we can win.
 Follow ${apiBase()}/setup.md?via=start step by step.${email ? `\nSign up with my email ${email}.` : ""}`
 const PROMPT = setupPrompt()
-const toLogin = () => document.getElementById("login")?.scrollIntoView({ behavior: "smooth" })
 
 const AGENTS = [["Claude", claude], ["ChatGPT", openai], ["Codex", codex]] as const
 
@@ -27,10 +26,16 @@ const STEPS = [
 ] as const
 
 export default function Start() {
+  const emailInput = useRef<HTMLInputElement>(null)
   const [email, setEmail] = useState("")
   const [sent, setSent] = useState(false)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState(() => { const e = sessionStorage.getItem("tendora.loginError"); sessionStorage.removeItem("tendora.loginError"); return e ? `${e}. Request a new link.` : "" })
+  const toLogin = () => {
+    emailInput.current?.focus({ preventScroll: true })
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    document.getElementById("login")?.scrollIntoView({ behavior: reducedMotion ? "instant" : "smooth" })
+  }
   const send = async () => {
     setSending(true); setError("")
     try { await api("/v1/login", { json: { email: email.trim() } }); setSent(true) }
@@ -92,7 +97,7 @@ export default function Start() {
               <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); if (email.includes("@") && !sending) void send() }}>
                 <div className="grid gap-2">
                   <Label htmlFor="ap-email" className="td-field-label">Work email</Label>
-                  <Input id="ap-email" type="email" required placeholder="ceo@company.com" value={email} onChange={(e) => setEmail(e.target.value)} className="td-input" />
+                  <Input ref={emailInput} id="ap-email" type="email" required placeholder="ceo@company.com" value={email} onChange={(e) => setEmail(e.target.value)} className="td-input" />
                 </div>
                 {error && <p className="text-sm text-[#f25410]" role="alert">{error}</p>}
                 <Button type="submit" disabled={sending} className="td-btn is-primary w-full">{sending ? "Sending…" : "Send login link"}</Button>
