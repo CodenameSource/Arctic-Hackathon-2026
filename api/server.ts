@@ -49,6 +49,7 @@ import { prepareSubmission, SubmissionBlocked } from "../agent/submission-readin
 import { OFFICIAL_FORM_FILENAME, officialFormAnswers, tenderSupportsOfficialForm } from "../agent/official-form-working-copy.ts";
 import * as db from "./db.ts";
 import { creemPeriodEnd, creemPortalUrl, subscriptionAccess } from "./creem-cancellation.ts";
+import { configuredMode, creemProvider, providerRequest, approvedLiveTerms, verifyLiveTerms, checkoutOpen, modePlan, planColumns, modeCustomer, liveWebhookPath, testWebhookPath, type CreemProvider } from "./creem-mode.ts";
 import { liveUpgrade } from "./live.ts";
 import * as monitors from "./monitors.ts";
 
@@ -364,16 +365,16 @@ async function handOver(org: Org): Promise<string> {
 
 // ── billing (CREEM, #10) ── One plan, its price from the CREEM product. orgs.plan_status is set only by the signed webhook.
 const STATUSES = new Set(["active", "trialing", "scheduled_cancel", "paused", "canceled", "past_due", "unpaid", "expired"]);
-const billingOn = () => !!(env.CREEM_API_KEY && env.CREEM_PRODUCT_ID && env.CREEM_WEBHOOK_SECRET && env.APP_URL);
-const creem = (path: string, init: RequestInit = {}) =>
-  fetch(`https://${env.CREEM_API_KEY?.startsWith("creem_test_") ? "test-api" : "api"}.creem.io/v1${path}`, {
-    ...init, headers: { "x-api-key": env.CREEM_API_KEY ?? "", "content-type": "application/json" }, signal: AbortSignal.timeout(10_000),
-  });
+const billingProvider = () => {
+  const mode=configuredMode();
+  return mode && creemProvider(mode);
+};
+const orgSubscription = (org: Org) => subscriptionAccess(modePlan(org));
 
 /** THE paywall rule. The first search is free; once it has found a tender, Apply (deal.json), the agent chat and WhatsApp need the plan. */
 async function paywall(org: Org): Promise<boolean> {
   if (env.PAYWALL === "off") return false; // local testing only, never set in production
-  return !subscriptionAccess(org).paid && (await db.select("tenders", `org_id=eq.${org.id}&select=id&limit=1`)).length > 0;
+  return !orgSubscription(org).paid && (await db.select("tenders", `org_id=eq.${org.id}&select=id&limit=1`)).length > 0;
 }
 // After the free search the agent still answers FREE_MESSAGES messages (app chat and WhatsApp together), then the plan is needed.
 const FREE_MESSAGES = Number(env.FREE_MESSAGES ?? 10);
@@ -396,51 +397,82 @@ async function requirePaid(org: Org) {
 
 let price: Promise<string | null> | undefined;
 /** "€49 / month", read once per process from the CREEM product. */
+function formatCreemPrice(p: {currency:string;price:number;billing_period:string}) {
+  const amount = new Intl.NumberFormat("en-GB", { style: "currency", currency: p.currency, minimumFractionDigits: p.price % 100 ? 2 : 0 }).format(p.price / 100);
+  const per = ({ "every-month": "month", "every-three-months": "3 months", "every-six-months": "6 months", "every-year": "year" } as Record<string, string>)[p.billing_period];
+  return per ? `${amount} / ${per}` : amount;
+}
 function planPrice(): Promise<string | null> {
-  if (!billingOn()) return Promise.resolve(null);
-  return price ??= creem(`/products?product_id=${db.q(env.CREEM_PRODUCT_ID!)}`).then(async (r) => {
+  const provider=billingProvider();
+  if (!provider) return Promise.resolve(null);
+  if (provider.mode==="live") {
+    const terms=approvedLiveTerms();
+    return Promise.resolve(terms?formatCreemPrice(terms):null);
+  }
+  return price ??= providerRequest(provider,`/products?product_id=${db.q(provider.product)}`).then(async (r) => {
     if (!r.ok) throw new Error(`product ${r.status}`);
-    const p = await r.json();
-    const amount = new Intl.NumberFormat("en-GB", { style: "currency", currency: p.currency, minimumFractionDigits: p.price % 100 ? 2 : 0 }).format(p.price / 100);
-    const per = ({ "every-month": "month", "every-three-months": "3 months", "every-six-months": "6 months", "every-year": "year" } as Record<string, string>)[p.billing_period];
-    return per ? `${amount} / ${per}` : amount;
+    return formatCreemPrice(await r.json());
   }).catch((e) => { price = undefined; log({ creem: String(e) }); return null; });
 }
-
+const liveSchema = (org:Org) => Object.hasOwn(org,"creem_live_subscription_id") && Object.hasOwn(org,"creem_live_updated_at");
 async function billing(org: Org) {
-  const configured = billingOn();
-  return { ...subscriptionAccess(org), paywall: await paywall(org), price: await planPrice(),
-    checkout: configured ? "POST /v1/billing/checkout" : null,
-    portal: configured && validCreemCustomer(org.creem_customer_id),
-    mode: configured ? (env.CREEM_API_KEY!.startsWith("creem_test_") ? "test" : "live") : null };
+  const provider=billingProvider();
+  return { ...orgSubscription(org), paywall: await paywall(org), price: await planPrice(),
+    checkout: provider && checkoutOpen(provider.mode) && (provider.mode==="test" || liveSchema(org)) ? "POST /v1/billing/checkout" : null,
+    portal: !!provider && validCreemCustomer(modeCustomer(org,provider.mode)),
+    mode: provider?.mode ?? null };
 }
 
 const validCreemCustomer = (id: unknown): id is string => typeof id === "string" && /^cust_[A-Za-z0-9_-]{1,120}$/.test(id);
 
 /** checkout.completed and subscription.* events → the org's plan. The org comes from the subscription id we stored, else from the
  *  checkout's request_id (the org id). Stale events (older updated_at) and other products are ignored. */
-async function applyCreem(e: any): Promise<object> {
+async function applyCreem(e: any, provider:CreemProvider):Promise<object> {
   const completed = e?.eventType === "checkout.completed";
   if (!completed && !String(e?.eventType).startsWith("subscription.")) return { ignored: "event type" };
-  const sub = completed ? e.object?.subscription : e.object;
-  const product = completed ? e.object?.product : sub?.product;
-  if (typeof sub?.id !== "string" || !STATUSES.has(sub.status) || (product?.id ?? product) !== env.CREEM_PRODUCT_ID) return { ignored: "not our plan" };
+  const signaled = completed ? e.object?.subscription : e.object;
+  const product = completed ? e.object?.product : signaled?.product;
+  if (typeof signaled?.id !== "string" || (product?.id ?? product) !== provider.product) return { ignored: "not our plan" };
+  const mode=e.object?.mode??e.mode??signaled.mode;
+  const live=provider.mode==="live";
+  if (live ? mode==="test" : mode!=null && mode!=="test") return {ignored:"wrong provider mode"};
+  const col=live?
+    {subscription:"creem_live_subscription_id",customer:"creem_live_customer_id",status:"creem_live_status",updated:"creem_live_updated_at",period:"creem_live_period_end"}:
+    {subscription:"creem_subscription_id",customer:"creem_customer_id",status:"plan_status",updated:"plan_updated_at",period:"plan_period_end"};
+  // Live events never write from delivery alone: verify the current subscription through the live key and host.
+  let sub=signaled;
+  if (live) {
+    if (!/^sub_[a-z\d]+$/i.test(signaled.id)) return {ignored:"invalid live subscription"};
+    const r=await providerRequest(provider,`/subscriptions?subscription_id=${db.q(signaled.id)}`);
+    // A just-completed checkout may not be visible on Creem immediately; keep its delivery retryable.
+    if (!r.ok) throw new ApiError(502,"provider_unavailable","Live subscription could not be verified.",undefined,true,60);
+    sub=await r.json();
+    if (sub?.id!==signaled.id || (sub.product?.id??sub.product)!==provider.product || sub.mode==="test")
+      return {ignored:"unverified live subscription"};
+  }
+  if (!STATUSES.has(sub.status)) return {ignored:"unsupported subscription status"};
   const at = Date.parse(sub.updated_at) || Number(e.created_at);
   if (!Number.isFinite(at) || at <= 0) return { ignored: "no time" };
-  const [known] = await db.select("orgs", `creem_subscription_id=eq.${db.q(sub.id)}&select=id`);
+  const [known] = await db.select("orgs", `${col.subscription}=eq.${db.q(sub.id)}&select=id`);
   const id = known?.id ?? (completed ? e.object.request_id : sub.metadata?.org_id);
   if (!UUID.test(String(id))) return { ignored: "no org" };
-  const customer = completed ? e.object.customer : sub.customer;
-  // A new subscription replaces the org's old one only through its checkout.
+  // A first live binding must come from this application's explicit live checkout, not a legacy ID.
+  if (live && !known && (!completed || e.object?.metadata?.billing_mode!=="live" || e.object?.metadata?.org_id!==id))
+    return {ignored:"no verified live checkout mapping"};
+  const customer = live || !completed ? sub.customer : e.object.customer;
+  const customerId=customer?.id ?? customer;
+  if (live && !validCreemCustomer(customerId)) return {ignored:"missing live customer"};
   const status = e.eventType === "subscription.scheduled_cancel" && (sub.status === "active" || sub.status === "trialing")
     ? "scheduled_cancel" : sub.status;
   const end = creemPeriodEnd(sub.current_period_end_date);
-  const ownerGuard = completed ? "" : known ? `&creem_subscription_id=eq.${db.q(sub.id)}` : "&creem_subscription_id=is.null";
-  const filter = `id=eq.${id}&or=(plan_updated_at.is.null,plan_updated_at.lt."${iso(at)}")${ownerGuard}`;
+  const freshness = `or(${col.updated}.is.null,${col.updated}.lt."${iso(at)}")`;
+  const filter = live && !known
+    ? `id=eq.${id}&and=(${freshness},or(${col.subscription}.is.null,${col.status}.in.(canceled,expired)))`
+    : `id=eq.${id}&or=(${col.updated}.is.null,${col.updated}.lt."${iso(at)}")${completed && !live ? "" :
+        known ? `&${col.subscription}=eq.${db.q(sub.id)}` : `&${col.subscription}=is.null`}`;
   const [row] = await db.update("orgs", filter, {
-    plan_status: status, creem_subscription_id: sub.id, creem_customer_id: customer?.id ?? customer, plan_updated_at: iso(at),
-    // Missing dates on same-subscription updates should not erase a previously verified paid period.
-    ...(end || !known ? { plan_period_end: end } : {}),
+    [col.status]: status, [col.subscription]: sub.id, [col.customer]: customerId, [col.updated]: iso(at),
+    ...(end || !known ? { [col.period]: end } : {}),
   });
   return { org: id, status, applied: !!row };
 }
@@ -532,13 +564,15 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     return [200, { access_token: s.access_token, refresh_token: s.refresh_token, expires_at: s.expires_at }];
   }
 
-  if (m === "POST" && p === "/webhooks/creem") {
-    const raw = await body(req, 256_000), sig = String(req.headers["creem-signature"] ?? ""), secret = env.CREEM_WEBHOOK_SECRET ?? "";
+  if (m === "POST" && (p === testWebhookPath || p === liveWebhookPath)) {
+    const provider=creemProvider(p===liveWebhookPath?"live":"test");
+    if (!provider) throw new ApiError(503,"billing_unavailable","Webhook credentials are not configured.");
+    const raw = await body(req, 256_000), sig = String(req.headers["creem-signature"] ?? ""), secret = provider.secret;
     if (!secret || !/^[a-f\d]{64}$/i.test(sig) || !timingSafeEqual(Buffer.from(sig, "hex"), createHmac("sha256", secret).update(raw).digest()))
       throw new ApiError(401, "invalid_signature", "creem-signature does not match the body.");
     let event;
     try { event = JSON.parse(raw.toString("utf8")); } catch { throw bad("invalid_request", "Body must be JSON."); }
-    log({ creem: event?.eventType, event: event?.id, ...(await applyCreem(event)) });
+    log({ creem: event?.eventType, event: event?.id, mode:provider.mode, ...(await applyCreem(event,provider)) });
     return [200, { received: true }];
   }
 
@@ -567,7 +601,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
       log({ org: org.id, whatsapp: "linked" });
       return [200, { org: org.id, name: org.name, linked: true }];
     }
-    const [org] = await db.select("orgs", `whatsapp=eq.${phone}&select=id,name,plan_status,plan_period_end`);
+    const [org] = await db.select("orgs", `whatsapp=eq.${phone}&select=id,name,${planColumns()}`);
     if (!org) throw new ApiError(404, "not_linked", "This number isn't linked to a company.", "Create a WhatsApp link in Crispy Tenders Settings, or ask your agent for one.");
     await freeMessage(org, `Your ${FREE_MESSAGES} free messages are used up. Subscribe in Crispy Tenders (Settings → Plan) to keep chatting with your agent here.`);
     return [200, { org: org.id, name: org.name, linked: false }];
@@ -616,7 +650,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     }
     if ("paused" in b) await monitors.setPaused(org.id, b.paused);
     else await monitors.syncNow(org.id);
-    const [fresh] = await db.select("orgs", `id=eq.${org.id}&select=plan_status,monitors_paused_at`);
+    const [fresh] = await db.select("orgs", `id=eq.${org.id}&select=${configuredMode()==="live"?planColumns("live"):"plan_status"},monitors_paused_at`);
     return [200, await monitors.view(org.id, fresh)];
   }
 
@@ -763,11 +797,13 @@ export async function route(req: IncomingMessage): Promise<Reply> {
   if (m === "POST" && p === "/v1/billing/portal") {
     if (org.internal || !/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/.test(req.headers.authorization ?? ""))
       throw new ApiError(403, "user_action", "Open subscription management from the signed-in workspace.");
-    if (!billingOn()) throw new ApiError(503, "billing_unavailable", "Subscription management is unavailable.");
-    if (!validCreemCustomer(org.creem_customer_id))
+    const provider=billingProvider();
+    if (!provider) throw new ApiError(503, "billing_unavailable", "Subscription management is unavailable.");
+    const customer=modeCustomer(org,provider.mode);
+    if (!validCreemCustomer(customer))
       throw new ApiError(404, "no_subscription", "This workspace has no CREEM billing account.");
-    const response = await creem("/customers/billing", { method: "POST", redirect: "error",
-      body: JSON.stringify({ customer_id: org.creem_customer_id }) }).catch(() => null);
+    const response = await providerRequest(provider,"/customers/billing", { method: "POST", redirect: "error",
+      body: JSON.stringify({ customer_id: customer }) }).catch(() => null);
     const data = response?.ok ? await response.json().catch(() => null) : null;
     const portal_url = creemPortalUrl(data?.customer_portal_link);
     if (!portal_url) throw new ApiError(502, "portal_failed", "CREEM didn't open subscription management. Try again.");
@@ -775,13 +811,20 @@ export async function route(req: IncomingMessage): Promise<Reply> {
   }
 
   if (m === "POST" && p === "/v1/billing/checkout") {
-    if (!billingOn()) throw new ApiError(503, "billing_unavailable", "Payments aren't set up on this server yet.", "Tell your user. Browsing tenders stays free.", true, 3600);
-    if (subscriptionAccess(org).paid) throw new ApiError(409, "already_subscribed", "This account already has an active plan.", "Retry the call that answered 402.");
-    const r = await creem("/checkouts", {
+    const provider=billingProvider();
+    if (!provider || !checkoutOpen(provider.mode) || (provider.mode==="live" && !liveSchema(org)))
+      throw new ApiError(503, "billing_unavailable", "Payments aren't set up on this server yet.", "Tell your user. Browsing tenders stays free.", true, 3600);
+    if (orgSubscription(org).paid || (provider.mode==="live" && org.creem_live_subscription_id &&
+      !["canceled","expired"].includes(org.creem_live_status)))
+      throw new ApiError(409, "already_subscribed", "This account already has a subscription. Manage it before opening another checkout.");
+
+    if (provider.mode==="live" && !(await verifyLiveTerms(provider).catch(()=>false)))
+      throw new ApiError(503,"billing_unavailable","The approved live plan could not be verified. No checkout was created.");
+    const r = await providerRequest(provider,"/checkouts", {
       method: "POST",
       body: JSON.stringify({
-        product_id: env.CREEM_PRODUCT_ID, request_id: org.id, metadata: { org_id: org.id }, customer: { email: org.email },
-        success_url: new URL("/?checkout=returned", env.APP_URL).href,
+        product_id: provider.product, request_id: org.id, metadata: { org_id: org.id, ...(provider.mode==="live"?{billing_mode:"live"}:{}) }, customer: { email: org.email },
+        success_url: new URL("/?checkout=returned", provider.app).href,
       }),
     }).catch((e) => e as Error);
     const out = r instanceof Error ? {} : await r.json().catch(() => ({}));
@@ -1074,7 +1117,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     if (m === "GET" && !buyerMap[2]) {
       const [map, outreach] = await Promise.all([liveBuyerMap(org.id, mapPath), db.readFile(org.id, outreachPath)]);
       return [200, { map: map && await withBuyerPortraits(org.id, dir, map),
-        outreach: JSON.parse(outreach ?? "{}"), canResearch: org.internal === true || subscriptionAccess(org).paid }];
+        outreach: JSON.parse(outreach ?? "{}"), canResearch: org.internal === true || orgSubscription(org).paid }];
     }
     if (m === "POST" && buyerMap[2] === "/research") {
       await requirePaid(org);

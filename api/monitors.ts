@@ -10,6 +10,8 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { IncomingHttpHeaders } from "node:http";
 import { MAX_TOPICS, cleanTopic, monitorQueries, topicsByUser, withTopics } from "../agent/monitor-topics.ts";
 import * as db from "./db.ts";
+import { configuredMode, planColumns, planStatus, modePlan } from "./creem-mode.ts";
+import { subscriptionAccess } from "./creem-cancellation.ts";
 
 export { MAX_TOPICS, cleanTopic, monitorQueries, withTopics };
 const env = process.env;
@@ -140,9 +142,12 @@ async function sync(org: string) {
 }
 
 /** Paid, and not paused in Settings. */
+const monitorPaid = (o:Record<string,unknown>) => configuredMode()==="live"
+  ? subscriptionAccess(modePlan(o)).paid
+  : paid.has(planStatus(o));
 const isActive = async (org: string) => {
-  const [o] = await db.select("orgs", `id=eq.${org}&select=plan_status,monitors_paused_at`);
-  return paid.has(o?.plan_status) && !o?.monitors_paused_at;
+  const [o] = await db.select("orgs", `id=eq.${org}&select=${configuredMode()==="live"?planColumns("live"):"plan_status"},monitors_paused_at`);
+  return !!o && monitorPaid(o) && !o.monitors_paused_at;
 };
 
 /** Syncs the org's monitors now (the user changed the topics in Settings). */
@@ -218,7 +223,7 @@ function dispatchSoon(org: string) {
 // ── what the app shows (GET /v1/monitors) ──
 /** The org's monitors as the app shows them: the topics and their state, the latest pages and what became of them,
  *  and the triage runs used in the last 24 hours. No secrets or Keenable ids. */
-export async function view(org: string, o: { plan_status?: string | null; monitors_paused_at?: string | null }) {
+export async function view(org: string, o: Record<string,unknown>) {
   const since = new Date(Date.now() - DAY).toISOString();
   const [rows, hits, sent, terms] = await Promise.all([
     db.select("monitors", `org_id=eq.${org}&select=id,query,status,keenable_id,created_at&order=created_at`),
@@ -233,7 +238,7 @@ export async function view(org: string, o: { plan_status?: string | null; monito
     ...want.filter((q) => !rows.some((r) => r.query === q)).map((query) => ({ query, since: null, status: "starting" })),
   ];
   return {
-    state: !flag().on ? "off" : !paid.has(o.plan_status ?? "") ? "no_plan" : o.monitors_paused_at ? "paused" : "on",
+    state: !flag().on ? "off" : !monitorPaid(o) ? "no_plan" : o.monitors_paused_at ? "paused" : "on",
     paused_at: o.monitors_paused_at ?? null,
     topics, topics_by: byUser ? "user" : "agent", max_topics: MAX_TOPICS,
     pages: hits.map((h) => ({
@@ -261,7 +266,13 @@ export async function tick() {
         for (const row of await db.select("monitors", "select=*")) await step({ monitor: row.id }, pause(row, f.why!));
         return;
       }
-      const orgs = (await db.select("orgs", `plan_status=in.(${[...paid].join(",")})&monitors_paused_at=is.null&select=id`)).map((o) => o.id as string);
+      const mode=configuredMode();
+      if (!mode) return;
+      const column=mode==="live"?"creem_live_status":"plan_status";
+      const entitled=mode==="live"?[...paid,"canceled"]:[...paid];
+      const columns=mode==="live"?`id,${planColumns(mode)}`:"id";
+      const orgs = (await db.select("orgs", `${column}=in.(${entitled.join(",")})&monitors_paused_at=is.null&select=${columns}`))
+        .filter((o)=>mode==="test"||monitorPaid(o)).map((o) => o.id as string);
       for (const org of orgs) await step({ org }, sync(org));
       for (const row of await db.select("monitors", "select=*")) if (!orgs.includes(row.org_id)) await step({ monitor: row.id }, pause(row, "plan lapsed, or paused by the org"));
       for (const row of await db.select("monitors", "status=eq.active&secret=is.null&keenable_id=not.is.null&select=*"))
