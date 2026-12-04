@@ -13,7 +13,7 @@ import { Fit, Flag, Meter, Px, Starburst, TextLink, Win } from "../ds"
 import { api, ApiError, askAgent, filePath } from "../api"
 import { appPath, isApproved, progress } from "../application"
 import { useStore } from "../store"
-import { counts, dateLong, deadline, go, isClosed, money, STATE } from "../tenders"
+import { chanceBasis, counts, dateLong, deadline, go, isClosed, money, STATE } from "../tenders"
 
 const draftActions = new Set(["Fill it for me", "Draft it", "Prepare it"])
 
@@ -151,7 +151,10 @@ export default function TenderPage({ id, view, showPeople }: { id: string; view?
           <div><dt>Value</dt><dd>{money(t)}{t.valueNote && <small>{t.valueNote}</small>}</dd></div>
           <div><dt>Deadline</dt><dd>{deadline(t)}<small>{dateLong(t.deadline)}{t.deadlineNote ? ` · ${t.deadlineNote}` : ""}</small></dd></div>
           <div><dt>Fit</dt><dd><Fit value={t.fit} /><small>{t.fit} of 5</small></dd></div>
-          <div><dt>Chance to win</dt><dd>{closed ? "—" : `${t.chance}%`}<small>{t.odds?.basis ?? "If you close the open items"}</small></dd></div>
+          <div><dt>Chance to win</dt><dd>
+            {closed ? "—" : t.chance === null ? "No estimate" : `${t.chance}%`}
+            <small>{!closed && t.chance !== null && "Estimate · "}{chanceBasis(t)}</small>
+          </dd></div>
           <div><dt>Work to qualify</dt><dd>{closed ? "—" : t.effort}<small>{open.length ? `${open.length} open item${open.length > 1 ? "s" : ""}` : "Nothing open"}</small></dd></div>
         </dl>
       </section>

@@ -61,7 +61,7 @@ export function Buyer({ t, children }: {
             </ul>}
             {!!o.notes?.length && <ul className="bm-award-notes">{o.notes.map((note) => <li key={note}>{note}</li>)}</ul>}
             {o.file && (history === null ? <p role="status">Loading past awards…</p>
-              : history === "none" ? <p>Award history file unavailable.</p> : <Md text={history.md} />)}
+              : history === "none" ? <p>Award history file unavailable.</p> : <Md text={history.md} linkSources />)}
             {children && <div><Button className="bm-link" onClick={() => setShowHistory(false)}>Back to buyer details</Button></div>}
           </section>}
         </Popover.Popup>

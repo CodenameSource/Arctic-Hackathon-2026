@@ -1,6 +1,20 @@
-/** Just enough markdown for what agents write: headings, - and 1. lists, paragraphs, **bold**. React escapes the rest. */
-export function Md({ text }: { text: string }) {
-  const inline = (s: string) => s.split(/\*\*(.+?)\*\*/g).map((x, i) => i % 2 ? <b key={i}>{x}</b> : x)
+/** Just enough markdown for what agents write. Source links are opt-in. */
+export function Md({ text, linkSources = false }: { text: string; linkSources?: boolean }) {
+  const inline = (s: string) => s.split(/\*\*(.+?)\*\*/g).map((x, i) => {
+    if (i % 2) return <b key={i}>{x}</b>
+    if (!linkSources) return x
+    const links = /\[([^\]]+)\]\((https?:\/\/[^\s<>()]+)\)|(https?:\/\/[^\s<>()]+)/gi
+    let end = 0
+    const content: React.ReactNode[] = []
+    for (const match of x.matchAll(links)) {
+      const [, label, markdownUrl, bareUrl] = match
+      const url = markdownUrl ?? bareUrl
+      content.push(x.slice(end, match.index),
+        <a key={match.index} href={url} target="_blank" rel="noreferrer">{label ?? url}</a>)
+      end = match.index + match[0].length
+    }
+    return [...content, x.slice(end)]
+  })
   const blocks: React.ReactNode[] = []
   let items: string[] = [], ordered = false
   const flush = () => {

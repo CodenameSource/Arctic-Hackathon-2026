@@ -97,6 +97,7 @@
 .bm-award dd { font-weight: 550; }
 .bm-details { width: min(390px, calc(100vw - 28px)); }
 .bm-awards { display: grid; gap: 10px; }
+.bm-awards .ap-md a { text-decoration: underline; overflow-wrap: anywhere; }
 .bm-history-button { margin-top: 12px; }
 .bm-award-notes { list-style: square; padding-inline-start: 18px; }
 .bm-bid-route, .bm-page-questions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
