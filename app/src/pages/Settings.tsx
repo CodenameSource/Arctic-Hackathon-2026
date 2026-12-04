@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { Copy } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -53,7 +54,7 @@ export default function Settings() {
           <ul className="ap-list">
             {keys?.map((k) => (
               <li key={k.id}>
-                <span className="inline-flex items-center gap-3"><Px icon="key" size={20} /><span><b className="font-mono !text-[14px]">{k.prefix}…</b><small>Created {day(k.created_at)}</small></span></span>
+                <span className="inline-flex items-center gap-3"><Px icon="key" size={20} /><span><span className="inline-flex items-center gap-1.5"><b className="font-mono !text-[14px]">{k.prefix}…</b><CopyButton text={k.prefix} label="Key prefix" /></span><small>Created {day(k.created_at)}</small></span></span>
                 <Button className="td-btn is-small" onClick={() => void revoke(k)}>Revoke</Button>
               </li>
             ))}
@@ -71,7 +72,7 @@ export default function Settings() {
                 <DialogTitle>Copy your key</DialogTitle>
                 <DialogDescription>Give it to your agent. We will not show it again.</DialogDescription>
               </DialogHeader>
-              <code className="ap-secret">{secret}</code>
+              <div className="flex items-center gap-2"><code className="ap-secret min-w-0 flex-1">{secret}</code><CopyButton text={secret} label="Key" /></div>
               <DialogFooter>
                 <Button className="bg-[#f25410] text-white hover:bg-[#ff7a3d]" onClick={() => { navigator.clipboard?.writeText(secret).catch(() => {}); toast.success("Key copied"); setNaming(false); setSecret(null) }}>Copy and close</Button>
               </DialogFooter>
@@ -160,5 +161,15 @@ function WhatsAppCard() {
         {link && <figure className="ap-wa-qr"><QR text={link} /><figcaption>Or scan with your phone</figcaption></figure>}
       </div>
     </Win>
+  )
+}
+
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const copy = () => navigator.clipboard?.writeText(text).then(() => toast.success(`${label} copied`), () => toast.error("Clipboard unavailable"))
+  return (
+    <button type="button" onClick={() => void copy()} title={`Copy ${label.toLowerCase()}`} aria-label={`Copy ${label.toLowerCase()}`}
+      className="inline-flex size-6 shrink-0 items-center justify-center rounded text-[var(--muted)] hover:bg-[var(--g1)] hover:text-current">
+      <Copy size={14} />
+    </button>
   )
 }
