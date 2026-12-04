@@ -27,18 +27,21 @@ function Shell({ path, children }: { path: string; children: React.ReactNode }) 
   const site = me?.org.website?.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")
   const current = path.endsWith("/application") ? "/deals" : path.startsWith("/tenders") ? "/" : path
   const live = deals.filter((d) => d.stage === "preparing" || d.stage === "submitted").length
+  const setup = ready && !me && errorCode === "no_account"
   return (
     <div className="td ap-shell">
       <aside className="ap-side">
         <a href="#/" className="td-logo ap-side-logo"><Px icon="mark" size={22} /><span>Crispy Tenders</span></a>
-        <nav className="ap-side-nav" aria-label="Main">
-          {NAV.map(([to, name, icon]) => (
-            <a key={to} href={`#${to}`} aria-current={current === to ? "page" : undefined}>
-              <Px icon={icon} size={16} /><span>{name}</span>
-              {to === "/deals" && live > 0 && <span className="ap-count">{live}</span>}
-            </a>
-          ))}
-        </nav>
+        {!setup && (
+          <nav className="ap-side-nav" aria-label="Main">
+            {NAV.map(([to, name, icon]) => (
+              <a key={to} href={`#${to}`} aria-current={current === to ? "page" : undefined}>
+                <Px icon={icon} size={16} /><span>{name}</span>
+                {to === "/deals" && live > 0 && <span className="ap-count">{live}</span>}
+              </a>
+            ))}
+          </nav>
+        )}
         <div className="ap-side-foot">
           {me && (
             <div className={agent?.working ? "ap-side-agent is-working" : "ap-side-agent"}>
@@ -61,7 +64,7 @@ function Shell({ path, children }: { path: string; children: React.ReactNode }) 
       </aside>
       <main className="td-frame ap-main">
         {!ready ? <div className="td-empty ap-loading"><Starburst /><b>Loading your workspace</b></div>
-          : !me && errorCode === "no_account" ? <Setup />
+          : setup ? <Setup />
           : !me ? (
             <div className="td-empty ap-loading">
               <Px icon="key" size={36} /><b>Can't open your workspace</b>
