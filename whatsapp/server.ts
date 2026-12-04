@@ -13,6 +13,7 @@ const AGENT_URL = env.AGENT_URL ?? ""; // empty → echo until the agent API (#8
 const API_URL = env.TENDORA_API_URL ?? "";
 // Without the API: a fixed list, sender phone (digits, no +) → org id, e.g. "4917612345678:<org uuid>".
 const ORGS = new Map((env.WHATSAPP_ORGS ?? "").split(",").filter(Boolean).map((p) => p.split(":") as [string, string]));
+const NOT_TEXT = "I can only read text here, so I didn't get that. To change your company picture, upload it on the Profile page in Crispy Tenders, or send me a link to the image.";
 const NOT_LINKED = "This number isn't linked to a company yet. In Crispy Tenders, open Settings → WhatsApp, or ask your agent for a WhatsApp link.";
 
 type Resolved = { org: string; name?: string; linked?: boolean } | { reply: string };
@@ -51,6 +52,17 @@ export function textMessages(body: any): Inbound[] {
     for (const change of entry?.changes ?? [])
       for (const m of change?.value?.messages ?? [])
         if (m?.type === "text" && m.id && m.from && m.text?.body?.trim()) out.push({ id: m.id, from: m.from, text: m.text.body });
+  return out;
+}
+
+// The agent reads text only. Without an answer, a photo, voice note or file would look ignored; a reaction needs none.
+const UNREAD = new Set(["image", "sticker", "document", "audio", "video", "location", "contacts"]);
+export function unreadMessages(body: any): Omit<Inbound, "text">[] {
+  const out: Omit<Inbound, "text">[] = [];
+  for (const entry of body?.entry ?? [])
+    for (const change of entry?.changes ?? [])
+      for (const m of change?.value?.messages ?? [])
+        if (UNREAD.has(m?.type) && m.id && m.from) out.push({ id: m.id, from: m.from });
   return out;
 }
 
@@ -169,10 +181,23 @@ async function ask(org: string, msg: Inbound): Promise<string> {
 
 const seen = new Set<string>(); // Meta redelivers; ponytail: in-memory, lost on restart
 
-async function handle(msg: Inbound): Promise<void> {
-  if (seen.has(msg.id)) return;
-  seen.add(msg.id);
+/** False if this message id was handled already. */
+function fresh(id: string): boolean {
+  if (seen.has(id)) return false;
+  seen.add(id);
   if (seen.size > 5000) seen.delete(seen.values().next().value!);
+  return true;
+}
+
+/** Says the message can't be read. Fixed text: no agent turn, no free message used. */
+export async function decline(msg: Omit<Inbound, "text">): Promise<void> {
+  if (!fresh(msg.id)) return;
+  await graph({ status: "read", message_id: msg.id }).catch(() => {});
+  await graph({ to: msg.from, type: "text", text: { body: NOT_TEXT, preview_url: false } });
+}
+
+async function handle(msg: Inbound): Promise<void> {
+  if (!fresh(msg.id)) return;
   const to = msg.from;
   await graph({ status: "read", message_id: msg.id, typing_indicator: { type: "text" } }).catch(() => {});
   let reply: string;
@@ -226,5 +251,6 @@ if (import.meta.main) {
     let body: unknown;
     try { body = JSON.parse(raw.toString("utf8")); } catch { return; }
     for (const msg of textMessages(body)) handle(msg).catch(console.error);
+    for (const msg of unreadMessages(body)) decline(msg).catch(console.error);
   }).listen(PORT, () => console.log(`whatsapp bridge on :${PORT}/webhooks/whatsapp, agent: ${AGENT_URL || "echo"}`));
 }
