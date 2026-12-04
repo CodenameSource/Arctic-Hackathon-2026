@@ -4,6 +4,7 @@ import { parse as yaml } from "yaml";
 import { z } from "zod";
 import { cleanPath } from "./files.ts";
 import type { FileApi } from "./files.ts";
+import { publicHttps, readPublicImage } from "./public-page.ts";
 
 type Result = { content: { type: "text"; text: string }[]; isError?: boolean };
 const text = (t: string): Result => ({ content: [{ type: "text", text: t }] });
@@ -48,6 +49,7 @@ export function readOnly(path: string): string | null {
   if (p.startsWith("documents/")) return "documents/ is the company's deal room: read only for the agent";
   if (/^tenders\/[^/]+\/deal\.json$/.test(p)) return "deal.json is the platform's record of the bid: read only for the agent";
   if (/^tenders\/[^/]+\/(buyer-map|outreach)\.json$/.test(p)) return "The buyer map and outreach state are read only for this agent";
+  if (p.startsWith("picture/")) return "picture/ is the company's picture: change it with set_profile_picture";
   return null;
 }
 
@@ -73,6 +75,15 @@ export function tendoraTools(files: FileApi) {
           if (bad) throw new Error(`not written: ${bad}`);
           await files.write(path, content);
           return `wrote ${path}`;
+        })),
+      tool("set_profile_picture", "Set the company's picture in the app (it replaces the first letter of the name in the sidebar) from a public HTTPS image: PNG, JPEG or WebP, up to 2 MB. Only when the user asks for it. Their own logo usually works: the website's og:image or apple-touch-icon. SVG is refused: look for a PNG version.",
+        { url: z.string().describe("https URL of the image file itself, not of a page") },
+        ({ url }) => safe(async () => {
+          if (!publicHttps(url)) throw new Error("not set: the URL must be a public https address");
+          const image = await readPublicImage(url);
+          if (!image) throw new Error("not set: that URL did not answer with a PNG, JPEG or WebP image of up to 2 MB");
+          await files.setPicture(image);
+          return "picture set: the app shows it on its next refresh";
         })),
       tool("list_tenders", "Every tender already stored for this organisation, with its front matter (id, title, source, deadline, fit). Check it before creating a tender.",
         {},
