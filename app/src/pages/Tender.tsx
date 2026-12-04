@@ -74,6 +74,11 @@ export default function TenderPage({ id, view, showPeople, formSection }: { id: 
   const completed = t.reqs.filter((r) => r.state === "met")
   const featured = requirement && open.find((r) => r.name.toLowerCase() === requirement.name.toLowerCase())
   const ordered = featured ? [featured, ...open.filter((r) => r !== featured)] : open
+  const availableDraft = (r: Req) => r.draft && !unavailable.includes(r.draft) ? r.draft : undefined
+  const previousDrafts = officialForm ? ordered.flatMap((r) => {
+    const path = availableDraft(r)
+    return path && chemnitzFormSection(r.name) ? [{ name: r.name, path }] : []
+  }) : []
   const canFindPartner = (r: Req) => !closed && (buyerMap.map?.partners.length ?? 0) > 0
     && (r === featured || /^find a partner$/i.test(r.action?.label ?? ""))
 
@@ -157,7 +162,7 @@ export default function TenderPage({ id, view, showPeople, formSection }: { id: 
           {ordered.length > 0 && <ul className="td-reqs ap-reqs">
             {ordered.map((r) => {
               const st = STATE[r.state]
-              const path = r.draft && !unavailable.includes(r.draft) ? r.draft : undefined
+              const path = availableDraft(r)
               const formTarget = officialForm ? chemnitzFormSection(r.name) : undefined
               return (
                 <li key={r.name}>
@@ -171,11 +176,7 @@ export default function TenderPage({ id, view, showPeople, formSection }: { id: 
                   </div>
                   <span className="ap-effort">{r === featured ? "" : r.effort}</span>
                   {formTarget ? (
-                    <div className="flex flex-col items-start gap-1">
-                      <a className="td-btn is-small is-go" href={chemnitzFormPath(t.id, formTarget)}>Review form</a>
-                      {path && <Button variant="link" size="sm" disabled={busy !== null}
-                        onClick={(e) => void openDraft(r.name, path, e.currentTarget)}>Review draft</Button>}
-                    </div>
+                    <a className="td-btn is-small is-go" href={chemnitzFormPath(t.id, formTarget)}>Review form</a>
                   ) : path ? (
                       <Button className="td-btn is-small is-go" disabled={busy !== null} aria-busy={busy === r.name}
                         onClick={(e) => void openDraft(r.name, path, e.currentTarget)}>
@@ -195,6 +196,19 @@ export default function TenderPage({ id, view, showPeople, formSection }: { id: 
               )
             })}
           </ul>}
+          {previousDrafts.length > 0 && <details className="bm-done">
+            <summary>Previous drafts</summary>
+            <ul className="td-reqs ap-reqs">
+              {previousDrafts.map(({ name, path }) => <li key={name}>
+                <span aria-hidden />
+                <div className="bm-req-name"><b>{name}</b></div>
+                <span aria-hidden />
+                <Button className="td-btn is-small" disabled={busy !== null} aria-busy={busy === name}
+                  aria-label={`Review previous draft: ${name}`}
+                  onClick={(e) => void openDraft(name, path, e.currentTarget)}>Review draft</Button>
+              </li>)}
+            </ul>
+          </details>}
           {completed.length > 0 && <details className="bm-done"><summary>{completed.length} completed requirement{completed.length === 1 ? "" : "s"}</summary>
             <ul className="td-reqs ap-reqs">
               {completed.map((r) => <li key={r.name}>
