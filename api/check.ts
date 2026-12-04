@@ -504,7 +504,30 @@ assert.equal((await until("running")).state, "running", "handed over again");
 await db.update("orgs", `id=eq.${otherOrg.id}`, { search_run: null, search_started_at: new Date(Date.now() - 10 * 60_000).toISOString() });
 assert.equal((await search()).state, "starting");
 assert.equal((await until("running")).run, "q1", "handed over again");
+// search again: only once the last search has ended, with a complete profile, free until the first tender
+const searchAgain = () => call("POST", "/v1/search", { key: other });
+assert.equal((await searchAgain()).body.error.code, "search_running", "the last search is still running");
+searchRuns.q1 = { id: "q1", org: otherOrg.id, job: "search", status: "done", ended: "2026-12-03T12:00:00.000Z", files: [] };
+const restarted = await searchAgain();
+assert.equal(restarted.status, 202, JSON.stringify(restarted.body));
+assert.equal(restarted.body.search.state, "starting");
+assert.equal((await searchAgain()).body.error.code, "search_running", "one at a time");
+searchRuns.q1 = { id: "q1", org: otherOrg.id, job: "search", status: "running", files: [] };
+const rerun = await until("running");
+assert.equal(rerun.started_at.slice(0, 19), restarted.body.search.started_at.slice(0, 19), "the new search is the one shown");
+searchRuns.q1 = { id: "q1", org: otherOrg.id, job: "search", status: "failed", files: [], errors: ["boom"] };
+assert.equal((await searchAgain()).status, 202, "a failed search can be retried");
+searchRuns.q1 = { id: "q1", org: otherOrg.id, job: "search", status: "done", files: [] };
+await until("done");
+const savedProfile = (await call("GET", "/v1/files/profile.md", { key: other })).body;
+assert.equal((await putFile("profile.md", "## company\nOther Oy", other)).status, 200);
+assert.equal((await searchAgain()).body.error.code, "profile_incomplete");
+assert.equal((await putFile("profile.md", savedProfile, other)).status, 200);
 searchAgent.close();
+delete process.env.AGENT_API_URL;
+assert.equal((await searchAgain()).body.error.code, "agent_offline");
+assert.equal((await call("POST", "/v1/tenders", { key: other, json: { title: "Found by the free search" } })).status, 201);
+assert.equal((await searchAgain()).body.error.code, "payment_required", "the free search found a tender");
 
 // signup rate limit: 5 per hour per IP (4 used above)
 const limited = await call("POST", "/v1/signup", { json: { email: `x+${run}@x.example`, company: "X" } });
