@@ -39,5 +39,5 @@ grep -o 'https://.*trycloudflare.com' tunnel.log | head -1
 Callback URL in Meta: `<that URL>/webhooks/whatsapp`, subscribe to `messages`. The URL changes whenever the tunnel restarts; update Meta then. After an env change restart only the bridge, which keeps the URL: `tmux respawn-window -k -t wa:0`. Expects `node` and `cloudflared` in `~/.local/bin`.
 
 ## Limits
-- Text only. Replies only within 24 h of the user's last message; proactive alerts need approved templates.
+- Text only. A photo, voice note, file, location or contact gets a fixed answer (the agent can't read it; for the company picture: the Profile page or a link) and never reaches the agent. Replies only within 24 h of the user's last message; proactive alerts need approved templates.
 - Meta's test number reaches at most 5 verified phones.

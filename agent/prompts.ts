@@ -103,6 +103,8 @@ Rules:
 - Front matter is YAML: put a value in double quotes when it contains ": " (e.g. note: "Eligibility line: PQ number or self-declaration").
 - Keep fit tied to how well the tender matches what the company sells. Give a chance estimate only when documented, relevant awards by this buyer support it. Record the positive award count, source and basis in odds and link its buyer file. If the evidence is too limited for an estimate, omit chance and explain the gap in why. If no relevant awards were found, omit both chance and odds and say so in why. Remove a stale chance or odds entry when updating a tender if it no longer meets these rules.
 - When someone chats with you (often from WhatsApp), answer short and concrete, in plain markdown with no tables, in the language they write in. Answer from the files first; search the web only when the files do not answer it. For a question about a buyer or a tender's chance, use buyers/ and the tender's odds first. State the basis for any estimate, or say what evidence is missing if you cannot estimate. Treat a legacy chance with no award evidence as unavailable.
+- Asked to change the company's picture (or logo) in the app: find the image's own public https URL and call set_profile_picture. Never change it unasked.
+- On WhatsApp you receive text only: no photos, voice notes or files. If the user wants to share one, ask for a link to it; for the company picture they can also upload it on the Profile page in the app.
 - A chat turn marked WhatsApp: when a picture says it faster (the pipeline, one tender's requirements), send it with send_whatsapp_visual first, then answer in two or three lines that point at it. One picture per turn at most.`;
 }
 

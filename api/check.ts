@@ -164,6 +164,34 @@ assert.equal(await (await fetch(`${API}/v1/files/${tender.path}`, { headers: age
 assert.equal((await fetch(`${API}/v1/files`, { headers: { ...agent, authorization: "Bearer wrong-internal-key-0123456789abcdef" } })).status, 401);
 assert.equal((await fetch(`${API}/v1/files`, { headers: { ...agent, "x-org-id": "nope" } })).status, 400);
 
+// picture: PNG, JPEG or WebP only; the status links one picture with one stable link; a new one replaces the old file
+const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("png check")]);
+const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from("jpeg check")]);
+const putPicture = (data: Buffer | string, headers: Record<string, string> = { authorization: `Bearer ${k}` }) =>
+  fetch(`${API}/v1/profile/picture`, { method: "PUT", headers, body: data });
+const pictureOf = async (key = k) => (await call("GET", "/v1/onboarding", { key })).body.org.picture;
+assert.equal(await pictureOf(), null);
+assert.equal((await putPicture('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')).status, 415, "no SVG");
+assert.equal((await putPicture(Buffer.alloc(2 * 1024 * 1024 + 1, 0xff))).status, 413);
+const setPicture = await putPicture(png);
+assert.equal(setPicture.status, 200);
+const pictureLink = (await setPicture.json()).picture;
+assert.equal(Buffer.compare(Buffer.from(await (await fetch(pictureLink)).arrayBuffer()), png), 0);
+assert.equal(await pictureOf(), pictureLink, "the same link on every status read");
+assert.equal(await pictureOf(other), null, "another org has its own picture");
+const [first] = (await files("picture/")).body.files.map((f: { path: string }) => f.path);
+assert.match(first, /^picture\/[0-9a-f]{12}\.png$/);
+assert.equal((await putFile(first, "x")).status, 409, "the picture goes through its own call");
+assert.equal((await call("DELETE", `/v1/files/${first}`, { key: k })).status, 409);
+assert.equal((await putPicture(jpg, agent)).status, 200, "the org agent sets it too");
+const replaced = (await files("picture/")).body.files.map((f: { path: string }) => f.path);
+assert.equal(replaced.length, 1);
+assert.match(replaced[0], /\.jpg$/);
+assert.notEqual(await pictureOf(), pictureLink);
+assert.equal((await call("DELETE", "/v1/profile/picture", { key: k })).status, 204);
+assert.equal(await pictureOf(), null);
+assert.deepEqual((await files("picture/")).body.files, []);
+
 // the app: every tender in one call, with its deal.json
 assert.equal((await fetch(`${API}/v1/files/tenders/${tender.id}/deal.json`, { method: "PUT", headers: agent, body: '{"stage":"preparing"}' })).status, 200);
 const all = await (await fetch(`${API}/v1/tenders`, { headers: agent })).json();
