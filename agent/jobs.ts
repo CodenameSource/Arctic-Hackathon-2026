@@ -169,7 +169,7 @@ async function attempt(run: Run, ifMissing: boolean, plan?: SubmissionPlan): Pro
       before = new Map((await files.list()).map((f) => [f.path, f.updated]));
       await submission?.recheck();
       // All are long work where a skipped check costs a bad tender or a wrong bid.
-      res = await runAgent({ org: run.org, prompt, effort: "high", portal: submit?.tools(), signal: abort.signal });
+      res = await runAgent({ org: run.org, prompt, effort: "high", portal: submit?.tools(), signal: abort.signal, search: run.job === "search" });
     } catch (e) {
       Object.assign(run, { status: "failed", errors: [submit?.failure ?? String(e)] });
       return !submit;

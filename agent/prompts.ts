@@ -8,7 +8,7 @@ export const TENDER_FORMAT = `\`tenders/<id>/tender.md\`. The platform assigns \
 title: Cloud GPU capacity for research computing   # in English; translate it if the notice is in another language
 titleOriginal: Pilvipalveluiden GPU-kapasiteetti tutkimuslaskentaan   # optional: the notice's own title, only when it is not in English
 buyer: CSC, IT Center for Science
-country: FI               # ISO code of the buyer's country, or EU for EU institutions
+country: FI               # buyer country as an ISO alpha-2 code (IE for Ireland, GB for the UK), EU for EU institutions, or null if unknown
 market: nordics           # eu | de | ch | uk | us | ca | nordics (FI SE DK NO IS); eu for EU institutions and other EU countries
 type: Services            # Services | Supplies | Works | RFI
 value: 2400000            # a number, or null if the notice does not say
@@ -112,9 +112,9 @@ export function searchPrompt(today: string, limit = 5): string {
   return `Today is ${today}. Run a tender search.
 
 1. Read profile.md, and skim documents/ if it helps you understand the company.
-2. Write search-terms.md: the markets, countries, CPV codes and search terms (in the relevant languages) that fit this company, with one line on why for each.
+2. Write search-terms.md: the markets, countries, CPV codes and search terms (in the relevant languages) that fit this company, with one line on why for each. Treat free-text geography as guidance. Follow the explicit country allowlist if one is provided for this run.
 3. Search with Keenable for open public tenders that match. Use several focused searches, including site-restricted ones (e.g. ted.europa.eu) and national portals for the company's markets.
-4. Open the most promising notices with fetch_page_content and check deadline, buyer, value and requirements.
+4. Open the most promising notices with fetch_page_content and check deadline, buyer, buyer country, value and requirements. Get the country from the notice's contracting authority. The portal and market grouping can cover several countries; leave country null if you cannot confirm it.
 5. For each tender you keep, call list_files buyers/ and read its buyer's file. If there is none, or its checked date is more than 90 days before today, look up the buyer's past contract award notices (TED contract award notices, the national portal) with a few narrow Keenable searches; give fetch_page_content a prompt and max_chars, never whole pages. Write buyers/<slug>.md with checked: ${today}, also when you found no awards. List only awards with a source notice. Populate odds from relevant awards in the buyer file and include chance only when those awards support an estimate. If there are no relevant awards, omit chance and odds and say so in why.
 6. Store up to ${limit} open tenders (deadline after today) with fit 3 or more; fewer is fine, never pad the list. Call list_tenders, then create_tender for new ones and write_file for ones already there.
 
