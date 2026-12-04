@@ -12,7 +12,7 @@ import { Md } from "../components/Md"
 import { TenderSummary } from "../components/TenderSummary"
 import ChemnitzFormReview, { chemnitzFormPath, chemnitzFormSection, supportsChemnitzForm } from "./ChemnitzFormReview"
 import { type Req } from "../data"
-import { Crumbs, Flag, Meter, Px, Starburst, TextLink, Win } from "../ds"
+import { Flag, Meter, Px, Starburst, TextLink, Win } from "../ds"
 import { api, ApiError, filePath } from "../api"
 import { askAgent } from "../ask"
 import { useActivity } from "../activity"
@@ -145,14 +145,30 @@ export default function TenderPage({ id, view, showPeople, formSection }: { id: 
     go(appPath(t.id))
   }
 
+  const procedure = t.type.trim()
+  const normalize = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()
+  const titleWords = ` ${normalize(t.title)} `
+  const procedureWords = normalize(procedure)
+  const aliases = [
+    ["rfi", "request for information"], ["rfp", "request for proposal", "request for proposals"],
+    ["rfq", "request for quotation", "request for quotes"], ["eoi", "expression of interest"],
+    ["pin", "prior information notice"],
+  ].find((group) => group.includes(procedureWords)) ?? [procedureWords]
+  const showProcedure = procedureWords && !aliases.some((kind) => titleWords.includes(` ${kind} `))
+  const originalTitle = t.titleOriginal && normalize(t.titleOriginal) !== normalize(t.title) ? t.titleOriginal : ""
+
   return (
     <>
       <section className="ap-head is-tender bm-tender-head tender-summary-head">
         <div>
-          <Crumbs trail={[["Tenders", "#/"], [t.title]]} />
-          <span className="td-label inline-flex items-center gap-1.5">{t.buyer} · <Flag code={t.country} />{t.country} · {t.type}</span>
+          <a className="td-btn is-small ap-go" href="#/"><span aria-hidden="true">←</span> Tenders</a>
           <h1 className="ap-h1">{t.title}</h1>
-          {t.titleOriginal && <p className="td-muted mt-2 !text-[15px]">{t.titleOriginal}</p>}
+          <div className="tender-title-meta">
+            <span>{t.buyer}</span>
+            <span className="tender-country"><Flag code={t.country} />{t.country}</span>
+            {showProcedure && <span className="tender-procedure">{procedure}</span>}
+          </div>
+          {originalTitle && <p className="td-muted mt-2 !text-[15px]">{originalTitle}</p>}
         </div>
       </section>
 
