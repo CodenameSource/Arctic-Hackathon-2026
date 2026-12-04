@@ -1,0 +1,25 @@
+.cpdf-review { min-width: 0; }
+.cpdf-source { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; padding: 1rem; border-bottom: 1px solid var(--ink); background: #fff; position: sticky; top: 0; z-index: 4; }
+.cpdf-title { flex: 1; min-width: min(250px, 100%); }
+.cpdf-title h1 { font-size: 1rem; font-weight: 650; overflow-wrap: anywhere; }
+.cpdf-title small { font-size: .75rem; color: var(--g3); }
+.cpdf-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.cpdf-actions .td-btn { display: inline-flex; gap: 5px; align-items: center; min-height: 34px; height: auto; padding: 4px 9px; font-size: 13px; }
+.cpdf-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(245px, 26%); align-items: start; min-height: 70dvh; }
+.cpdf-area { display: grid; justify-items: center; background: var(--g1); min-height: 70dvh; overflow: auto; padding: 10px 0 24px; min-width: 0; }
+.cpdf-nav { display: flex; align-items: center; gap: .7rem; margin-bottom: 10px; font-size: .85rem; }
+.cpdf-nav .td-btn { height: 28px; padding: 0 8px; }
+.cpdf-paper { position: relative; width: max-content; height: max-content; background: #fff; box-shadow: 0 1px 5px #0003; }
+.cpdf-paper canvas { display: block; }
+.cpdf-text { position: absolute; inset: 0; overflow: clip; line-height: 1; text-align: initial; --text-scale-factor: var(--total-scale-factor); }
+.cpdf-text :is(span,br) { position: absolute; color: transparent; white-space: pre; user-select: text; cursor: text; transform-origin: 0 0; }
+.cpdf-text > :not(.markedContent), .cpdf-text .markedContent span:not(.markedContent) { font-size: calc(var(--text-scale-factor) * var(--font-height,0)); transform: rotate(var(--rotate,0deg)) scaleX(var(--scale-x,1)); }
+.cpdf-text .markedContent { display: contents; }
+.cpdf-text ::selection { background: #ff955d80; color: transparent; }
+.cpdf-notes { display: grid; align-content: start; gap: .7rem; padding: 1rem; background: #fafafa; min-height: 70dvh; border-left: 1px solid var(--g1); }
+.cpdf-notes h2 { font-size: 1rem; font-weight: 650; }
+.cpdf-notes p, .cpdf-notes label, .cpdf-quote { font-size: .82rem; }
+.cpdf-notes textarea { padding: .6rem; min-height: 160px; resize: vertical; background: #fff; border: 1px solid var(--g3); color: var(--ink); }
+.cpdf-quote { border-inline-start: 2px solid var(--g3); padding-inline-start: .55rem; }
+.cpdf-notes .td-btn { justify-self: start; }
+@media (width < 700px) { .cpdf-grid { grid-template-columns: minmax(0,1fr); } .cpdf-area,.cpdf-notes { min-height: 0; } }

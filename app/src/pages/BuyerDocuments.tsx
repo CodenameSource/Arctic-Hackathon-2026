@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react"
+import { lazy, Suspense, useEffect, useSyncExternalStore } from "react"
 import { ArrowLeft, ArrowUpRight, ChevronDown } from "lucide-react"
 import { api } from "../api"
 import { Button } from "@/components/ui/button"
@@ -63,35 +63,22 @@ export function useBuyerDocuments(tender: Tender | undefined, orgId: string | un
   return { state, retry }
 }
 
+const BuyerPdfReview = lazy(()=>import("./BuyerPdfReview"))
+
 function BuyerFileAction({ file, tenderId, compact = false }: { file: BuyerDocuments["documents"][number]; tenderId: string; compact?: boolean }) {
-  const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
-  async function download() {
-    if (busy || !file.originalId) return
-    setBusy(true);setFailed(false)
-    try {
-      const fileResult = await api<{ title:string; pdf:string }>(`/v1/tenders/${encodeURIComponent(tenderId)}/buyer-documents/original/${file.originalId}`)
-      const bytes = Uint8Array.from(atob(fileResult.pdf), (char) => char.charCodeAt(0))
-      const url = URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}))
-      const link = document.createElement("a")
-      link.href=url;link.download=fileResult.title;link.click()
-      setTimeout(()=>URL.revokeObjectURL(url),30_000)
-    } catch {setFailed(true)}
-    finally {setBusy(false)}
-  }
-  if (file.originalId) return <span className="bd-original-action">
-    <Button className="td-btn is-outline" aria-label={`Download original: ${file.title}`} disabled={busy} onClick={()=>void download()}>
-      {busy ? "Downloading…" : "Download PDF"}
-    </Button>
-    {failed && <a className="bm-link bm-quiet" href={file.url} target="_blank" rel="noopener noreferrer">Open bid pack</a>}
-  </span>
+  if(file.originalId) return <a className="td-btn is-outline"
+    href={`#/tenders/${encodeURIComponent(tenderId)}/official-form?original=${file.originalId}`}
+    aria-label={`Review original: ${file.title}`}>Review PDF</a>
   return <a className={compact ? "td-btn is-outline" : undefined} href={file.url} target="_blank" rel="noopener noreferrer" aria-label={compact ? `Open original: ${file.title}` : undefined}>
     {compact ? "Open original" : file.title} <ArrowUpRight size={compact ? 13 : 15} aria-hidden />
   </a>
 }
 
-export default function BuyerDocumentsPage({ tender, orgId }: { tender: Tender; orgId: string | undefined }) {
+export default function BuyerDocumentsPage({ tender, orgId, originalId }: { tender: Tender; orgId: string | undefined; originalId?: string }) {
   const { state, retry } = useBuyerDocuments(tender, orgId)
+  if(originalId && /^[a-f0-9]{32}$/.test(originalId)) return <Suspense fallback={<p role="status">Opening the original…</p>}>
+    <BuyerPdfReview key={`${orgId}/${tender.id}/${originalId}`} tender={tender.id} originalId={originalId} />
+  </Suspense>
   const record = state.status === "ready" ? state.record : undefined
   const notice = record?.notice ?? (/^https:\/\//i.test(tender.source?.url ?? "") ? tender.source?.url : undefined)
   const message = record?.status === "missing" ? "No public notice available."

@@ -1,9 +1,10 @@
+import { createHash } from "node:crypto";
 import { DomUtils, parseDocument } from "htmlparser2";
 import { parse as yaml } from "yaml";
 import { buyerArchiveEntries, buyerArchivePdf } from "./buyer-archive.ts";
-import { publicHttps, readPublicBuyerArchive, readPublicProcurementPage } from "./public-page.ts";
+import { publicHttps, readPublicBuyerArchive, readPublicBuyerPdf, readPublicProcurementPage } from "./public-page.ts";
 
-type Link = { title: string; url: string; via: string; archive?: boolean; supplier?: boolean; originalId?: string };
+type Link = { title: string; url: string; via: string; archive?: boolean; supplier?: boolean; originalId?: string; archiveMember?: boolean };
 export type BuyerDocuments = {
   notice: string | null;
   documents: Link[];
@@ -168,10 +169,10 @@ export async function discoverBuyerDocuments(notice: string, read: (url: string)
   }
   const archive = [...documents.values()].find((link) => link.archive);
   const bytes = archive ? await readArchive(archive.url) : undefined;
-  const originals = archive && bytes ? buyerArchiveEntries(bytes,archive.url).map(({id,member}) => ({
-    title: member.split("/").at(-1)!, url: archive.url, via: archive.via, originalId:id,
+  const originals: Link[] = archive && bytes ? buyerArchiveEntries(bytes,archive.url).map(({id,member}) => ({
+    title: member.split("/").at(-1)!, url: archive.url, via: archive.via, originalId:id, archiveMember:true,
   })) : [];
-  return { notice, documents: [...originals,...documents.values()].slice(0, 24), portals: [...portals.values()],
+  return { notice, documents: [...originals,...documents.values()].slice(0, 24).map(file=>!file.originalId && !file.archive && /\.pdf$/i.test(new URL(file.url).pathname) ? {...file, originalId:createHash("sha256").update("direct:"+file.url).digest("hex").slice(0,32)} : file), portals: [...portals.values()],
     status: limited ? "limited" : documents.size ? "found" : "none" };
 }
 
@@ -182,13 +183,31 @@ async function guardedArchive(url: string) {
   try { return await readPublicBuyerArchive(url); }
   finally { archiveRequests--; }
 }
-export async function readBuyerArchiveOriginal(notice: string, id: string) {
+const originalCache = new Map<string, { bytes: Buffer; digest: string; expires: number }>();
+export async function readBuyerOriginal(notice: string, id: string) {
   if (!/^[a-f0-9]{32}$/.test(id)) return;
-  const original = (await cachedBuyerDocuments(notice)).documents.find((file) => file.originalId === id);
+  const result = await cachedBuyerDocuments(notice);
+  const original = result.documents.find((file) => file.originalId === id);
   if (!original) return;
-  const source = await guardedArchive(original.url);
-  const pdf = source && buyerArchivePdf(source, original.url, id);
-  if (pdf) return { title: original.title, pdf: pdf.toString("base64") };
+  let cached = originalCache.get(id);
+  if (!cached || cached.expires < Date.now()) {
+    if (archiveRequests >= 3) return;
+    archiveRequests++;
+    try {
+      let pdf;
+      if (original.archiveMember) {
+        const archive = await readPublicBuyerArchive(original.url);
+        pdf = archive && buyerArchivePdf(archive, original.url, id);
+      } else {
+        pdf = await readPublicBuyerPdf(original.url);
+      }
+      if (!pdf) return;
+      cached = {bytes:pdf,digest:createHash("sha256").update(pdf).digest("hex"),expires:Date.now()+60_000};
+      if (originalCache.size >= 4) originalCache.delete(originalCache.keys().next().value!);
+      originalCache.set(id,cached);
+    } finally { archiveRequests--; }
+  }
+  return { title: original.title, source: original.url, via: original.via, portal: result.portals.find(link=>link.supplier)?.url, digest:cached.digest, pdf:cached.bytes };
 }
 
 // Notice text is public; cache only public results in this process and limit reviewer concurrency.

@@ -38,7 +38,7 @@ reqs:
 `,
 });
 const workspace = { org: { id: "official-review-fixture", name: "Example Workspace" }, complete: true, formChatPilot: true, billing: { paywall: false } };
-const types = { ".js": "text/javascript", ".html": "text/html", ".css": "text/css", ".png": "image/png", ".woff2": "font/woff2", ".svg": "image/svg+xml" };
+const types = { ".js": "text/javascript", ".mjs": "text/javascript", ".html": "text/html", ".css": "text/css", ".png": "image/png", ".woff2": "font/woff2", ".svg": "image/svg+xml" };
 
 export const fixtureOwner = "fixture.owner.jwt";
 export const fixtureOther = "fixture.other.jwt";

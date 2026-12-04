@@ -33,7 +33,7 @@ async function readDraft(path: string) {
   }
 }
 
-export default function TenderPage({ id, view, showPeople, formSection }: { id: string; view?: string; showPeople?: boolean; formSection?: string }) {
+export default function TenderPage({ id, view, showPeople, formSection, buyerOriginal }: { id: string; view?: string; showPeople?: boolean; formSection?: string; buyerOriginal?: string }) {
   const { deals, apply, tenders, reload, paywall, gate, me } = useStore()
   const t = tenders.find((x) => x.id === id)
   const buyerMap = useBuyerMap(t?.id)
@@ -64,7 +64,7 @@ export default function TenderPage({ id, view, showPeople, formSection }: { id: 
   )
 
   const officialForm = supportsChemnitzForm(t)
-  if (view === "official-form") return officialForm ? <ChemnitzFormReview tender={t} target={formSection} /> : <BuyerDocumentsPage tender={t} orgId={me?.org.id} />
+  if (view === "official-form") return officialForm ? <ChemnitzFormReview tender={t} target={formSection} /> : <BuyerDocumentsPage tender={t} orgId={me?.org.id} originalId={buyerOriginal} />
   if (view && view !== "official-form") return <BuyerMapPage tender={t} model={buyerMap} view={view} />
 
   const c = counts(t), closed = isClosed(t)

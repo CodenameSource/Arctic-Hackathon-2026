@@ -1,5 +1,5 @@
 import { TENDER_DOCUMENT_LINKS_FILE, tenderRequirementNames, type TenderDocumentLink } from "../agent/tender-document-links.ts";
-import { buyerNotice, cachedBuyerDocuments, readBuyerArchiveOriginal } from "../agent/buyer-documents.ts";
+import { buyerNotice, cachedBuyerDocuments, readBuyerOriginal } from "../agent/buyer-documents.ts";
 // Crispy Tenders API, onboarding part (#4): `node api/server.ts`. Contract: docs/onboarding.md; agent guide: app/public/setup.md.
 //   GET  /setup.md                      the guide, with this server as the API base
 //   POST /v1/signup                     → tnd_ key at once, account unclaimed for 7 days, 6-digit code emailed
@@ -1014,7 +1014,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     let path: string;
     try { path = decodeURIComponent(p.slice("/v1/files/".length)); } catch { throw bad("invalid_path", "Path is not valid URL encoding."); }
     const ext = checkPath(path, true);
-    if (/^tenders\/[^/]+\/workspace-document-links\.json$/.test(path))
+    if (/^tenders\/[^/]+\/(?:workspace-document-links|buyer-review-[a-f0-9]{32})\.json$/.test(path))
       throw new ApiError(403, "managed_file", "Use the signed-in workspace to manage tender document links.");
     if (/^tenders\/[^/]+\/official-form-working-copy\.json$/.test(path))
       throw new ApiError(403, "managed_file", "Open this working copy from the signed-in workspace.");
@@ -1134,14 +1134,46 @@ export async function route(req: IncomingMessage): Promise<Reply> {
   }
 
   const buyerOriginal = p.match(/^\/v1\/tenders\/([^/]+)\/buyer-documents\/original\/([a-f0-9]{32})$/);
-  if (buyerOriginal && m === "GET") {
+  if (buyerOriginal && (m === "GET" || m === "PUT")) {
     if (!browserChat(org,req)) throw new ApiError(403,"user_action","Use the signed-in workspace.");
-    const id = tenderId(buyerOriginal[1]), md = await db.readFile(org.id,`tenders/${id}/tender.md`);
+    const id = tenderId(buyerOriginal[1]), file = buyerOriginal[2], dir = `tenders/${id}`, path = `${dir}/buyer-review-${file}.json`;
+    const md = await db.readFile(org.id,`${dir}/tender.md`);
     if (md === undefined) throw noTender(id);
     const notice = buyerNotice(md);
-    const original = notice && await readBuyerArchiveOriginal(notice,buyerOriginal[2]);
-    if (!original) throw new ApiError(404,"not_found","The verified original is unavailable. Open the public bid pack.");
-    return [200,original,{"cache-control":"no-store"}];
+    const original = notice && await readBuyerOriginal(notice,file);
+    if (!original) throw new ApiError(404,"not_found","The verified original is unavailable. Open the public source.");
+    const headers = {"cache-control":"no-store"};
+    const readNotes = async () => {
+      const raw = await db.readFile(org.id,path);
+      if (raw === undefined) return null;
+      const parsed = JSON.parse(raw);
+      if (typeof parsed?.source !== "string" || typeof parsed.revision !== "string" ||
+          !parsed.notes || !Object.values(parsed.notes).every((note:any) => typeof note?.text==="string" && typeof note?.quote==="string"))
+        throw new ApiError(409,"bad_notes","Review notes are unavailable; no changes were saved.");
+      return parsed;
+    };
+    if (m === "GET") {
+      const saved = await readNotes(), {pdf,...info}=original;
+      return [200,{...info,pdf:pdf.toString("base64"),draft:saved?.source===info.digest ? saved : null,oldDraft:!!saved&&saved.source!==info.digest},headers];
+    }
+    const change = await json(req);
+    if (change?.digest !== original.digest || !Number.isInteger(change.page) || change.page<1 || change.page>5000 ||
+        typeof change.text !== "string" || change.text.length>4000 || typeof change.quote!=="string" || change.quote.length>500)
+      throw bad("invalid_note","Review note or original version is invalid.");
+    return serial(`${org.id}/${path}`,async ():Promise<Reply>=>{
+      const saved = await readNotes();
+      if (saved && saved.source!==original.digest)
+        throw new ApiError(409,"changed_source","The buyer replaced this PDF. Existing notes were preserved.");
+      if ((saved?.revision??null)!==change.revision)
+        throw new ApiError(409,"changed_notes","Notes changed. Reopen the original before saving.");
+      const notes = {...saved?.notes};
+      if (change.text.trim()) notes[change.page]={text:change.text,quote:change.quote};
+      else delete notes[change.page];
+      if (Object.keys(notes).length>50) throw bad("too_many_notes","Up to 50 pages can have notes.");
+      const next = {source:original.digest,revision:randomUUID(),notes};
+      await db.writeFile(org.id,path,JSON.stringify(next),FILE_TYPES[".json"]);
+      return [200,next,headers];
+    });
   }
 
   const buyerDocuments = p.match(/^\/v1\/tenders\/([^/]+)\/buyer-documents$/);

@@ -45,6 +45,11 @@ export async function readPublicBuyerArchive(value: string) {
   return page?.whole && page.body[0] === 0x50 ? page.body : undefined;
 }
 
+export async function readPublicBuyerPdf(value: string) {
+  const page = await readPublic(value, "application/pdf", (type) => /^application\/pdf\b/i.test(type), 2 * 1024 * 1024 + 1);
+  return page?.whole && page.body.subarray(0,5).toString() === "%PDF-" ? page.body : undefined;
+}
+
 /** A PNG, JPEG or WebP image of up to 2 MB, or undefined. */
 export async function readPublicImage(value: string): Promise<Buffer | undefined> {
   const image = await readPublic(value, "image/png, image/jpeg, image/webp",
