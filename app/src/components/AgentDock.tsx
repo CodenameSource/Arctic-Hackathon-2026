@@ -10,7 +10,7 @@ import { attemptFormEdits, clearFormSelection, goToFormSection, rememberFormSele
 import { fieldText, formAction, type ExpectedFormEdit, type FormChatAction, type FormDraftField } from "../../../agent/form-chat-contract"
 import "./agent-dock.css"
 
-type Context = { page: ChatPage; tender?: string; section?: string; label: string; requirements?: string[] }
+type Context = { page: ChatPage; tender?: string; section?: string; original?: string; label: string; requirements?: string[] }
 type Proposal = { action:FormChatAction; tender:string; edits?:ExpectedFormEdit[]; result?:string }
 type Attachment = { file: File; key: string; tender: string; label: string; requirements: string[]; requirement: string; documentId?: string }
 type AttachmentReceipt = Pick<Attachment,"tender"|"label"|"requirement"> & { documentId:string; name:string; unlinked?:boolean }
@@ -35,9 +35,11 @@ export function chatContext(path: string, tenders: Tender[]): Context {
     const page = view === "official-form" ? "document" : view === "application" ? "application"
       : view === "people" || view === "partners" || new URLSearchParams(query).get("view") === "people" ? "buyer" : "tender"
     const section = page === "document" ? new URLSearchParams(query).get("section") : null
+    const original = page === "document" ? new URLSearchParams(query).get("original") : null
     const name = tender.buyer || tender.title
     return { page, tender: tender.id, requirements: tender.reqs.map(({ name }) => name), label: (page === "document" ? "Form" : page === "application" ? "Application" : page === "buyer" ? "Buyer" : "Tender") + " · " + name,
-      ...(section && /^(register|versicherungen|referenzen|technik|ausschlussgruende)$/.test(section) ? { section } : {}) }
+      ...(original && /^[a-f0-9]{32}$/.test(original) ? { original } : {}),
+      ...(section && !original && /^(register|versicherungen|referenzen|technik|ausschlussgruende)$/.test(section) ? { section } : {}) }
   }
   const page = route === "/settings" ? "settings" : route === "/profile" ? "profile" : route === "/deals" ? "deals" : "tenders"
   return { page, label: "No tender" }
@@ -46,7 +48,7 @@ export function chatContext(path: string, tenders: Tender[]): Context {
 export function AgentDock({ open, onClose, context, gate, attachmentsEnabled = false }: {
   open: boolean; onClose: () => void; context: Context; gate: () => boolean; attachmentsEnabled?: boolean
 }) {
-  const formRoute = `${context.page}/${context.tender ?? ""}`
+  const formRoute = `${context.page}/${context.tender ?? ""}/${context.original ?? ""}`
   const routeScope = useRef({ key:formRoute })
   if (routeScope.current.key !== formRoute) routeScope.current = { key:formRoute }
   const [draft, setDraft] = useState("")
@@ -77,7 +79,7 @@ export function AgentDock({ open, onClose, context, gate, attachmentsEnabled = f
 
   const draftView = useFormContext(context.page === "document" ? context.tender : undefined)
   const selection = useFormSelection(draftView?.tenderId)
-  const limit = draftView ? (selection ? 1800 : 2400) : LIMIT
+  const limit = draftView ? (selection ? 1800 : 2400) : context.original ? 2400 : LIMIT
   const inFlight = useRef(false)
   const input = useRef<HTMLTextAreaElement>(null)
   const log = useRef<HTMLDivElement>(null)

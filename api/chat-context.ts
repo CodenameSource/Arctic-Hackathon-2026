@@ -4,21 +4,22 @@ const GLOBAL = new Set(["tenders", "deals", "profile", "settings"])
 const TENDER = new Set(["tender", "application", "buyer", "document"])
 const SECTIONS = new Set(["register", "versicherungen", "referenzen", "technik", "ausschlussgruende"])
 
-type Context = { page: string; tender?: string; section?: string; draft?: FormContext }
+type Context = { page: string; tender?: string; section?: string; original?: string; draft?: FormContext }
 
 /** Accept only known UI views, not arbitrary URL fragments, filenames or document text. */
 export function parseChatContext(value: unknown): Context | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null
-  const { page, tender, section, draft } = value as Record<string, unknown>
+  const { page, tender, section, original, draft } = value as Record<string, unknown>
   if (typeof page !== "string") return null
-  if (GLOBAL.has(page)) return tender === undefined && section === undefined && draft === undefined ? { page } : null
+  if (GLOBAL.has(page)) return tender === undefined && section === undefined && original === undefined && draft === undefined ? { page } : null
   if (!TENDER.has(page) || typeof tender !== "string" || !/^[\w-]{1,64}$/.test(tender)) return null
   if (section !== undefined && (page !== "document" || typeof section !== "string" || !SECTIONS.has(section))) return null
   if (draft !== undefined && (page !== "document" || !draft || typeof draft !== "object" || Array.isArray(draft))) return null
+  if (original !== undefined && (page !== "document" || typeof original !== "string" || !/^[a-f0-9]{32}$/.test(original) || draft !== undefined || section !== undefined)) return null
   const d = draft as Record<string,unknown> | undefined
   const compact = d ? compactFormFields(d.fields) : undefined
   const selectedText = d ? compactFormSelection(d.selectedText) : undefined
-  return { page, tender, ...(typeof section === "string" ? { section } : {}),
+  return { page, tender, ...(typeof original === "string" ? { original } : {}), ...(typeof section === "string" ? { section } : {}),
     ...(compact && d ? { draft: { ...compact, ...(selectedText ? {selectedText} : {}), ...(formSection(section) ? {section} : {}), ...(d.omitted === true ? {omitted:true} : {}), ...(typeof d.previous === "string" ? {previous:d.previous.slice(0,450)} : {}), readOnly: d.readOnly !== false } } : {}) }
 }
 

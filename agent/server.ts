@@ -71,13 +71,14 @@ app.post("/agent/form-review", json(z.object({
   org, tender, text: z.string().trim().min(1).max(8000),
   latestUserMessage: z.string().trim().min(1).max(8000).optional(),
   evidenceOnly: z.boolean().optional(),
+  verifiedPdf: z.literal(true).optional(),
 })), async (c) => {
-  const { org, tender, text, latestUserMessage, evidenceOnly } = c.req.valid("json");
+  const { org, tender, text, latestUserMessage, evidenceOnly, verifiedPdf } = c.req.valid("json");
   if (!KEY || !env.ANTHROPIC_API_KEY)
     throw new HTTPException(503, {message:"Keyed form review is not configured."});
   const only = `tenders/${tender}/`;
   const notice = await readFile(org, `${only}tender.md`);
-  if (!notice || !tenderSupportsOfficialForm(notice))
+  if (!notice || (!verifiedPdf && !tenderSupportsOfficialForm(notice)))
     throw new HTTPException(404, {message:"No supported buyer form for this tender."});
   const source = fileApi(org);
   const allow = (path: string) => {

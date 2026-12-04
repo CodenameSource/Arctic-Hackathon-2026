@@ -6,7 +6,7 @@ import { newTurn } from "./live"
 import type { FormContext, FormChatAction } from "../../agent/form-chat-contract"
 
 export type ChatPage = "tenders" | "tender" | "deals" | "profile" | "settings" | "application" | "buyer" | "document"
-export type AgentChatContext = { page: ChatPage; tender?: string; section?: string; draft?: FormContext }
+export type AgentChatContext = { page: ChatPage; tender?: string; section?: string; original?: string; draft?: FormContext }
 
 /** `ref` ties the turn to what it is about (e.g. a requirement), so that page shows the answer in place. */
 export function askAgent(text: string, label: string, ref?: string, context?: AgentChatContext, fillFromSources = false) {

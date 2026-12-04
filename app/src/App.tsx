@@ -31,7 +31,7 @@ function Shell({ path, children }: { path: string; children: React.ReactNode }) 
   const mounted = useFormContext(context.page === "document" ? context.tender : undefined)
   const pilot = me?.formChatPilot === true
   const chatEnabled = context.page === "document"
-    ? !!mounted && (pilot || me?.supportedFormChat === true)
+    ? (!!mounted || !!context.original) && (pilot || me?.supportedFormChat === true)
     : pilot || me?.chatDockRollout === true
   useEffect(() => { if (!chatEnabled) setChatOpen(false) }, [chatEnabled])
   const opener = useRef<HTMLButtonElement>(null)
