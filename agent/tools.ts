@@ -85,7 +85,7 @@ export function readOnly(path: string): string | null {
   return null;
 }
 
-export function tendoraTools(files: FileApi, searchCountries: readonly string[] = []) {
+export function tendoraTools(files: FileApi, searchCountries: readonly string[] = [], reviewOnly = false) {
   return createSdkMcpServer({
     name: "tendora",
     version: "0.1.0",
@@ -98,7 +98,7 @@ export function tendoraTools(files: FileApi, searchCountries: readonly string[] 
         { path: z.string() },
         ({ path }) => safe(() => files.read(path)),
         { annotations: { readOnlyHint: true } }),
-      tool("write_file", "Create or replace a whole text file of the organisation. Read it first if it exists: the write replaces it. Not for documents/ or tenders/<id>/deal.json.",
+      ...(!reviewOnly ? [tool("write_file", "Create or replace a whole text file of the organisation. Read it first if it exists: the write replaces it. Not for documents/ or tenders/<id>/deal.json.",
         { path: z.string(), content: z.string() },
         ({ path: rawPath, content }) => safe(async () => {
           const path = cleanPath(rawPath);
@@ -141,7 +141,7 @@ export function tendoraTools(files: FileApi, searchCountries: readonly string[] 
             }
           }
           return JSON.stringify(await files.createTender(title, (id) => withId(content, id)));
-        })),
+        }))] : []),
     ],
   });
 }

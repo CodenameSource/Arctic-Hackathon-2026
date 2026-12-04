@@ -8,7 +8,11 @@ import { HTTPException } from "hono/http-exception";
 import { stream } from "hono/streaming";
 import { listen } from "./events.ts";
 import { z } from "zod";
-import { FileApiError, fileApi } from "./files.ts";
+import { FileApiError, cleanPath, fileApi } from "./files.ts";
+import { runAgent } from "./runtime.ts";
+import { tenderSupportsOfficialForm } from "./official-form-working-copy.ts";
+import { classifyExplicitFormFill } from "./form-fill-intent.ts";
+import { formReviewOutputSchema, structuredFormReply } from "./form-review-output.ts";
 import { activeSubmit, answer, chat, getRun, log, restoreRuns, startRun } from "./jobs.ts";
 import { prepareSubmission, SubmissionBlocked, submissionFiles } from "./submission-readiness.ts";
 
@@ -60,6 +64,41 @@ app.post("/agent/chat", json(chatBody), async (c) => {
     catch (e) { log({ chat: `${org}:${session}`, error: String(e) }); await line({ error: "agent failed" }); }
     finally { stop(); }
   });
+});
+
+// A form review never gets write, communication, or submission tools and does not persist its SDK transcript.
+app.post("/agent/form-review", json(z.object({
+  org, tender, text: z.string().trim().min(1).max(8000),
+  latestUserMessage: z.string().trim().min(1).max(8000).optional(),
+  evidenceOnly: z.boolean().optional(),
+})), async (c) => {
+  const { org, tender, text, latestUserMessage, evidenceOnly } = c.req.valid("json");
+  if (!KEY || !env.ANTHROPIC_API_KEY)
+    throw new HTTPException(503, {message:"Keyed form review is not configured."});
+  const only = `tenders/${tender}/`;
+  const notice = await readFile(org, `${only}tender.md`);
+  if (!notice || !tenderSupportsOfficialForm(notice))
+    throw new HTTPException(404, {message:"No supported buyer form for this tender."});
+  const source = fileApi(org);
+  const allow = (path: string) => {
+    const p = cleanPath(path);
+    return !evidenceOnly && (p === "profile.md" || p === `${only}tender.md` || p === `${only}application.md`);
+  };
+  const refuse = async (): Promise<never> => { throw new Error("Form review is read-only and scoped to this tender."); };
+  const files = {
+    ...source,
+    list: async () => evidenceOnly ? [] : (await source.list(only)).filter((entry) => allow(entry.path)),
+    read: (path:string) => allow(path) ? source.read(path) : refuse(),
+    download: refuse, write: refuse, setPicture: refuse, createTender: refuse,
+  };
+  const result = await runAgent({ org, files, prompt:text, effort:"low", formReview:true, outputSchema:formReviewOutputSchema, signal:AbortSignal.timeout(90_000) });
+  if (!result.ok) throw new HTTPException(502, {message:"Form review failed."});
+  const response = structuredFormReply(result.structured);
+  if (!response) throw new HTTPException(502, {message:"The agent did not return a structured form review. Try again."});
+  // Intent comes from the current user's message alone. Draft contents and generated prose cannot authorize applying edits.
+  const autoApply = !evidenceOnly && latestUserMessage && response.action && response.action.kind !== "open_section"
+    && await classifyExplicitFormFill(latestUserMessage,c.req.raw.signal).catch(() => false);
+  return c.json({ ...response, ...(autoApply ? {autoApply:true} : {}) });
 });
 
 // A tender search, the application for one tender, or its submission, in the background; poll GET /agent/runs/:id.

@@ -31,6 +31,11 @@ import { buyerNotice, cachedBuyerDocuments } from "../agent/buyer-documents.ts";
 //   GET  /v1/agent/runs/{runId}         one of the org's agent runs: status, files written, open question, progress log
 //   POST /v1/agent/runs/{runId}/answer {question, text}   answer the run's open question (login, 2FA code, confirm)
 //   POST /v1/login, /v1/session/refresh  browser login: magic link → Supabase access token as the bearer
+import { searchablePdf } from "./pdf-evidence.ts";
+import { collectFormEvidence, evidencePrompt, groundedEvidenceAction } from "./form-evidence.ts";
+import { parseChatContext, textWithChatContext } from "./chat-context.ts";
+import { extractFormAction } from "../agent/form-chat-contract.ts";
+import { structuredFormReply } from "../agent/form-review-output.ts";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
@@ -156,6 +161,17 @@ async function userOrg(token: string): Promise<Org> {
 }
 
 const auth = (req: IncomingMessage) => authToken((req.headers.authorization ?? "").replace(/^Bearer /, ""), req.headers["x-org-id"] as string | undefined);
+
+// The contextual dock and supported form assistance have independent opt-in switches.
+const browserChat = (org: Org, req: IncomingMessage) =>
+  !org.internal && /^Bearer [\w-]+\.[\w-]+\.[\w-]+$/.test(req.headers.authorization ?? "");
+const formChatPilot = (org: Org, req: IncomingMessage) =>
+  browserChat(org, req) &&
+  (env.FORM_CHAT_PILOT_ORGS ?? "").split(",").some((id) => id.trim() !== "" && id.trim() === org.id);
+const chatDockRollout = (org: Org, req: IncomingMessage) =>
+  browserChat(org, req) && env.CHAT_DOCK_ROLLOUT === "on";
+const supportedFormChat = (org: Org, req: IncomingMessage) =>
+  browserChat(org, req) && env.FORM_CHAT_SUPPORTED_FORMS === "on";
 
 /** The caller's org from its bearer token: an API key, a browser session, or the internal key with X-Org-Id. */
 async function authToken(token: string, orgHeader?: string): Promise<Org> {
@@ -361,13 +377,13 @@ async function paywall(org: Org): Promise<boolean> {
 const FREE_MESSAGES = Number(env.FREE_MESSAGES ?? 10);
 const USAGE = "billing/free-messages.txt";
 /** Counts one message; 402 once the org is past the free search and has used its free messages. */
-async function freeMessage(org: Org, message: string) {
+async function freeMessage(org: Org, message: string, preview=false) {
   if (org.internal || !(await paywall(org))) return;
   // ponytail: a counter in an org file, no migration; two messages at the same moment can both pass as the last free one
   const used = Number(await db.readFile(org.id, USAGE)) || 0;
   if (used >= FREE_MESSAGES) throw new ApiError(402, "payment_required", message,
     "POST /v1/billing/checkout and give your user the checkout_url. When GET /v1/onboarding shows billing.paid: true, retry this call.");
-  await db.writeFile(org.id, USAGE, String(used + 1), "text/plain; charset=utf-8");
+  if (!preview) await db.writeFile(org.id, USAGE, String(used + 1), "text/plain; charset=utf-8");
 }
 async function requirePaid(org: Org) {
   if (org.internal) return; // our org agent: it acts on gated requests (chat, WhatsApp) or runs the free search
@@ -548,7 +564,8 @@ export async function route(req: IncomingMessage): Promise<Reply> {
   if (m === "GET" && p === "/v1/onboarding") {
     const { id, name, email, website } = org;
     const [s, plan, picture] = await Promise.all([orgStatus(org), billing(org), pictureUrl(org)]);
-    return [200, { org: { id, name, email, website, picture }, ...s, search: await searchStatus(org, s.complete), billing: plan }];
+    return [200, { org: { id, name, email, website, picture }, ...s, search: await searchStatus(org, s.complete), billing: plan, formChatPilot: formChatPilot(org, req),
+      chatDockRollout: chatDockRollout(org, req), supportedFormChat: supportedFormChat(org, req) }];
   }
 
   // Every tender of the org in one call: tender.md as written by the agent, deal.json once applied, and the files next to them.
@@ -599,20 +616,88 @@ export async function route(req: IncomingMessage): Promise<Reply> {
   }
   // The org agent (#22) for the app: one chat turn in the org's "app" thread. Unset AGENT_API_URL: 503, the app says so.
   if (m === "POST" && p === "/v1/agent/chat") {
-    await freeMessage(org, `Your ${FREE_MESSAGES} free messages with the agent are used up. Chatting needs a Crispy Tenders subscription.`);
     const b = await json(req);
     const text = String(b.text ?? "").trim(), turn = b.turn;
     if (!text || text.length > 8000) throw bad("invalid_request", "text is required (up to 8,000 characters).");
     if (turn !== undefined && (typeof turn !== "string" || !UUID.test(turn))) throw bad("invalid_request", "turn must be a uuid you choose, to follow the turn on /v1/stream.");
+    const context = parseChatContext(b.context);
+    if (b.context !== undefined && !context) throw bad("invalid_request", "Unknown agent chat context.");
+    if (context) {
+      const pilot = formChatPilot(org, req);
+      // The form uses only its guarded review route. Do not silently drop into ordinary agent chat during load.
+      const permitted = context.page === "document"
+        ? (context.draft ? pilot || supportedFormChat(org, req) : pilot)
+        : pilot || chatDockRollout(org, req);
+      if (!permitted) throw new ApiError(403, "form_chat_unavailable", "Contextual chat is not enabled for this view.");
+    }
+    if (context?.tender) {
+      const dir = `tenders/${context.tender}`;
+      const tender = await db.readFile(org.id, `${dir}/tender.md`);
+      if (tender === undefined) throw new ApiError(404, "not_found", "This tender is no longer available.");
+      if (context.draft) {
+        if (!tenderSupportsOfficialForm(tender)) throw bad("invalid_request", "This tender does not use this working copy.");
+        const dealPath = `${dir}/deal.json`, raw = await db.readFile(org.id, dealPath);
+        if (raw !== undefined && dealOf(raw, dealPath).stage !== "preparing") context.draft.readOnly = true;
+      }
+    }
+    const fillFromSources = b.fillFromSources === true;
+    if (b.fillFromSources !== undefined && (!fillFromSources || !context?.draft || !context.tender || !browserChat(org,req)))
+      throw bad("invalid_request", "Open a working copy in your signed-in workspace to fill from files.");
+    if (fillFromSources && context!.draft!.readOnly) throw bad("invalid_request", "This working copy is read-only.");
+    const basePrompt = context ? textWithChatContext(text, context,fillFromSources) : text;
+    if (basePrompt.length > 8000) throw bad("invalid_request", "Message is too long with page context.");
+    const subscriptionMessage = `Your ${FREE_MESSAGES} free messages with the agent are used up. Chatting needs a Crispy Tenders subscription.`;
+    if (fillFromSources) {
+      if (!env.AGENT_API_URL) throw agentOffline();
+      await freeMessage(org,subscriptionMessage,true);
+    }
+    const evidence = fillFromSources ? await collectFormEvidence(org.id,context!.tender!,{
+      read:db.readBoundedText,
+      pdf:async(owner,path,limit)=>{
+        const bytes=await db.readBoundedFile(owner,path,limit);
+        return bytes && searchablePdf(bytes);
+      },
+      documents:async (owner,linked)=>{
+        const list = (filter:string,limit:number) => db.select("documents",`org_id=eq.${owner}&select=org_id,id,name,path,size&or=(name.ilike.*.md,name.ilike.*.txt,name.ilike.*.pdf)${filter}&order=created_at.desc&limit=${limit}`);
+        const [priority,workspace] = await Promise.all([linked.length ? list(`&id=in.(${linked.join(",")})`,12) : [],list("",18)]);
+        const seen = new Set<string>();
+        return [...priority,...workspace].filter((row)=>!seen.has(row.id) && !!seen.add(row.id));
+      },
+    }) : undefined;
+    const skipped = evidence?.unreadable.length ? ` Couldn’t read PDF text in: ${evidence.unreadable.join("; ")}. Scans are not OCR’d.` : "";
+    if (evidence && !evidence.sources.length)
+      return [200, {reply:"No readable evidence found in the company profile, small TXT or Markdown files, or searchable PDFs."+skipped}];
+    const prompt = evidence ? evidencePrompt(evidence.sources,8000-basePrompt.length)+basePrompt : basePrompt;
+    if (prompt.length > 8000) throw bad("invalid_request", "Message is too long with page context.");
+    await freeMessage(org,subscriptionMessage);
     if (!env.AGENT_API_URL) throw agentOffline();
-    const r = await fetch(`${env.AGENT_API_URL}/agent/chat`, {
+    const r = await fetch(`${env.AGENT_API_URL}/agent/${context?.draft ? "form-review" : "chat"}`, {
       method: "POST", signal: AbortSignal.timeout(300_000), headers: agentHeaders(),
-      body: JSON.stringify({ org: org.id, session: "app", text, ...(turn ? { turn } : {}) }),
+      body: JSON.stringify(context?.draft
+        ? { org: org.id, tender: context.tender, text: prompt, ...(fillFromSources ? {evidenceOnly:true} : !context.draft.readOnly ? {latestUserMessage:text} : {}) }
+        : { org: org.id, session: "app", text: prompt, ...(turn ? { turn } : {}) }),
     });
     const out = await r.json().catch(() => ({}));
     log({ org: org.id, agentChat: r.status });
     if (!r.ok) throw new ApiError(502, "agent_failed", String(out.error ?? `Agent answered ${r.status}.`), "Retry in a minute.", true, 60);
-    return [200, { reply: String(out.reply ?? "") }];
+    const reply = String(out.reply ?? "");
+    if (context?.draft) {
+      // Rollout compatibility for an older agent. On the new contract, explicit null never falls back to fenced text.
+      const typed = Object.hasOwn(out, "action");
+      const result = typed ? structuredFormReply(out) : extractFormAction(reply);
+      if (!result) throw new ApiError(502, "agent_failed", "The agent did not return a usable review.");
+      if (evidence) {
+        const grounded = groundedEvidenceAction(typed ? result.action : null,context.draft,evidence.sources,prompt);
+        if (!grounded.action)
+          return [200, {reply:"I couldn’t find exact source text for a blank field. No changes proposed. I checked the available profile and supported text documents."+skipped}];
+        return [200, {reply:`Review these draft suggestions. Sources: ${grounded.refs!.join("; ")}.${skipped}`,action:grounded.action}];
+      }
+      const action = result.action;
+      const autoApply = typed && !context.draft.readOnly && action && action.kind !== "open_section" && out.autoApply === true;
+      return [200, {reply:result.reply, ...(action && (!context.draft.readOnly || action.kind === "open_section") ? {action} : {}),
+        ...(autoApply ? {autoApply:true} : {})}];
+    }
+    return [200, { reply }];
   }
 
   // Search again, with the profile as it is now: the first search only ever sees the profile it completed with.

@@ -1,6 +1,7 @@
+.ct-form-shell { container: ct-form / inline-size; min-width: 0; }
 /* The approved review prototype, scoped so tender/app styles cannot be changed. */
-.ap-shell:has(.cf-document) { display: block; }
-.ap-shell:has(.cf-document) > .ap-side { display: none; }
+.ap-shell:not(.ct-form-chat-pilot):has(.cf-document) { display: block; }
+.ap-shell:not(.ct-form-chat-pilot):has(.cf-document) > .ap-side { display: none; }
 .ap-shell:has(.cf-document) > .ap-main { padding: 0; }
 .ap-shell:has(.cf-document) > .td-frame::before { display: none; }
 @font-face{font-family:"CT Form Inter";font-weight:100 900;font-display:swap;src:local("Inter Variable"),local("Inter")}
@@ -44,6 +45,7 @@
   .bar{position:sticky;top:0;z-index:40;background-color:rgb(255 255 255 / .97);
     background-image:repeating-linear-gradient(to right,var(--frame) 0 4px,transparent 4px 8px);background-position:0 100%;background-repeat:no-repeat;background-size:100% 1px}
   .bar-in{max-width:1160px;margin:0 auto;padding:12px 32px;min-height:var(--bar-h);display:flex;align-items:center;gap:12px 24px}
+  .bar-back{flex:none}
   .src{flex:1;min-width:0}
   .src .td-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .src-title{margin:2px 0 0;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -139,10 +141,10 @@
 
 
   /* ===== Narrow (incl. 390px): sheet per section, notes as bands between ===== */
-  @media (max-width:900px){
+  @container ct-form (max-width:900px){
     :scope{--bar-h:112px;--pad-x:18px}
     .bar-in{flex-wrap:wrap;padding:10px 14px;gap:8px 12px}
-    .src{flex:1 1 100%}
+    .src{flex:1 1 calc(100% - 152px)}
     .bar .td-link{margin-right:auto}
     .bar .td-btn{height:36px;padding:0 12px;font-size:13px}
     .form-main{padding:16px 12px 8px}
@@ -168,12 +170,11 @@
     .refs .wert{width:100%}
   }
   @media (prefers-reduced-motion:reduce){section.sheet.flash{animation:none}}
-  .bar-link { text-decoration: none; color: var(--muted); }
-  .bar-link:hover { text-decoration: underline; }
 }
 
 /* English is an overlay, not part of the German working copy. */
-.cf-document .cf-translation-wording { cursor: help; }
+.cf-document .cf-translation-wording { cursor: help; -webkit-user-select: text; user-select: text; }
+.cf-document .cf-translation-wording::highlight(ct-agent-quote) { background-color: var(--lilac); color: var(--ink); }
 .cf-document .cf-translation-wording:focus-visible { outline: 2px solid #f25410; outline-offset: 3px; }
 .cf-translation-tip {
   position: fixed;
@@ -199,7 +200,7 @@
 .cf-document .cf-save-state { max-width: 1160px; margin: -5px auto 0; padding: 0 32px 8px; font-size: 12px; }
 .cf-document .cf-save-state [role="alert"] { color: #962e0d; }
 .cf-document .sheet :disabled { opacity: .7; }
-@media (max-width: 900px) {
+@container ct-form (max-width: 900px) {
   .cf-document .cf-save-state { margin: 0 auto; padding: 0 14px 6px; }
   .cf-document .sheet { scroll-margin-top: 156px; }
 }
