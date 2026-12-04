@@ -61,7 +61,7 @@ const Ctx = createContext<Store | null>(null)
 
 const dealPath = (tenderId: string) => `/v1/files/tenders/${encodeURIComponent(tenderId)}/deal.json`
 /** Writes every deal.json field back, known or not; only what the app derives from other files stays out. */
-const putDeal = ({ id: _id, tenderId, drafts: _d, application: _a, submission: _s, changed: _c, ...deal }: Deal) =>
+const putDeal = ({ id: _id, tenderId, drafts: _d, application: _a, submission: _s, changed: _c, documentFiles: _f, ...deal }: Deal) =>
   api(dealPath(tenderId), { method: "PUT", body: JSON.stringify({ ...deal, updated_at: new Date().toISOString() }), headers: { "content-type": "application/json" } })
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
@@ -86,11 +86,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const read = <T,>(name: string, parse: (md: string) => T | null) => Promise.all(live.filter((r) => has(r, name))
         .map((r) => api<string>(`/v1/files/tenders/${encodeURIComponent(r.id)}/${name}`)
           .then((md) => [r.id, typeof md === "string" ? parse(md) : null] as const, () => [r.id, null] as const)))
-      const [listing, apps, subs] = await Promise.all([
+      const [listing, documents, apps, subs] = await Promise.all([
         live.some((r) => has(r, "application.md")) ? api<{ files: { path: string; updated: string }[] }>("/v1/files?prefix=tenders/") : { files: [] },
+        live.some((r) => r.deal?.provided?.some((d) => d.file))
+          ? api<{ files: { path: string }[] }>("/v1/files?prefix=documents/") : { files: [] },
         read("application.md", parseApplication), read("submission.md", parseSubmission),
       ])
       const app = new Map<string, Application | null>(apps), sub = new Map<string, Submission | null>(subs)
+      const documentFiles = documents.files.map((file) => file.path)
       setMe(status)
       const next = rows.map((r) => parseTender(r.id, r.md, r.files)).filter((t): t is Tender => !!t)
       setTenders(next)
@@ -98,7 +101,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const dir = `tenders/${r.id}/`
         return {
           ...r.deal!, id: r.id, tenderId: r.id, drafts: r.files.filter((f) => f.startsWith(`${dir}drafts/`)).length,
-          application: app.get(r.id) ?? null, submission: sub.get(r.id) ?? null,
+          application: app.get(r.id) ?? null, submission: sub.get(r.id) ?? null, documentFiles,
           changed: Object.fromEntries(listing.files.filter((f) => f.path.startsWith(dir)).map((f) => [f.path.slice(dir.length), f.updated])),
         }
       }).sort((a, b) => (b.applied_at ?? "").localeCompare(a.applied_at ?? "")))
@@ -143,7 +146,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const apply = useCallback(async (tenderId: string, contact = "") => {
     const who = contact.trim() || undefined
     const deal: Deal = deals.find((d) => d.id === tenderId)
-      ?? { id: tenderId, tenderId, stage: "preparing", contact: who, applied_at: new Date().toISOString(), drafts: 0, application: null, submission: null, changed: {} }
+      ?? { id: tenderId, tenderId, stage: "preparing", contact: who, applied_at: new Date().toISOString(), drafts: 0, application: null, submission: null, changed: {}, documentFiles: [] }
     let out: Applied | undefined
     await change((ds) => [deal, ...ds.filter((d) => d.id !== tenderId)],
       async () => { out = await api<Applied>(`/v1/tenders/${encodeURIComponent(tenderId)}/apply`, { json: who ? { contact: who } : {} }) })
@@ -158,9 +161,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     await change((ds) => ds.map((d) => d.id === dealId ? next : d), () => putDeal(next))
   }, [deals, change])
   const move = useCallback((dealId: string, stage: Stage) => update(dealId, () => ({ stage })), [update])
-  /** Never before the file's own time, so a client clock behind the server's doesn't make the draft look changed. */
+  /** Record the version displayed in the review, independent of the browser clock. */
   const approve = useCallback((dealId: string, file: string) => update(dealId, (d) => ({
-    approved: [...(d.approved ?? []).filter((a) => a.file !== file), { file, at: new Date(Math.max(Date.now(), Date.parse(d.changed[file] ?? "") + 1 || 0)).toISOString() }],
+    approved: [...(d.approved ?? []).filter((a) => a.file !== file), { file, revision: d.changed[file], at: new Date().toISOString() }],
   })), [update])
   const approveAll = useCallback((dealId: string) => update(dealId, () => ({ approved_at: new Date().toISOString() })), [update])
   const provide = useCallback(async (dealId: string, name: string, file?: File, kind = "other") => {
@@ -173,7 +176,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       } catch (e) { toast.error(e instanceof Error ? e.message : "Could not upload the file. Try again."); throw e }
     }
     await update(dealId, (d) => ({ provided: [...(d.provided ?? []).filter((x) => x.name !== name), { name, ...(path ? { file: path } : {}), at: new Date().toISOString() }] }))
-  }, [update])
+    if (path) await reload()
+  }, [update, reload])
   const unprovide = useCallback((dealId: string, name: string) => update(dealId, (d) => ({ provided: (d.provided ?? []).filter((x) => x.name !== name) })), [update])
   /** Submitted on the buyer's portal (or by email, post), by the company or its agent, with the receipt. */
   const submitted = useCallback((dealId: string, reference: string, at?: string) =>

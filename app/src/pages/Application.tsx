@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { api, ApiError, askAgent, filePath } from "../api"
-import { isApproved, language, METHOD, progress, review, REVIEW } from "../application"
+import { agentBlockReason, isApproved, language, METHOD, progress, review, REVIEW } from "../application"
 import type { AppDoc, Application, Deal } from "../data"
 import { Meter, Px, Sq, Starburst, TextLink, Win } from "../ds"
 import { Md } from "../components/Md"
@@ -152,7 +152,7 @@ function Provide({ deal, doc }: { deal: Deal; doc: AppDoc }) {
   )
   if (state === "yours") return (
     <div className="ap-needs">
-      <p className="ap-need-done"><Sq color="#000114" /><span><b>You send this one yourself.</b> The agent leaves it out.</span></p>
+      <p className="ap-need-done"><Sq color="#000114" /><span><b>You send this one yourself.</b> {doc.needed === "now" ? "Use guided submission, or upload it for the agent." : "Send it if the buyer asks."}</span></p>
       <div className="ap-ask-row">{uploadBtn("Upload it instead", false)}<TextLink onClick={undo}>Undo</TextLink></div>
       {picker}
     </div>
@@ -168,7 +168,7 @@ function Provide({ deal, doc }: { deal: Deal; doc: AppDoc }) {
   return (
     <div className="ap-needs">
       <span className="ap-need-tag">Needed to submit</span>
-      <p><b>Only your company has this.</b> Upload it and the agent sends it with your bid.</p>
+      <p><b>{got?.file ? "The uploaded file is missing." : "Only your company has this."}</b> Upload it and the agent sends it with your bid.</p>
       <div className="ap-ask-row">
         {uploadBtn("Upload the file", true)}
         <Button className="td-btn is-small" disabled={busy} onClick={mine}>I'll send it myself</Button>
@@ -182,22 +182,23 @@ function Provide({ deal, doc }: { deal: Deal; doc: AppDoc }) {
 /** The one thing to do next, with its button: review a draft, provide a document, approve. Once approved, the submit box takes over. */
 function Next({ deal, docs, onPick }: { deal: Deal; docs: AppDoc[]; onPick: (i: number) => void }) {
   const { approveAll } = useStore()
-  if (deal.approved_at || deal.submitted_at) return null
+  if (deal.submitted_at || deal.submission?.status === "submitted") return null
   const states = docs.map((d) => review(deal, d))
-  const toReview = states.filter((r) => r === "drafted" || r === "changed").length
+  const needsReview = (r: string) => r === "drafted" || r === "changed" || r === "missing" || r === "reapprove"
+  const toReview = states.filter(needsReview).length
   const open = states.filter((r) => r === "needs-you").length
-  const i = toReview ? states.findIndex((r) => r === "drafted" || r === "changed") : states.indexOf("needs-you")
+  const i = toReview ? states.findIndex(needsReview) : states.indexOf("needs-you")
   const step = toReview ? {
     title: `Review ${toReview} draft${toReview > 1 ? "s" : ""}`,
-    text: "Read each one, then approve it or ask the agent to change it.",
+    text: "Read the current drafts, then approve them or ask the agent to revise or restore a file.",
     cta: <Button className="td-btn is-primary" onClick={() => onPick(i)}>Review the {docs[i].name.toLowerCase()}</Button>,
   } : open ? {
     title: `Provide ${open} document${open > 1 ? "s" : ""} only your company has`,
     text: "Upload each one, or tell us you'll send it yourself.",
     cta: <Button className="td-btn is-primary" onClick={() => onPick(i)}>Start with the {docs[i].name.toLowerCase()}</Button>,
-  } : !deal.approved_at && docs.some((d) => d.state === "drafted") ? {
+  } : !deal.approved_at && progress(deal).all ? {
     title: "Approve the application",
-    text: "Every draft is approved. Approve the whole application, then the agent can submit it.",
+    text: "Approve the whole application to see how to submit.",
     cta: <Button className="td-btn is-primary" onClick={() => void approveAll(deal.id).then(() => toast.success("Application approved"), () => {})}>Approve the application</Button>,
   } : null
   if (!step) return null
@@ -271,12 +272,12 @@ function Manual({ deal, app, title, dir, alt }: { deal: Deal; app: Application; 
       <div className={alt ? "ap-submit-head ap-or" : "ap-submit-head"}>
         {alt ? (
           <div>
-            <b>Or submit it yourself</b>
-            <p>Open the portal, follow the steps with the approved files, then enter the receipt below.</p>
+            <b>Submit it yourself</b>
+            <p>Follow the portal steps with the approved files and any required company documents. Then enter the receipt below.</p>
           </div>
         ) : (
           <div>
-            <b>We prepared everything. {HOW[app.method]}</b>
+            <b>{HOW[app.method]}</b>
             <p>We don't log in or send anything for you. Once it's in, enter the receipt below.{w && !cta ? ` Address: ${w}.` : ""}</p>
           </div>
         )}
@@ -331,12 +332,16 @@ function Submit({ deal, app, title, dir }: { deal: Deal; app: Application; title
   if (busy || live || (started && started === deal.submit_run && !run && !lost)) return <Live run={live ? run : null} onAnswered={refresh} />
 
   const agent = app.method === "portal"
+  const blocked = agent ? agentBlockReason(deal) : undefined
   const start = () => {
     setBusy(true)
     submit(deal.id).then((r) => {
       if (r.agent === "started" && r.run) setStarted(r.run.id)
       else toast.error(r.agent === "offline" ? "The agent is not connected yet. Submit it yourself below." : "The agent didn't answer. Try again in a minute.")
-    }, (e) => toast.error(e instanceof ApiError && e.code === "not_approved" ? "Approve the application first." : e instanceof Error ? e.message : "Could not start the agent."))
+    }, (e) => {
+      toast.error(e instanceof Error ? e.message : "Could not start the agent.")
+      if (e instanceof ApiError && e.status === 409) void reload()
+    })
       .finally(() => setBusy(false))
   }
   // Why the last run ended without a receipt: the agent's own note first.
@@ -358,12 +363,12 @@ function Submit({ deal, app, title, dir }: { deal: Deal; app: Application; title
         <div className="ap-submit-head">
           <div>
             <b>Let the agent submit it</b>
-            <p>It opens the portal, uploads the approved files in order and fills in the form. It asks you here for the login, any code and a final yes. Your login is used for this run only and never saved.</p>
+            <p>{blocked ?? "It opens the portal, uploads the approved files in order and fills in the form. It asks you here for the login, any code and a final yes. Your login is used for this run only and never saved."}</p>
           </div>
-          <Button className="td-btn is-primary" onClick={start}>{why ? "Let the agent try again" : "Let the agent submit"}</Button>
+          <Button className="td-btn is-primary" disabled={!!blocked} onClick={start}>{why ? "Let the agent try again" : "Let the agent submit"}</Button>
         </div>
       )}
-      <Manual deal={deal} app={app} title={title} dir={dir} alt={agent} />
+      {isApproved(deal) && <Manual deal={deal} app={app} title={title} dir={dir} alt={agent} />}
     </Win>
   )
 }
@@ -381,7 +386,7 @@ export default function ApplicationPage({ id }: { id: string }) {
 
   // Open the first draft that waits for review, else the first document.
   const docs = app?.docs ?? []
-  const first = deal ? docs.findIndex((d) => review(deal, d) === "drafted" || review(deal, d) === "changed") : -1
+  const first = deal ? docs.findIndex((d) => ["drafted", "changed", "missing", "reapprove"].includes(review(deal, d))) : -1
   const sel = pick != null && pick < docs.length ? pick : Math.max(first, 0)
   const doc: AppDoc | undefined = docs[sel]
   const dir = `tenders/${id}/`
@@ -469,7 +474,7 @@ export default function ApplicationPage({ id }: { id: string }) {
         <Next deal={deal} docs={docs} onPick={(i) => { setPick(i); setAsking(false); requestAnimationFrame(() => document.querySelector(".ap-reader")?.scrollIntoView({ block: "nearest", behavior: "smooth" })) }} />
       </section>
 
-      {(isApproved(deal) || deal.submitted_at || deal.submission?.status === "submitted") && (
+      {(isApproved(deal) || deal.submit_run || deal.submitted_at || deal.submission?.status === "submitted") && (
         <section className="ap-section">
           <Submit deal={deal} app={app} title={t.title} dir={dir} />
         </section>
@@ -538,7 +543,7 @@ export default function ApplicationPage({ id }: { id: string }) {
                 ) : (
                   <div className="ap-actions">
                     <Button className="td-btn is-small" disabled={busy} onClick={() => setAsking(true)}>Ask for changes</Button>
-                    {state !== "approved" && <Button className="td-btn is-small is-go" disabled={readable && !text} onClick={() => void approve(deal.id, doc.file!).catch(() => {})}>Approve</Button>}
+                    {state !== "approved" && state !== "missing" && <Button className="td-btn is-small is-go" disabled={readable && !text} onClick={() => void approve(deal.id, doc.file!).catch(() => {})}>Approve</Button>}
                   </div>
                 )}
               </>

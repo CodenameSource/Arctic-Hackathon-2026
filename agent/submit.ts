@@ -11,6 +11,7 @@ import type { Browser, Page } from "playwright-core";
 import { z } from "zod";
 import { cleanPath } from "./files.ts";
 import type { FileApi } from "./files.ts";
+import type { SubmissionPlan } from "./submission-readiness.ts";
 
 export type Question = { id: string; text: string; kind: "login" | "code" | "yesno" | "confirm" | "info"; secret: boolean };
 /** The public side of a run, what GET /agent/runs/:id shows. Never holds a secret. */
@@ -36,12 +37,16 @@ export class Submit {
   #page?: Page;
   #dir?: string;
   #uploads = 0; // one subfolder per uploaded file across the run, so the next upload never meets a folder already there
+  #attached = new Set<string>();
+  #submission?: { plan: SubmissionPlan; recheck: () => Promise<void> };
   #run: RunView; #files: FileApi; #tender: string; #abort: AbortController; #answerMs: number;
   /** Why the run ends early ("no answer"); the job reports it instead of the abort error. */
   failure?: string;
 
-  constructor(run: RunView, files: FileApi, tender: string, abort: AbortController, answerMs = ANSWER_MS) {
+  constructor(run: RunView, files: FileApi, tender: string, abort: AbortController, answerMs = ANSWER_MS,
+    submission?: { plan: SubmissionPlan; recheck: () => Promise<void> }) {
     this.#run = run; this.#files = files; this.#tender = tender; this.#abort = abort; this.#answerMs = answerMs;
+    this.#submission = submission;
   }
 
   /** Each secret, and its JSON-escaped form (snapshots quote values), replaced by its handle. */
@@ -135,11 +140,16 @@ export class Submit {
 
   async click(ref: string, final = false): Promise<string> {
     if (final && !this.#confirmed) throw new Error("refused: ask_user kind confirm first; the final click needs a yes in this run");
+    if (final) {
+      this.#confirmed = false;
+      await this.#submission?.recheck();
+      if (this.#submission?.plan.uploads.some(({ path }) => !this.#attached.has(path)))
+        throw new Error("refused: the approved submission files have not all been attached");
+    }
     const p = await this.#pageNow();
     this.#final = final;
     try {
       await p.getByRef(ref).click();
-      if (final) this.#confirmed = false;
       await p.waitForTimeout(500);
       await p.waitForLoadState("domcontentloaded").catch(() => {});
     } finally { this.#final = false; }
@@ -174,6 +184,10 @@ export class Submit {
     const clean = paths.map(cleanPath);
     const other = clean.find((path) => !path.startsWith(`tenders/${this.#tender}/`) && !path.startsWith("documents/"));
     if (other) throw new Error(`${other}: only files of tenders/${this.#tender}/ and documents/`);
+    const submission = this.#submission;
+    const unapproved = submission && clean.find((path) => !submission.plan.uploads.some((file) => file.path === path));
+    if (unapproved) throw new Error(`${unapproved}: not in the approved submission files`);
+    await submission?.recheck();
     const p = await this.#pageNow();
     this.#dir ??= await mkdtemp(join(tmpdir(), "submit-"));
     const local: string[] = [];
@@ -183,6 +197,7 @@ export class Submit {
       await writeFile(join(dir, basename(path)), await this.#files.download(path));
       local.push(join(dir, basename(path)));
     }
+    await submission?.recheck();
     const loc = p.getByRef(ref);
     if (await loc.evaluate((e: any) => e.tagName === "INPUT" && e.type === "file")) await loc.setInputFiles(local);
     else {
@@ -190,6 +205,7 @@ export class Submit {
       const [chooser] = await Promise.all([p.waitForEvent("filechooser"), loc.click()]);
       await chooser.setFiles(local);
     }
+    for (const path of clean) this.#attached.add(path);
     return `attached ${paths.join(", ")} to ${ref}`;
   }
 
