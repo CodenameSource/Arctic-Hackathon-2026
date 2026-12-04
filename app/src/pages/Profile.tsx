@@ -1,3 +1,4 @@
+import { Pencil } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -48,6 +49,47 @@ function Picture() {
   )
 }
 
+/** The company name, with a pen to rename it in place. Enter or leaving the field saves, Escape cancels. */
+function Name() {
+  const { me, reload } = useStore()
+  const [draft, setDraft] = useState<string | null>(null)
+  // The new name shows at once while it saves; a failed save reopens the field with it.
+  const [saving, setSaving] = useState<string | null>(null)
+  // Enter and Escape both leave the field; only a blur saves, so a save never runs twice.
+  const cancel = useRef(false)
+  if (!me) return null
+  const save = async () => {
+    const name = draft?.trim() ?? ""
+    setDraft(null)
+    if (!name || name === me.org.name) return
+    setSaving(name)
+    try {
+      await api("/v1/org", { method: "PATCH", json: { name } })
+      await reload()
+      toast.success("Company renamed.")
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not rename the company.")
+      setDraft(name)
+    } finally {
+      setSaving(null)
+    }
+  }
+  if (draft !== null) return (
+    <input autoFocus className="ap-h1 ap-name-input" value={draft} maxLength={120} aria-label="Company name"
+      onChange={(e) => setDraft(e.target.value)} onBlur={() => { if (cancel.current) { cancel.current = false; setDraft(null) } else void save() }}
+      onKeyDown={(e) => { if (e.key === "Escape") cancel.current = true; if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur() }} />
+  )
+  return (
+    <div className="ap-name">
+      <h1 className="ap-h1">{saving ?? me.org.name}</h1>
+      <button type="button" disabled={saving !== null} onClick={() => setDraft(me.org.name)} title="Rename the company" aria-label="Rename the company"
+        className="inline-flex size-8 shrink-0 items-center justify-center rounded text-[var(--muted)] hover:bg-[var(--g1)] hover:text-current">
+        <Pencil size={18} />
+      </button>
+    </div>
+  )
+}
+
 export default function Profile() {
   const { me } = useStore()
   const [md, setMd] = useState<string | null>(null)
@@ -70,7 +112,7 @@ export default function Profile() {
         <div>
           <Picture />
           <span className="td-label">Profile · filled by your agent</span>
-          <h1 className="ap-h1">{me.org.name}</h1>
+          <Name />
         </div>
         <div className="ap-progress">
           <div className="flex justify-between text-[13px]"><span className="td-muted !text-[13px]">Profile complete</span><span className="font-mono">{me.progress.done} / {me.progress.required}</span></div>
