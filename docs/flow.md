@@ -36,7 +36,7 @@ The agent runs in the background and keeps the CEO in the loop.
 - The platform shows the company profile and the search terms derived from it.
 - Every organisation gets its own agent, running in the cloud on an agent SDK/harness, with access to Keenable.
 
-**Search**: watches tender markets and sources worldwide. Lists the tenders the organisation should apply to, each with deadline, fit and status. The first search runs when the profile is complete. The app shows what the agent is doing (searching, done, failed, not connected) from the run itself.
+**Search**: watches tender markets and sources worldwide: EU (TED), Germany, France (BOAMP, PLACE), Switzerland, United Kingdom, United States, Canada and the Nordics. Lists the tenders the organisation should apply to, each with deadline, fit and status. The first search runs when the profile is complete. The app shows what the agent is doing (searching, done, failed, not connected) from the run itself.
 
 When a profile has a valid [country allowlist](onboarding.md#endpoints), each search reads it at the start and checks the buyer country before creating or updating a tender. An Ireland-only list accepts `country: IE` in the `eu` market and rejects `country: GB` (including the legacy alias `UK`). The `market` field groups tenders for display. A missing or unrecognized country, including `EU` for EU institutions, leaves the result eligible for review. Legacy prose, broad regions, and empty or invalid allowlists leave search unrestricted by country.
 

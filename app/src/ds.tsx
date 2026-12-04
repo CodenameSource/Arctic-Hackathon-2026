@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react"
 import { cn } from "@/lib/utils"
 import world from "./world.json"
-import { CA, CH, DE, DK, EU, FI, GB, NO, SE, US } from "country-flag-icons/react/3x2"
+import { CA, CH, DE, DK, EU, FI, FR, GB, NO, SE, US } from "country-flag-icons/react/3x2"
 
 const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches
 
@@ -182,8 +182,8 @@ export const WhatsAppLogo = ({ size = 20, color = "#25d366" }: { size?: number; 
   </svg>
 )
 
-const FLAGS = { EU, DE, CH, UK: GB, US, CA, DK, FI, SE, NO } as const
-const MARKET_FLAGS: Record<string, (keyof typeof FLAGS)[]> = { eu: ["EU"], de: ["DE"], ch: ["CH"], uk: ["UK"], us: ["US"], ca: ["CA"], nordics: ["FI", "SE", "DK", "NO"] }
+const FLAGS = { EU, DE, FR, CH, UK: GB, US, CA, DK, FI, SE, NO } as const
+const MARKET_FLAGS: Record<string, (keyof typeof FLAGS)[]> = { eu: ["EU"], de: ["DE"], fr: ["FR"], ch: ["CH"], uk: ["UK"], us: ["US"], ca: ["CA"], nordics: ["FI", "SE", "DK", "NO"] }
 /** A country's flag: people spot the country before they read the code. */
 export function Flag({ code }: { code: string }) {
   const F = FLAGS[code as keyof typeof FLAGS]

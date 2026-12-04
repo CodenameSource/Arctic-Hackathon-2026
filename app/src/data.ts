@@ -38,10 +38,11 @@ export type Application = { method: Method; where: string | null; language: stri
 /** tenders/<id>/submission.md, written by the org agent at the end of a submit run. `notes`: what happened, what is left to do. */
 export type Submission = { status: "submitted" | "stopped" | "failed"; reference: string | null; submitted_at: string | null; portal: string | null; notes: string }
 
-export type MarketId = "eu" | "de" | "ch" | "uk" | "us" | "ca" | "nordics"
+export type MarketId = "eu" | "de" | "fr" | "ch" | "uk" | "us" | "ca" | "nordics"
 export const MARKETS: { id: MarketId; name: string; source: string }[] = [
   { id: "eu", name: "EU", source: "TED" },
   { id: "de", name: "Germany", source: "Federal and state portals" },
+  { id: "fr", name: "France", source: "BOAMP, PLACE" },
   { id: "ch", name: "Switzerland", source: "simap.ch" },
   { id: "uk", name: "United Kingdom", source: "Find a Tender, GCA" },
   { id: "us", name: "United States", source: "SAM.gov, state portals" },

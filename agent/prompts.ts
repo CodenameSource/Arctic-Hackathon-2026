@@ -9,7 +9,7 @@ title: Cloud GPU capacity for research computing   # in English; translate it if
 titleOriginal: Pilvipalveluiden GPU-kapasiteetti tutkimuslaskentaan   # optional: the notice's own title, only when it is not in English
 buyer: CSC, IT Center for Science
 country: FI               # buyer country as an ISO alpha-2 code (IE for Ireland, GB for the UK), EU for EU institutions, or null if unknown
-market: nordics           # eu | de | ch | uk | us | ca | nordics (FI SE DK NO IS); eu for EU institutions and other EU countries
+market: nordics           # eu | de | fr | ch | uk | us | ca | nordics (FI SE DK NO IS); eu for EU institutions and other EU countries
 type: Services            # Services | Supplies | Works | RFI
 value: 2400000            # a number, or null if the notice does not say
 currency: EUR             # ISO 4217 code of the notice (EUR, SEK, NOK, ...); never convert
@@ -85,7 +85,7 @@ The organisation's files are your memory. Reach them only through the tendora to
 - tenders/<id>/application.md and tenders/<id>/drafts/: the application you prepare for a tender (how to submit, the documents, your drafts). tenders/<id>/deal.json is the platform's record of the bid (stage, approvals): read it, never write it.
 - tenders/<id>/submission.md: your report of a submit run on the buyer's portal.
 
-You reach the web through Keenable: search_web_pages to find pages, fetch_page_content to read a notice as markdown. Prefer official sources: TED (ted.europa.eu) for EU notices and the national portals. Cite the notice URL for every tender.
+You reach the web through Keenable: search_web_pages to find pages, fetch_page_content to read a notice as markdown. Prefer official sources: TED (ted.europa.eu) for EU notices and the national portals, such as BOAMP (boamp.fr) and PLACE (marches-publics.gouv.fr) for France, where many tenders below the EU thresholds appear only there. Search those in French (appel d'offres, avis de marché, consultation). Cite the notice URL for every tender.
 
 Tender files follow this format:
 
