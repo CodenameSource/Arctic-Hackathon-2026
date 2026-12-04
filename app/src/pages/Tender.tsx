@@ -5,18 +5,19 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { BuyerMapPage, BuyerMapSection, Evidence, RequirementEvidence } from "../components/BuyerMap"
+import { BuyerMapPage, BuyerMapSection, RequirementEvidence } from "../components/BuyerMap"
 import { partnersLink, useBuyerMap } from "../buyer-map"
 import { Md } from "../components/Md"
+import { TenderSummary } from "../components/TenderSummary"
 import { type Req } from "../data"
-import { Crumbs, Fit, Flag, Meter, Px, Starburst, TextLink, Win } from "../ds"
+import { Crumbs, Flag, Meter, Px, Starburst, TextLink, Win } from "../ds"
 import { api, ApiError, filePath } from "../api"
 import { askAgent } from "../ask"
 import { useActivity } from "../activity"
 import { AgentNote } from "../components/AgentNote"
 import { appPath, isApproved, progress } from "../application"
 import { useStore } from "../store"
-import { chanceBasis, counts, dateLong, deadline, go, isClosed, money, STATE } from "../tenders"
+import { counts, dateLong, deadline, go, isClosed, money, STATE } from "../tenders"
 
 const draftActions = new Set(["Fill it for me", "Draft it", "Prepare it"])
 
@@ -137,7 +138,7 @@ export default function TenderPage({ id, view, showPeople }: { id: string; view?
 
   return (
     <>
-      <section className="ap-head is-tender bm-tender-head">
+      <section className="ap-head is-tender bm-tender-head tender-summary-head">
         <div>
           <Crumbs trail={[["Tenders", "#/"], [t.title]]} />
           <span className="td-label inline-flex items-center gap-1.5">{t.buyer} · <Flag code={t.country} />{t.country} · {t.type}</span>
@@ -146,18 +147,7 @@ export default function TenderPage({ id, view, showPeople }: { id: string; view?
         </div>
       </section>
 
-      <section className="ap-section !pt-0">
-        <dl className="td-specs ap-facts bm-facts">
-          <div><dt>Value</dt><dd>{money(t)}{t.valueNote && <small>{t.valueNote}</small>}</dd></div>
-          <div><dt>Deadline</dt><dd>{deadline(t)}<small>{dateLong(t.deadline)}{t.deadlineNote ? ` · ${t.deadlineNote}` : ""}</small></dd></div>
-          <div><dt>Fit</dt><dd><Fit value={t.fit} /><small>{t.fit} of 5</small></dd></div>
-          <div><dt>Chance to win</dt><dd>
-            {closed ? "—" : t.chance === null ? "No estimate" : `${t.chance}%`}
-            <small>{!closed && t.chance !== null && "Estimate · "}{chanceBasis(t)}</small>
-          </dd></div>
-          <div><dt>Work to qualify</dt><dd>{closed ? "—" : t.effort}<small>{open.length ? `${open.length} open item${open.length > 1 ? "s" : ""}` : "Nothing open"}</small></dd></div>
-        </dl>
-      </section>
+      <TenderSummary tender={t} openCount={open.length} closed={closed} />
 
       <section className="ap-section ap-tender-grid bm-tender-grid">
         <Win title={`requirements · ${c.met} / ${t.reqs.length} met`}>
@@ -234,7 +224,6 @@ export default function TenderPage({ id, view, showPeople }: { id: string; view?
             <ul className="td-bullets">{t.why.map((w) => <li key={w}>{w}</li>)}</ul>
           </Win>
 
-          {t.source.url && <div><Evidence source={{ label: `Open notice · ${t.source.name}`, url: t.source.url }} /></div>}
         </div>
       </section>
 

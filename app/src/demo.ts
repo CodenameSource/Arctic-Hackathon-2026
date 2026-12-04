@@ -93,7 +93,7 @@ const STEPS: (() => Promise<void>)[] = [
     const link = await find(() => $('.ap-tenders tbody tr:not(.is-closed) a[href^="#/tenders/"]') ?? $('.ap-tenders a[href^="#/tenders/"]'))
     tenderId = link.getAttribute("href")!.slice("#/tenders/".length)
     await click(link)
-    await focus(await find(() => $(".ap-facts")), 1400)
+    await focus(await find(() => $(".tender-summary")), 1400)
     await focus(await find(() => $(".ap-reqs")), 1600)
   },
   async () => {
