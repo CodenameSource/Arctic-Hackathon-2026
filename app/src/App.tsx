@@ -2,7 +2,6 @@ import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { loggedIn, logout } from "./api"
 import { Px, Sq, Starburst, TextLink, WhatsAppLogo, waLink } from "./ds"
-import { isClosed } from "./tenders"
 import { agentState } from "./search"
 import { AgentCenter } from "./components/AgentCenter"
 import { StoreProvider, useRoute, useStore } from "./store"
@@ -24,8 +23,6 @@ const NAV = [["/", "Tenders", "globe"], ["/deals", "Deals", "stack"], ["/profile
 function Shell({ path, children }: { path: string; children: React.ReactNode }) {
   const { deals, tenders, me, ready, error, errorCode } = useStore()
   const agent = me && agentState(me, tenders.length)
-  const open = tenders.filter((t) => !isClosed(t))
-  const markets = new Set(open.map((t) => t.market)).size
   const site = me?.org.website?.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")
   const current = path.endsWith("/application") ? "/deals" : path.startsWith("/tenders") ? "/" : path
   const live = deals.filter((d) => d.stage === "preparing" || d.stage === "submitted").length
@@ -49,7 +46,7 @@ function Shell({ path, children }: { path: string; children: React.ReactNode }) 
             <AgentCenter idle={
               <span className="inline-flex items-center gap-2">
                 <Sq color={agent!.color} blink={agent!.working} />
-                {agent!.ok && tenders.length ? `${open.length} open in ${markets} market${markets === 1 ? "" : "s"}` : agent!.line}
+                {agent!.line}
               </span>
             } />
           )}
