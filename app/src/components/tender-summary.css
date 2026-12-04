@@ -1,0 +1,161 @@
+/* Scoped to the tender-detail header; the app shell and other fact strips stay unchanged. */
+.ap-head.is-tender.bm-tender-head.tender-summary-head {
+  padding-bottom: 18px;
+}
+.ap-head.is-tender.bm-tender-head.tender-summary-head > div { width: 100%; }
+.ap-head.is-tender.bm-tender-head.tender-summary-head .ap-h1 {
+  max-width: none;
+  color: #0f1626;
+  font: 600 28px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Helvetica, Arial, sans-serif;
+  letter-spacing: -.01em;
+}
+.ap-section.tender-summary-section { padding-top: 0; }
+.tender-summary-section + .ap-section.ap-tender-grid.bm-tender-grid { padding-top: 18px; }
+
+.tender-summary {
+  --ts-ink: #0f1626;
+  --ts-muted: #5f6672;
+  --ts-rule: #d9dce1;
+  --ts-outline: #141b2d;
+  --ts-off: #e3e6ea;
+  --ts-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Helvetica, Arial, sans-serif;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--ts-rule);
+  border: 1px solid var(--ts-outline);
+  margin: 0;
+  padding: 0;
+}
+.tender-summary-cell {
+  background: #fff;
+  padding: 10px 14px;
+  min-width: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+}
+@supports (grid-template-rows: subgrid) {
+  .tender-summary-cell {
+    display: grid;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 6px;
+    justify-items: stretch;
+    align-content: start;
+  }
+  .tender-summary-cell dt { align-self: end; }
+  .tender-summary-cell dd { align-self: start; }
+}
+.tender-summary-cell dt {
+  font: 400 10.5px/1.3 var(--ts-mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--ts-muted);
+  margin: 0;
+}
+.tender-summary-cell dd {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.35;
+  font-weight: 500;
+  color: var(--ts-ink);
+  overflow-wrap: break-word;
+}
+.tender-summary .ts-note {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ts-muted);
+  line-height: 1.35;
+  margin-top: 2px;
+}
+.tender-summary .ts-muted { color: var(--ts-muted); font-weight: 400; }
+.tender-summary .ts-num { font-variant-numeric: tabular-nums; }
+.tender-summary .ts-when { display: block; white-space: nowrap; }
+.tender-summary .ts-time {
+  display: block;
+  margin-top: 2px;
+  font: 400 12.5px/1.35 var(--ts-mono);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.tender-summary .ts-tz { color: var(--ts-muted); margin-left: .35em; }
+.tender-summary .ts-notice {
+  display: inline;
+  padding: 3px 7px 3px 8px;
+  border: 1px solid var(--ts-outline);
+  background: #fff;
+  color: var(--ts-ink);
+  text-decoration: none;
+  font: 500 13px/1.35 var(--ts-mono);
+  line-height: inherit;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .12s, color .12s;
+}
+.tender-summary .ts-notice-name { white-space: normal; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.tender-summary .ts-notice svg { display: inline-block; width: 11px; height: 11px; margin-left: 6px; vertical-align: -1px; }
+.tender-summary .ts-notice:hover { background: var(--ts-outline); color: #fff; }
+.tender-summary .ts-notice:focus-visible { outline: 2px solid var(--ts-outline); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .tender-summary .ts-notice { transition: none; } }
+.tender-summary .ts-fit { white-space: nowrap; }
+.tender-summary .ts-marks { display: inline-flex; margin-right: 8px; vertical-align: middle; position: relative; top: -1px; }
+.tender-summary .ts-marks .ap-fit { margin: 0; }
+.tender-summary .ts-marks .ap-fit i { background: #fff; border: 1px solid var(--ts-off); box-shadow: none; }
+.tender-summary .ts-marks .ap-fit i[data-on] { background: var(--ts-outline); border-color: var(--ts-outline); }
+.tender-summary .ts-effort { display: block; }
+.tender-summary .ts-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ts-muted);
+  white-space: nowrap;
+}
+.tender-summary .ts-open b {
+  display: inline-grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 3px;
+  background: var(--ts-outline);
+  color: #fff;
+  font: 600 11px/1.35 var(--ts-mono);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 1040px) {
+  .tender-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  /* The shell contributes 8px on the left; match the mock's 16px gutters. */
+  .ap-shell .ap-main > .tender-summary-head,
+  .ap-shell .ap-main > .tender-summary-section,
+  .ap-shell .ap-main > .tender-summary-section + .ap-tender-grid {
+    width: auto;
+    margin-inline: 8px 16px;
+  }
+  .ap-head.is-tender.bm-tender-head.tender-summary-head { padding-block: 24px 14px; }
+  .ap-head.is-tender.bm-tender-head.tender-summary-head .ap-h1 { font-size: 22px; }
+  .tender-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tender-summary-cell { padding: 9px 11px 10px; }
+  .tender-summary-cell dt { font-size: 10px; letter-spacing: .06em; }
+  .tender-summary-cell dd { font-size: 14px; }
+  .tender-summary .ts-note, .tender-summary .ts-open { font-size: 11.5px; }
+  .tender-summary .ts-notice { font-size: 12.5px; padding: 3px 6px; }
+  .tender-summary .ts-notice svg { margin-left: 5px; }
+  .tender-summary-section + .ap-section.ap-tender-grid.bm-tender-grid { padding-top: 16px; }
+}
+@media (max-width: 340px) {
+  .tender-summary-cell { padding: 9px 9px 10px; }
+  .tender-summary .ts-notice { font-size: 12px; }
+}
