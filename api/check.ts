@@ -329,6 +329,14 @@ assert.equal((await submit(tender.id, other)).status, 404, "another org's tender
 assert.equal((await submit(tender.id, "")).status, 401);
 const approved = { stage: "preparing", approved_at: "2026-12-03T12:00:00Z" };
 assert.equal((await putFile(`tenders/${tender.id}/deal.json`, JSON.stringify(approved))).status, 200);
+const appFile = `tenders/${tender.id}/application.md`;
+const application = (needed: string) => `---\nmethod: portal\nwhere: http://127.0.0.1:8795\ndocs:\n  - name: Tax clearance certificate\n    state: needs-you\n    needed: ${needed}\n---\n`;
+assert.equal((await submit(tender.id)).body.error.code, "invalid_application");
+assert.equal((await putFile(appFile, application("now"))).status, 200);
+const missing = await submit(tender.id);
+assert.deepEqual([missing.status, missing.body.error.code], [409, "submission_not_ready"]);
+assert.match(missing.body.error.message, /Tax clearance certificate/);
+assert.equal((await putFile(appFile, application("on-request"))).status, 200);
 assert.deepEqual((await submit(tender.id)).body, { run: null, agent: "offline" });
 assert.equal((await answer("s1", { question: "q1", text: "x" })).body.error.code, "agent_offline");
 

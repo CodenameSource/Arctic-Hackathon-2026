@@ -8,6 +8,7 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { FileApiError, fileApi } from "./files.ts";
 import { activeSubmit, answer, chat, getRun, log, restoreRuns, startRun } from "./jobs.ts";
+import { prepareSubmission, SubmissionBlocked, submissionFiles } from "./submission-readiness.ts";
 
 const env = process.env;
 const KEY = env.AGENT_API_KEY ?? "";
@@ -31,15 +32,6 @@ async function readFile(org: string, path: string): Promise<string | undefined> 
 }
 async function requireFile(org: string, path: string, missing: string): Promise<void> {
   if ((await readFile(org, path)) === undefined) throw new HTTPException(404, { message: missing });
-}
-/** A submit run needs the application, approved by the user in deal.json, and no other submit run of it going. */
-async function requireApproved(org: string, tender: string): Promise<void> {
-  const conflict = (message: string) => new HTTPException(409, { message });
-  let deal: { approved_at?: unknown } | undefined;
-  try { deal = JSON.parse((await readFile(org, `tenders/${tender}/deal.json`)) ?? "null") ?? undefined; } catch { deal = undefined; }
-  if (!deal?.approved_at) throw conflict(`tender ${tender}: the application is not approved (deal.json has no approved_at)`);
-  if ((await readFile(org, `tenders/${tender}/application.md`)) === undefined) throw conflict(`tender ${tender}: no application.md`);
-  if (activeSubmit(org, tender)) throw conflict(`tender ${tender}: a submit run is already going`);
 }
 /** The org must exist and have a profile. */
 const requireOrg = (id: string) => requireFile(id, "profile.md", `unknown org ${id}, or no profile.md yet`);
@@ -65,7 +57,11 @@ app.post("/agent/runs", json(runBody), async (c) => {
   const { org, job, tender, ifMissing } = c.req.valid("json");
   await requireOrg(org);
   if (job === "apply" || job === "research") await requireFile(org, `tenders/${tender}/tender.md`, `unknown tender ${tender}`);
-  if (job === "submit") await requireApproved(org, tender!);
+  if (job === "submit") {
+    const plan = await prepareSubmission(tender!, submissionFiles(fileApi(org)));
+    if (activeSubmit(org, tender!)) throw new HTTPException(409, { message: "A submit run is already in progress." });
+    return c.json(startRun(org, job, tender, false, plan), 202);
+  }
   return c.json(startRun(org, job, job === "search" ? undefined : tender, ifMissing), 202);
 });
 
@@ -85,6 +81,7 @@ app.post("/agent/runs/:id/answer", json(z.object({ question: z.string().min(1).m
 
 app.notFound((c) => c.json({ error: "not found" }, 404));
 app.onError((e, c) => {
+  if (e instanceof SubmissionBlocked) return c.json({ error: e.message, code: e.code }, 409);
   if (e instanceof HTTPException) return c.json({ error: e.message || (e.status === 401 ? "unauthorized" : "error") }, e.status);
   log({ error: String(e), path: c.req.path });
   return c.json({ error: "agent failed" }, 500);

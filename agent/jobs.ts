@@ -12,6 +12,7 @@ import { Submit } from "./submit.ts";
 import type { Question } from "./submit.ts";
 import { frontMatter, readOnly } from "./tools.ts";
 import { researchBuyer } from "./buyer-research.ts";
+import { checkSubmission, submissionFiles, type SubmissionPlan } from "./submission-readiness.ts";
 
 export const log = (o: object) => console.log(JSON.stringify({ t: new Date().toISOString(), ...o }));
 
@@ -107,23 +108,23 @@ export function restoreRuns(file = join(STATE_DIR, "runs.json")) {
 }
 
 /** A background run; `tender` is the tender id for an apply or submit run. One run per org at a time. */
-export function startRun(org: string, job: Job = "search", tender?: string, ifMissing = false): Run {
+export function startRun(org: string, job: Job = "search", tender?: string, ifMissing = false, plan?: SubmissionPlan): Run {
   if (job === "research") {
     const active = [...runs.values()].find((r) => r.org === org && r.job === job && r.tender === tender && r.status === "running");
     if (active) return active;
   }
   const run: Run = { id: randomUUID(), org, job, ...(tender ? { tender } : {}), status: "running", started: new Date().toISOString(), files: [] };
-  launch(run, ifMissing);
+  launch(run, ifMissing, plan);
   return run;
 }
 
-function launch(run: Run, ifMissing = false): void {
+function launch(run: Run, ifMissing = false, plan?: SubmissionPlan): void {
   const { org } = run;
   runs.set(run.id, run);
   saveRuns();
   serial(org, async () => {
     for (let n = 0; ; n++) {
-      const retry = await attempt(run, ifMissing);
+      const retry = await attempt(run, ifMissing, plan);
       saveRuns();
       if (!retry || n >= RETRY_MINUTES.length) return;
       log({ run: run.id, org, retryInMinutes: RETRY_MINUTES[n], errors: run.errors });
@@ -136,7 +137,7 @@ function launch(run: Run, ifMissing = false): void {
 }
 
 /** One attempt. True when it failed before the agent spent anything, so trying again is free. */
-async function attempt(run: Run, ifMissing: boolean): Promise<boolean> {
+async function attempt(run: Run, ifMissing: boolean, plan?: SubmissionPlan): Promise<boolean> {
   const today = new Date().toISOString().slice(0, 10);
   if (run.job === "research") {
     if (ifMissing) {
@@ -154,16 +155,19 @@ async function attempt(run: Run, ifMissing: boolean): Promise<boolean> {
     if (!result.ok) log({ run: run.id, researchErrors: result.errors });
     return false;
   }
-  const prompt = run.job === "apply" ? applyPrompt(today, run.tender!) : run.job === "submit" ? submitPrompt(today, run.tender!) : searchPrompt(today);
+  if (run.job === "submit" && !plan) throw new Error("Missing submission plan.");
+  const prompt = run.job === "apply" ? applyPrompt(today, run.tender!) : plan ? submitPrompt(today, run.tender!, plan) : searchPrompt(today);
   const files = fileApi(run.org);
   const abort = new AbortController();
-  const submit = run.job === "submit" ? new Submit(run, files, run.tender!, abort) : undefined;
+  const submission = plan && { plan, recheck: () => checkSubmission(run.tender!, submissionFiles(files), plan) };
+  const submit = submission && new Submit(run, files, run.tender!, abort, undefined, submission);
   if (submit) submits.set(run.id, submit);
   try {
     let res: RunResult;
     let before: Map<string, string | undefined>;
     try {
       before = new Map((await files.list()).map((f) => [f.path, f.updated]));
+      await submission?.recheck();
       // All are long work where a skipped check costs a bad tender or a wrong bid.
       res = await runAgent({ org: run.org, prompt, effort: "high", portal: submit?.tools(), signal: abort.signal });
     } catch (e) {

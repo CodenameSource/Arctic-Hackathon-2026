@@ -37,9 +37,10 @@ export function parseSubmission(md: string): Submission | null {
   return { status: f.status, reference: text(f.reference) ?? null, submitted_at: time(f.submitted_at), portal: text(f.portal) ?? null, notes: body.trim() }
 }
 
-export type Review = "drafted" | "changed" | "approved" | "needs-you" | "later" | "provided" | "yours"
+export type Review = "drafted" | "changed" | "missing" | "reapprove" | "approved" | "needs-you" | "later" | "provided" | "yours"
 export const REVIEW: Record<Review, { label: string; color: string }> = {
   drafted: { label: "To review", color: "#f25410" }, changed: { label: "Changed", color: "#f25410" },
+  missing: { label: "Draft missing", color: "#f25410" }, reapprove: { label: "Review again for agent", color: "#f25410" },
   approved: { label: "Approved", color: "#000114" }, "needs-you": { label: "Needs you", color: "#f25410" },
   later: { label: "If asked", color: "#a1a1a1" }, provided: { label: "Uploaded", color: "#000114" }, yours: { label: "You send it", color: "#000114" },
 }
@@ -48,24 +49,42 @@ export const REVIEW: Record<Review, { label: string; color: string }> = {
 export function review(d: Deal, doc: AppDoc): Review {
   if (doc.state !== "drafted" || !doc.file) {
     const p = d.provided?.find((x) => x.name === doc.name)
-    return p ? (p.file ? "provided" : "yours") : doc.needed === "on-request" ? "later" : "needs-you"
+    if (p?.file && d.documentFiles.includes(p.file)) return "provided"
+    if (p && !p.file) return "yours"
+    return doc.needed === "on-request" ? "later" : "needs-you"
   }
+  const revision = d.changed[doc.file]
+  if (!revision) return "missing"
   const ok = d.approved?.find((a) => a.file === doc.file)
   if (!ok) return "drafted"
-  return Date.parse(d.changed[doc.file] ?? "") > Date.parse(ok.at) ? "changed" : "approved"
+  if (ok.revision) return revision === ok.revision ? "approved" : "changed"
+  if (!(Date.parse(revision) <= Date.parse(ok.at))) return "changed"
+  return d.application?.method === "portal" ? "reapprove" : "approved"
 }
 
 /** `open`: documents only the company can provide that the bid needs and nobody dealt with yet. */
 export function progress(d: Deal) {
   const docs = d.application?.docs ?? []
   const drafts = docs.filter((x) => x.state === "drafted")
-  const approved = drafts.filter((x) => review(d, x) === "approved").length
+  const approved = drafts.filter((x) => ["approved", "reapprove"].includes(review(d, x))).length
   const open = docs.filter((x) => review(d, x) === "needs-you").length
-  return { approved, drafts: drafts.length, open, all: drafts.length > 0 && approved === drafts.length }
+  return { approved, drafts: drafts.length, open, all: !!d.application && approved === drafts.length }
 }
 
 /** Every draft approved, and the whole application too. */
 export const isApproved = (d: Deal) => !!d.approved_at && progress(d).all
+
+export function agentBlockReason(d: Deal): string | undefined {
+  const docs = d.application?.docs ?? []
+  const required = docs.filter((doc) => review(d, doc) === "needs-you").map((doc) => doc.name)
+  if (required.length) return `Upload required documents for the agent: ${required.join(", ")}.`
+  const manual = docs.filter((doc) => doc.needed === "now" && review(d, doc) === "yours").map((doc) => doc.name)
+  if (manual.length) return `You chose to send these yourself: ${manual.join(", ")}. Upload them if you want the agent to submit.`
+  if (docs.some((doc) => review(d, doc) === "reapprove")) return "Review and approve the current drafts for the agent."
+  if (!isApproved(d)) return "Review and approve the application before the agent can submit."
+  if (!d.application?.where || !/^https?:\/\//i.test(d.application.where))
+    return "The application is missing a portal address for the agent."
+}
 
 export const METHOD: Record<Method, string> = { portal: "Buyer's portal", email: "Email", post: "Post", unknown: "Not known yet" }
 export function language(code: string) {

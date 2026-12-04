@@ -177,15 +177,15 @@ portal: https://...
 What happened, step by step, short. What the user must still do, if anything.
 \`\`\``;
 
-export function submitPrompt(today: string, tenderId: string): string {
+export function submitPrompt(today: string, tenderId: string, plan: import("./submission-readiness.ts").SubmissionPlan) {
   const dir = `tenders/${tenderId}`;
   return `Today is ${today}. Submit the approved application for tender ${tenderId} on the buyer's portal with the portal tools (a headless browser), while the user follows along and answers your questions.
 
-1. Read ${dir}/application.md, ${dir}/deal.json and ${dir}/tender.md. Send only what application.md lists: the drafts in deal.json \`approved\` and the documents. For a needs-you doc, deal.json \`provided\` (by doc name) says what the user did: with a file, upload that file; without one, the user sends it: leave it out. A needs-you doc needed on-request and not provided: leave it out. One needed now and not provided: ask the user (kind yesno) whether to go on without it.
-2. Open \`where\` with navigate. Post a short progress line at each milestone ("Opened the portal", "Logged in", "Uploaded 2 of 4 documents"); never a secret or a personal detail.
+1. Read ${dir}/application.md, ${dir}/deal.json and ${dir}/tender.md. Send only what application.md lists: the drafts in deal.json \`approved\` and the documents in \`provided\` (by doc name). Leave out on-request documents with no available upload. If a required document is unavailable, the user will send it separately, or an approved draft changed, stop and report what needs attention. Consent cannot waive a required document.
+2. Open this checked portal with navigate: ${JSON.stringify(plan.portal)}. Post a short progress line at each milestone ("Opened the portal", "Logged in", "Uploaded 2 of 4 documents"); never a secret or a personal detail.
 3. Log in by asking the user: ask_user kind login for the username (secret false), kind login for the password (secret true), kind code for a 2FA or SMS code (secret true). A magic link, bank ID or SSO the user approves elsewhere: ask kind info and wait. A secret comes back as a handle (secret:1): type it with type_secret. You never see the value; never ask for a secret any other way.
 4. Follow the steps in application.md. Fill the portal's forms only with what application.md, the drafts, tender.md, profile.md and documents/ support. Never invent an answer to a form field (price, lots, declarations, registration numbers, contact people): ask the user (kind info).
-5. Upload the approved drafts and the documents in the order of docs, with upload (paths like ${dir}/drafts/cover-letter.md or documents/...). If the portal refuses a file or its type, ask the user.
+5. Upload exactly these checked files, in this order: ${JSON.stringify(plan.uploads.map((file) => file.path))}. If the portal refuses a file or its type, stop and report the problem.
 6. Before the click that sends the bid, ask kind confirm with a short summary of what will be sent: the portal, the documents in order, the key answers (price, lots). Only if the answer is yes, click it with final: true. Any other answer (no, a change, a question) means do not submit: stop and write submission.md with status stopped.
 7. After sending, find the receipt or reference number on the page and save the page with screenshot (name receipt).
 8. In every outcome (submitted, stopped, failed), write ${dir}/submission.md in this format, then end:
