@@ -31,7 +31,7 @@ export type Onboarding = {
   /** The first search on the org agent; null until the profile is complete. */
   search: Search | null
   /** paywall: the first search found tenders and there is no paid plan. checkout: null when CREEM isn't configured. */
-  billing: { status: string; paid: boolean; paywall: boolean; price: string | null; checkout: string | null }
+  billing: { status: string; paid: boolean; paywall: boolean; price: string | null; checkout: string | null; portal?: boolean; mode?: "test" | "live" | null; accessEndsAt?: string | null }
 }
 export type Search = {
   state: "offline" | "starting" | "running" | "done" | "failed" | "unreachable"

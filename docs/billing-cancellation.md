@@ -1,0 +1,11 @@
+# Subscription cancellation
+
+Settings → Plan → **Manage subscription** opens Creem’s hosted Customer Portal for the signed-in workspace owner. The portal handles the cancellation confirmation. The app does not call Creem’s subscription-cancellation endpoint or treat opening/returning from the portal as cancellation. API keys and internal agents cannot generate a portal link. Links are only requested by button click, never stored or logged, and use the Creem customer ID already associated with that workspace.
+
+Creem cancellation is ordinarily effective at the end of the current paid period. The signed webhook saves Creem’s `current_period_end_date` for the subscription, and the app only displays the cancellation date after matching that event to its org and product. `scheduled_cancel` and `canceled` retain entitlement up to, but not including, the verified end timestamp. A legacy scheduled cancellation with no synced date retains access until a terminal update; it does not display a guessed date. Duplicate or stale events do not change state. Other plan statuses keep their existing access rules.
+
+Apply the additive Supabase migration for `orgs.plan_period_end` before deploying the webhook code. Confirm the configured Creem webhook continues to deliver `subscription.scheduled_cancel`, `subscription.canceled`, and existing lifecycle events. To remove the feature, roll back the app/API; the nullable column can remain. No automatic backfill or cancellation operation is needed.
+
+Local: `node --test api/creem-cancellation.test.ts` runs the real handler with stubbed Creem/Supabase. After building, `CHROMIUM_PATH=/path/to/chrome node agent/test/creem-cancellation.mjs` checks the Settings flow on desktop and mobile with an intercepted portal. A provider smoke test requires a verified Creem test-mode customer and disposable subscription; use neither a live key nor an unidentified subscription.
+
+References: [Creem customer portal API](https://docs.creem.io/skills/creem-api/REFERENCE), [subscriptions and portal workflow](https://docs.creem.io/skills/creem-api/WORKFLOWS), [subscription lifecycle webhooks](https://docs.creem.io/skills/creem-api/WEBHOOKS), and [Creem cancellation policy](https://shop.creem.com/policies/subscription-policy).

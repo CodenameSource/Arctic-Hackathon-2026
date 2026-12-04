@@ -14,6 +14,7 @@ type Key = { id: string; prefix: string; created_at: string }
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
 
 export default function Settings() {
+  const { me } = useStore()
   const [keys, setKeys] = useState<Key[] | null>(null)
   const [naming, setNaming] = useState(false)
   const [creating, setCreating] = useState(false)
@@ -45,7 +46,7 @@ export default function Settings() {
       </section>
 
       <section className="ap-section ap-settings">
-        <Win title="plan" status="Checkout by CREEM · Test mode">
+        <Win title="plan" status={me?.billing.mode === "test" ? "Billing by CREEM · Test mode" : me?.billing.mode === "live" ? "Billing by CREEM" : undefined}>
           <Plan />
         </Win>
 
