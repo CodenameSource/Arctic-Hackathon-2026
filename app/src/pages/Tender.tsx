@@ -1,3 +1,4 @@
+import BuyerDocumentsPage, { BuyerDocumentsRequirements } from "./BuyerDocuments"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -33,7 +34,7 @@ async function readDraft(path: string) {
 }
 
 export default function TenderPage({ id, view, showPeople, formSection }: { id: string; view?: string; showPeople?: boolean; formSection?: string }) {
-  const { deals, apply, tenders, reload, paywall, gate } = useStore()
+  const { deals, apply, tenders, reload, paywall, gate, me } = useStore()
   const t = tenders.find((x) => x.id === id)
   const buyerMap = useBuyerMap(t?.id)
   useEffect(() => {
@@ -63,7 +64,7 @@ export default function TenderPage({ id, view, showPeople, formSection }: { id: 
   )
 
   const officialForm = supportsChemnitzForm(t)
-  if (view === "official-form" && officialForm) return <ChemnitzFormReview tender={t} target={formSection} />
+  if (view === "official-form") return officialForm ? <ChemnitzFormReview tender={t} target={formSection} /> : <BuyerDocumentsPage tender={t} orgId={me?.org.id} />
   if (view && view !== "official-form") return <BuyerMapPage tender={t} model={buyerMap} view={view} />
 
   const c = counts(t), closed = isClosed(t)
@@ -218,6 +219,8 @@ export default function TenderPage({ id, view, showPeople, formSection }: { id: 
               </li>)}
             </ul>
           </details>}
+          {!t.reqs.length && <p className="td-muted">No requirements listed.</p>}
+          {!officialForm && <BuyerDocumentsRequirements tender={t} orgId={me?.org.id} allHref={chemnitzFormPath(t.id)} />}
         </Win>
 
         <div className="grid content-start gap-8">

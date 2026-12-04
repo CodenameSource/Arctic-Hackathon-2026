@@ -1,3 +1,4 @@
+import { buyerNotice, cachedBuyerDocuments } from "../agent/buyer-documents.ts";
 // Crispy Tenders API, onboarding part (#4): `node api/server.ts`. Contract: docs/onboarding.md; agent guide: app/public/setup.md.
 //   GET  /setup.md                      the guide, with this server as the API base
 //   POST /v1/signup                     → tnd_ key at once, account unclaimed for 7 days, 6-digit code emailed
@@ -1012,6 +1013,17 @@ export async function route(req: IncomingMessage): Promise<Reply> {
       return deal;
     });
     return [202, { deal, run, agent }];
+  }
+
+  const buyerDocuments = p.match(/^\/v1\/tenders\/([^/]+)\/buyer-documents$/);
+  if (buyerDocuments && m === "GET") {
+    if (org.internal || !/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/.test(req.headers.authorization ?? ""))
+      throw new ApiError(403, "user_action", "Use the signed-in workspace.");
+    const id = tenderId(buyerDocuments[1]), md = await db.readFile(org.id, `tenders/${id}/tender.md`);
+    if (md === undefined) throw noTender(id);
+    const notice = buyerNotice(md);
+    const headers = { "cache-control": "no-store" };
+    return [200, notice ? await cachedBuyerDocuments(notice) : { notice, documents: [], portals: [], status: "missing" }, headers];
   }
 
   const officialForm = p.match(/^\/v1\/tenders\/([^/]+)\/official-form-draft$/);
