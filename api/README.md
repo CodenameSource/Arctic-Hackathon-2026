@@ -16,6 +16,7 @@ SUPABASE_URL=… SUPABASE_SECRET_KEY=… node api/server.ts   # :8789; GET /setu
 | `APP_URL` | where the magic link lands |
 | `WHATSAPP_NUMBER` | our WhatsApp number, digits (`15552044034`); unset: `POST /v1/whatsapp` answers `whatsapp_unavailable` |
 | `CREEM_API_KEY`, `CREEM_PRODUCT_ID`, `CREEM_WEBHOOK_SECRET` | the plan ([architecture.md](../docs/architecture.md#creem-test-mode)); unset: `POST /v1/billing/checkout` answers `billing_unavailable` |
+| `PAYWALL` | `off`: no `402 payment_required`, the app shows no plan dialog. Local testing only, never in production; unset or any other value: the paywall is on |
 | `INTERNAL_API_KEY` | org agents and the WhatsApp bridge (`POST /internal/whatsapp`): this key + `X-Org-Id` act as that org. At least 32 characters; unset: disabled |
 | `PORT`, `HOST`, `SIGNUPS_PER_HOUR`, `LOG_REQUESTS` | 8789, 127.0.0.1, 5, off |
 
