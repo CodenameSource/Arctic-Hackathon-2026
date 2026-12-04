@@ -291,6 +291,7 @@ const creem = (path: string, init: RequestInit = {}) =>
 
 /** THE paywall rule. The first search is free; once it has found a tender, Apply (deal.json), the agent chat and WhatsApp need the plan. */
 async function paywall(org: Org): Promise<boolean> {
+  if (env.PAYWALL === "off") return false; // local testing only, never set in production
   return !PAID.has(org.plan_status) && (await db.select("tenders", `org_id=eq.${org.id}&select=id&limit=1`)).length > 0;
 }
 // After the free search the agent still answers FREE_MESSAGES messages (app chat and WhatsApp together), then the plan is needed.
