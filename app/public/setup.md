@@ -78,7 +78,15 @@ curl -s -X POST -H "Authorization: Bearer $(cat ~/.config/crispy-tenders/key)" h
 Give your user `message_for_user`: they open the link on their phone and press send. The link is valid 15 minutes; `DELETE /v1/whatsapp` unlinks.
 Check: the status shows their number under `whatsapp`.
 
-**8. After the first search.** The first search is free. Applying, the agent chat and WhatsApp then need a subscription: those calls answer `402 payment_required`. Call `POST /v1/billing/checkout`, give your user `message_for_user` (it has the checkout link), and retry once `GET /v1/onboarding` shows `billing.paid: true`.
+**8. Company picture (optional).** The app shows the first letter of the company's name until a picture is set. Ask your user if they want their logo there instead, and which file. Send the image itself as the body: PNG, JPEG or WebP, up to 2 MB, no SVG. A square image fits best.
+```sh
+curl -s -X PUT -H "Authorization: Bearer $(cat ~/.config/crispy-tenders/key)" \
+  --data-binary @logo.png https://crispytenders.app/v1/profile/picture
+```
+Sending another image replaces it; `DELETE /v1/profile/picture` brings the letter back.
+Check: `org.picture` in the status is a link.
+
+**9. After the first search.** The first search is free. Applying, the agent chat and WhatsApp then need a subscription: those calls answer `402 payment_required`. Call `POST /v1/billing/checkout`, give your user `message_for_user` (it has the checkout link), and retry once `GET /v1/onboarding` shows `billing.paid: true`.
 
 Then tell your user in two lines: what you set up, and that the first matching tenders arrive by email and on [crispytenders.app](https://crispytenders.app) (login with a link sent to their email).
 
@@ -104,11 +112,11 @@ Shape: `{"error":{"code","message","next","retryable","retry_after"}}`. Do what 
 | `email_taken` | this email has an account: we emailed it a login link. Your user logs in and creates a key for you under Settings → API keys |
 | `revision_mismatch` | the section changed: read the status, use the new `revision` |
 | `invalid_section` | unknown section id or empty content |
-| `too_large`, `unsupported_type` | files up to 20 MB: PDF, DOCX, XLSX, PNG, JPG, MD, TXT |
+| `too_large`, `unsupported_type` | files up to 20 MB: PDF, DOCX, XLSX, PNG, JPG, MD, TXT. The picture: PNG, JPEG or WebP up to 2 MB |
 | `not_claimed` | confirm the email first (step 5) |
 | `invalid_code` | wrong or expired code: ask your user to open the login link instead |
 | `rate_limited` | wait `retry_after` seconds |
 | `whatsapp_unavailable` | WhatsApp isn't set up on this server: skip step 7 |
-| `payment_required` | the first search is done: step 8 |
+| `payment_required` | the first search is done: step 9 |
 | `billing_unavailable` | payments aren't set up on this server: tell your user |
 | `error code: 1010` (plain text, 403) | the firewall blocked your HTTP client's default User-Agent: send any other one, e.g. `-H "User-Agent: my-agent/1.0"`, or use curl |

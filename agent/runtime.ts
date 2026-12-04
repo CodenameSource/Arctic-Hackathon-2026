@@ -23,7 +23,7 @@ const EFFORT = env.AGENT_EFFORT as EffortLevel | undefined;
 
 export const ALLOWED_TOOLS = [
   "mcp__tendora__list_files", "mcp__tendora__read_file", "mcp__tendora__write_file",
-  "mcp__tendora__list_tenders", "mcp__tendora__create_tender",
+  "mcp__tendora__list_tenders", "mcp__tendora__create_tender", "mcp__tendora__set_profile_picture",
   "mcp__keenable__search_web_pages", "mcp__keenable__fetch_page_content",
 ];
 // Submit runs only, on top of the above: the browser and the line to the user (submit.ts).

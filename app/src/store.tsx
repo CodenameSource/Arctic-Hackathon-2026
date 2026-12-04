@@ -19,7 +19,8 @@ export function useRoute() {
 
 export type Section = { id: string; required: boolean; status: "missing" | "partial" | "done"; why?: string; revision?: string }
 export type Onboarding = {
-  org: { id: string; name: string; email: string; website: string | null }
+  /** picture: a link to the company's picture, null until one is set (the app shows the name's first letter). */
+  org: { id: string; name: string; email: string; website: string | null; picture: string | null }
   complete: boolean; claimed: boolean; progress: { done: number; required: number }
   sections: Section[]; documents: { id: string; kind: string; name: string }[]; next: { call: string; say: string } | null
   whatsapp: string | null

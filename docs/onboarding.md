@@ -21,12 +21,16 @@ Three human touches. Nothing waits on email: the link can be opened any time wit
 | `POST /v1/signup/verify {code}` + bearer | `200 {claimed: true, next}`; without bearer `{email, code}`: `201 {key}`, older keys revoked. |
 | `GET /v1/onboarding` | see Status |
 | `PUT /v1/profile/sections/{id} {content, revision}` | `200 {id, revision, next}`; stale `revision`: `409 revision_mismatch` |
+| `PUT /v1/profile/picture` body: the image | `200 {picture}`: the company's picture in the app, PNG, JPEG or WebP up to 2 MB (`415 unsupported_type`, `413 too_large`). Replaces the last one |
+| `DELETE /v1/profile/picture` | `204`; the app shows the name's first letter again |
 | `POST /v1/documents` multipart `file`, `kind` + `Idempotency-Key` | `201 {id, path, kind}`; same key again: `200`, same document |
 | `POST /v1/whatsapp` | `201 {link, expires_at, whatsapp, message_for_user, next}`: a `wa.me` link with a one-time code, valid 15 minutes |
 | `DELETE /v1/whatsapp` | `200 {whatsapp: null}` |
 | `POST /v1/billing/checkout` | `201 {checkout_url, message_for_user, next}`: CREEM checkout for the plan. After the first search, Apply, the agent chat and WhatsApp answer `402 payment_required` until it is paid ([architecture.md](architecture.md#creem-test-mode)) |
 
 **WhatsApp:** the phone that sends `link <code>` to our number is linked to the org (`orgs.whatsapp`), so nobody can claim a number they don't hold. One phone, one org: a new link moves it. The status shows `whatsapp`. The bridge asks `POST /internal/whatsapp {phone, text}` with `INTERNAL_API_KEY` → `{org, name, linked}`, or `404 not_linked`.
+
+**Picture:** optional. The file goes to the org folder under `picture/` with a new name each time, and `orgs.picture` points at it. The status carries `org.picture`: a signed link valid a day, the same one until it is changed, or `null`, and then the app shows the first letter of the name. The org agent sets it with `set_profile_picture` from a public image URL, when the user asks.
 
 Sections are written into the org's `profile.md` as `## <id>` blocks (headings inside start at `###`; resending identical content is a no-op); documents follow [storage.md](storage.md).
 

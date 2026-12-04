@@ -18,11 +18,25 @@ export function publicHttps(value: string, base?: string): URL | null {
     host.includes(".") && !isIP(host) && !/\.(?:local|localhost|internal|test|invalid)$/i.test(host) ? url : null;
 }
 
-const byteLimit = 1024 * 1024;
-type PageResponse = { html: string } | { location: string } | undefined;
+const pageLimit = 1024 * 1024;
+const PICTURE_LIMIT = 2 * 1024 * 1024;
+type Fetched = { url: string; body: Buffer; whole: boolean };
+type PublicResponse = Omit<Fetched, "url"> | { location: string } | undefined;
 
-/** Pin each connection to a public address and recheck any redirect before following it. */
 export async function readPublicHtml(value: string): Promise<{ url: string; html: string } | undefined> {
+  const page = await readPublic(value, "text/html", (type) => type.includes("text/html"), pageLimit);
+  return page && { url: page.url, html: page.body.toString("utf8") };
+}
+
+/** A PNG, JPEG or WebP image of up to 2 MB, or undefined. */
+export async function readPublicImage(value: string): Promise<Buffer | undefined> {
+  const image = await readPublic(value, "image/png, image/jpeg, image/webp",
+    (type) => /^image\/(?:png|jpeg|webp)\b/i.test(type), PICTURE_LIMIT + 1);
+  return image?.whole ? image.body : undefined;
+}
+
+/** Pin each connection to a public address and recheck any redirect before following it. A body over `limit` is cut there. */
+async function readPublic(value: string, accept: string, wanted: (type: string) => boolean, limit: number): Promise<Fetched | undefined> {
   let url = publicHttps(value);
   try {
     for (let redirects = 0; url && redirects <= 2; redirects++) {
@@ -30,10 +44,10 @@ export async function readPublicHtml(value: string): Promise<{ url: string; html
       const addresses = await lookup(hostname, { family: 4, all: true });
       const peer = addresses.find(({ address }) => !blocked.check(address));
       if (!peer) return;
-      const response = await new Promise<PageResponse>((resolve, reject) => {
+      const response = await new Promise<PublicResponse>((resolve, reject) => {
         const req = request({
           hostname: peer.address, servername: hostname, path: pathname + search, agent: false,
-          headers: { host: hostname, accept: "text/html", "accept-encoding": "identity" },
+          headers: { host: hostname, accept, "accept-encoding": "identity" },
           signal: AbortSignal.timeout(6000),
         }, (res) => {
           const status = res.statusCode ?? 0;
@@ -42,18 +56,18 @@ export async function readPublicHtml(value: string): Promise<{ url: string; html
             res.destroy();
             return;
           }
-          if (status !== 200 || !res.headers["content-type"]?.includes("text/html")) {
+          if (status !== 200 || !wanted(res.headers["content-type"] ?? "")) {
             resolve(undefined);
             res.destroy();
             return;
           }
           const chunks: Buffer[] = [];
           let size = 0;
-          const finish = () => resolve({ html: Buffer.concat(chunks).toString("utf8") });
+          const finish = () => resolve({ body: Buffer.concat(chunks), whole: size < limit });
           res.on("data", (chunk: Buffer) => {
-            chunks.push(chunk.subarray(0, byteLimit - size));
+            chunks.push(chunk.subarray(0, limit - size));
             size += chunk.length;
-            if (size >= byteLimit) { finish(); res.destroy(); }
+            if (size >= limit) { finish(); res.destroy(); }
           });
           res.on("end", finish);
           res.on("error", reject);
@@ -62,7 +76,7 @@ export async function readPublicHtml(value: string): Promise<{ url: string; html
         req.end();
       });
       if (!response) return;
-      if ("html" in response) return { url: url.href, html: response.html };
+      if ("body" in response) return { url: url.href, ...response };
       url = publicHttps(response.location, url.href);
     }
   } catch { /* the public page can be unavailable or require sign-in */ }

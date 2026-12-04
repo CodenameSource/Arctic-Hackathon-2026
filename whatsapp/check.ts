@@ -7,7 +7,7 @@ import { createServer } from "node:http";
 const api = createServer((_req, res) => res.end(JSON.stringify({ whatsapp: "4917612345678" }))).listen(0, "127.0.0.1");
 await new Promise((r) => api.once("listening", r));
 Object.assign(process.env, { TENDORA_API_URL: `http://127.0.0.1:${(api.address() as { port: number }).port}`, WHATSAPP_ACCESS_TOKEN: "" });
-const { sendImage, textMessages, toWhatsApp, validSignature } = await import("./server.ts");
+const { decline, sendImage, textMessages, toWhatsApp, unreadMessages, validSignature } = await import("./server.ts");
 
 const raw = Buffer.from('{"x":1}');
 const sig = "sha256=" + createHmac("sha256", "s3cret").update(raw).digest("hex");
@@ -23,6 +23,19 @@ const hook = { entry: [{ changes: [{ value: { messages: [
 ], statuses: [{ id: "wamid.0", status: "read" }] } }] }] };
 assert.deepEqual(textMessages(hook), [{ id: "wamid.1", from: "4917612345678", text: "Any new tenders?" }]);
 assert.deepEqual(textMessages(null), []);
+// what the agent can't read gets a fixed answer, once; a reaction gets none
+const unread = { entry: [{ changes: [{ value: { messages: [...hook.entry[0].changes[0].value.messages,
+  { id: "wamid.4", from: "4917612345678", type: "audio", audio: {} },
+  { id: "wamid.5", from: "4917612345678", type: "reaction", reaction: { emoji: "👍" } },
+] } }] }] };
+assert.deepEqual(unreadMessages(unread), [{ id: "wamid.2", from: "4917612345678" }, { id: "wamid.4", from: "4917612345678" }]);
+assert.deepEqual(unreadMessages(null), []);
+const sent: string[] = [], log = console.log;
+console.log = (...a: unknown[]) => void sent.push(a.join(" "));
+await decline({ id: "wamid.2", from: "4917612345678" });
+await decline({ id: "wamid.2", from: "4917612345678" });
+console.log = log;
+assert.equal(sent.filter((s) => s.includes("Profile page")).length, 1, "one answer per message, even when Meta redelivers it");
 
 assert.deepEqual(toWhatsApp("## Matches\n- **Oslo** [TED](https://ted.europa.eu/x)"), ["*Matches*\n• *Oslo* TED: https://ted.europa.eu/x"]);
 const long = toWhatsApp(("line\n").repeat(2000), 4000);
