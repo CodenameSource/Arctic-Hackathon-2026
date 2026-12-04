@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -7,12 +7,25 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { BuyerMapPage, BuyerMapSection, Evidence, RequirementEvidence } from "../components/BuyerMap"
 import { partnersLink, useBuyerMap } from "../buyer-map"
+import { Md } from "../components/Md"
 import { type Req } from "../data"
 import { Fit, Flag, Meter, Px, Starburst, TextLink, Win } from "../ds"
-import { askAgent } from "../api"
+import { api, ApiError, askAgent, filePath } from "../api"
 import { appPath, isApproved, progress } from "../application"
 import { useStore } from "../store"
 import { counts, dateLong, deadline, go, isClosed, money, STATE } from "../tenders"
+
+const draftActions = new Set(["Fill it for me", "Draft it", "Prepare it"])
+
+async function readDraft(path: string) {
+  try {
+    const text = await api<unknown>(filePath(path))
+    return typeof text === "string" && text.trim() ? text : null
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return null
+    throw e
+  }
+}
 
 export default function TenderPage({ id, view, showPeople }: { id: string; view?: string; showPeople?: boolean }) {
   const { deals, apply, tenders, reload, paywall, gate } = useStore()
@@ -25,6 +38,9 @@ export default function TenderPage({ id, view, showPeople }: { id: string; view?
     heading?.scrollIntoView({ block: "start" })
   }, [showPeople, view])
   const [busy, setBusy] = useState<string | null>(null)
+  const [unavailable, setUnavailable] = useState<string[]>([])
+  const [review, setReview] = useState<{ name: string; text: string } | null>(null)
+  const reviewTrigger = useRef<HTMLButtonElement>(null)
   // The Apply draft survives Esc (it lives here, not in the dialog) and the trip to CREEM checkout (sessionStorage).
   const [draft] = useState(() => { try { const d = JSON.parse(sessionStorage.getItem("ct.apply") ?? "null"); return d?.id === id ? d : null } catch { return null } })
   const [applying, setApplying] = useState<boolean>(!!draft?.open)
@@ -51,13 +67,63 @@ export default function TenderPage({ id, view, showPeople }: { id: string; view?
   const canFindPartner = (r: Req) => !closed && (buyerMap.map?.partners.length ?? 0) > 0
     && (r === featured || /^find a partner$/i.test(r.action?.label ?? ""))
 
-  const file = `tenders/${t.id}/tender.md`
-  const act = (r: Req) => {
-    if (gate()) return
+  const dir = `tenders/${t.id}/`
+  const file = `${dir}tender.md`
+  const act = async (r: Req) => {
+    if (busy || gate()) return
+    const label = r.action?.label ?? "Ask agent"
+    const loading = `${label}: ${r.name}…`
     setBusy(r.name)
-    askAgent(`${r.action?.label ?? "Help with"}: the requirement "${r.name}" of the tender in ${file}. Put any document you draft in tenders/${t.id}/drafts/, update the requirement in ${file} if its state changes, and tell me in two sentences what you did or what you need from me.`,
-      `${r.action?.label ?? "Asking the agent"}: ${r.name}…`)
-      .then(() => reload(), () => {}).finally(() => setBusy(null))
+    try {
+      if (!draftActions.has(label)) {
+        await askAgent(`${label}: the requirement "${r.name}" of the tender in ${file}. Put any document you draft in ${dir}drafts/, update the requirement in ${file} if its state changes, and tell me in two sentences what you did or what you need from me.`, loading)
+        await reload()
+        return
+      }
+
+      const notice = toast.loading(loading)
+      try {
+        await api("/v1/agent/chat", { json: { text: [
+          `Prepare a draft for the requirement named ${JSON.stringify(r.name)} in ${file}.`,
+          `Use the organisation file tools. Look for an existing Markdown draft for this exact requirement in ${dir}drafts/ and reuse it if you can identify it. Preserve human edits.`,
+          `Save the draft with write_file under ${dir}drafts/ and read it back with read_file before handing it off.`,
+          "Use only facts supported by the tender and organisation files. Mark each unverified fact with [CONFIRM]. Never assume that exclusion grounds do not apply or confirm, sign or submit anything on the company's behalf.",
+          `Once the draft is saved and readable, reread ${file} and add a draft field to that same requirement in its YAML front matter (for example, draft: drafts/declaration.md). Update this field even when eligibility stays open. Preserve the requirement's state, action and other tender content.`,
+          "If saving fails, leave the draft reference as it was. Summarize the outcome without file paths.",
+        ].join("\n") } })
+        const updated = await reload()
+        if (!updated) throw new Error("Could not check the saved draft. Reload the page to try again.")
+        const path = updated.find((t) => t.id === id)?.reqs.find((req) => req.name === r.name)?.draft
+        if (!path) throw new Error("No saved draft was found. Try again.")
+        if (!(await readDraft(path))) {
+          setUnavailable((paths) => [...paths, path])
+          throw new Error("No readable draft was found. Try again.")
+        }
+        setUnavailable((paths) => paths.filter((p) => p !== path))
+        toast.success("Draft ready for review", { id: notice })
+      } catch (e) {
+        if (e instanceof ApiError) {
+          if (e.status === 402) toast.dismiss(notice)
+          else toast.error(e.code === "agent_offline" ? "The agent is not connected yet. Try again when it reconnects." : "Could not prepare or check the draft. Try again.", { id: notice })
+        } else toast.error(e instanceof Error && !(e instanceof TypeError) ? e.message : "Could not prepare the draft. Try again.", { id: notice })
+      }
+    } catch { /* askAgent shows its own error */ }
+    finally { setBusy(null) }
+  }
+  const openDraft = async (name: string, path: string, trigger: HTMLButtonElement) => {
+    if (busy) return
+    setBusy(name)
+    reviewTrigger.current = trigger
+    try {
+      const text = await readDraft(path)
+      if (text) setReview({ name, text })
+      else {
+        setUnavailable((paths) => [...paths, path])
+        toast.error("This draft is unavailable.")
+      }
+    } catch {
+      toast.error("Could not open the draft. Try again.")
+    } finally { setBusy(null) }
   }
   const submit = async () => {
     if (gate()) return
@@ -95,20 +161,31 @@ export default function TenderPage({ id, view, showPeople }: { id: string; view?
           {ordered.length > 0 && <ul className="td-reqs ap-reqs">
             {ordered.map((r) => {
               const st = STATE[r.state]
+              const path = r.draft && !unavailable.includes(r.draft) ? r.draft : undefined
               return (
                 <li key={r.name}>
                   <i className="ap-state" style={{ background: st.color, color: st === STATE.likely ? "#000114" : undefined }} aria-label={st.label}>{st.glyph}</i>
                   <div className="bm-req-name">
                     <b>{r.name}</b>
-                    <small>{r.note}</small>
+                    {r.note && <small>{r.note}</small>}
+                    {path && <small>{st.label}</small>}
                     {r === featured && requirement && <RequirementEvidence requirement={requirement} />}
                   </div>
                   <span className="ap-effort">{r === featured ? "" : r.effort}</span>
-                  {!closed ? canFindPartner(r)
-                    ? <a className="bm-link bm-strong" href={partnersLink(t.id)}>Find a partner</a>
-                    : <Button className={r.action?.auto ? "td-btn is-small is-go" : "td-btn is-small"} disabled={busy === r.name} onClick={() => act(r)}>
+                  {path ? (
+                      <Button className="td-btn is-small is-go" disabled={busy !== null} aria-busy={busy === r.name}
+                        onClick={(e) => void openDraft(r.name, path, e.currentTarget)}>
+                        Review draft
+                      </Button>
+                    )
+                    : !closed && canFindPartner(r)
+                      ? <a className="bm-link bm-strong" href={partnersLink(t.id)}>Find a partner</a>
+                    : !closed ? (
+                      <Button className={r.action?.auto ? "td-btn is-small is-go" : "td-btn is-small"} disabled={busy !== null} aria-busy={busy === r.name}
+                        aria-label={r.action?.label ?? "Ask agent"} onClick={() => void act(r)}>
                         {busy === r.name ? <Starburst /> : r.action?.label ?? "Ask agent"}
                       </Button>
+                    )
                     : <span className="td-label" style={{ color: st.color }}>{st.label}</span>}
                 </li>
               )
@@ -164,6 +241,17 @@ export default function TenderPage({ id, view, showPeople }: { id: string; view?
           <span className="ap-node" aria-hidden /><div><b>{p.role}</b><small>{p.org}</small><small className="ap-how">{p.how}</small></div>
         </li>)}</ul>
       </details>}
+
+      <Dialog open={!!review} onOpenChange={(open) => { if (!open) setReview(null) }}>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl" finalFocus={reviewTrigger} showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>{review?.name}</DialogTitle>
+            <DialogDescription>Review the draft and verify each [CONFIRM] item before using it.</DialogDescription>
+          </DialogHeader>
+          {review && <div className="ap-draft"><Md text={review.text} /></div>}
+          <DialogFooter showCloseButton />
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={applying && !paywall} onOpenChange={(o) => { if (!o) setApplying(false) }}>
         <DialogContent className="sm:max-w-md">

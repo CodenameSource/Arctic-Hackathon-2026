@@ -1,6 +1,6 @@
 /* Types for what the agent writes (agent/prompts.ts: tenders/<id>/tender.md) and the app's deal.json, plus the markets we watch. */
 export type ReqState = "met" | "likely" | "hard" | "unknown"
-export type Req = { name: string; state: ReqState; note: string; effort?: string; action?: { label: string; auto: boolean } }
+export type Req = { name: string; state: ReqState; note: string; effort?: string; action?: { label: string; auto: boolean }; draft?: string }
 export type Person = { role: string; org: string; how: string }
 /** What chance rests on: the buyer's past awards (null: not found). `file` is the buyer's history, buyers/<slug>.md. */
 export type Odds = { basis: string; awards?: number | null; bidders?: number | null; smeWins?: number | null; incumbent?: string | null; notes?: string[]; file?: string }

@@ -5,7 +5,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { api, ApiError, askAgent } from "../api"
+import { api, ApiError, askAgent, filePath } from "../api"
 import { isApproved, language, METHOD, progress, review, REVIEW } from "../application"
 import type { AppDoc, Application, Deal } from "../data"
 import { Meter, Px, Sq, Starburst, TextLink, Win } from "../ds"
@@ -13,8 +13,6 @@ import { Md } from "../components/Md"
 import { isLive, type Run, runPath, useRun } from "../runs"
 import { useStore } from "../store"
 import { dateLong, deadline } from "../tenders"
-
-const filePath = (path: string) => `/v1/files/${path.split("/").map(encodeURIComponent).join("/")}`
 
 /** A text file of the org; reloads when `version` (its change time) moves. undefined: loading, null: missing. */
 function useText(path: string | null, version?: string) {

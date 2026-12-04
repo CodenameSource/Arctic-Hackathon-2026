@@ -41,7 +41,7 @@ export type Started = { run: { id: string } | null; agent: "started" | "offline"
 type Store = {
   ready: boolean; error: string | null; errorCode: string | null
   me: Onboarding | null; tenders: Tender[]; deals: Deal[]
-  reload: () => Promise<void>
+  reload: () => Promise<Tender[] | undefined>
   paywall: boolean; setPaywall: (open: boolean) => void
   /** Before a paid action: true (and the plan dialog opens) if the org needs the plan first. */
   gate: () => boolean
@@ -74,7 +74,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [paywall, setPaywall] = useState(() => new URLSearchParams(window.location.search).has("checkout"))
 
   const reload = useCallback(async () => {
-    if (!loggedIn()) return setReady(true)
+    if (!loggedIn()) {
+      setReady(true)
+      return
+    }
     try {
       const [status, { tenders: rows }] = await Promise.all([api<Onboarding>("/v1/onboarding"), api<{ tenders: Row[] }>("/v1/tenders")])
       // Deals with an application.md or submission.md: read them, and when each file changed (a draft changed after its approval needs review again).
@@ -89,7 +92,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       ])
       const app = new Map<string, Application | null>(apps), sub = new Map<string, Submission | null>(subs)
       setMe(status)
-      setTenders(rows.map((r) => parseTender(r.id, r.md)).filter((t): t is Tender => !!t))
+      const next = rows.map((r) => parseTender(r.id, r.md, r.files)).filter((t): t is Tender => !!t)
+      setTenders(next)
       setDeals(live.map((r) => {
         const dir = `tenders/${r.id}/`
         return {
@@ -99,6 +103,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
       }).sort((a, b) => (b.applied_at ?? "").localeCompare(a.applied_at ?? "")))
       setError(null); setErrorCode(null)
+      return next
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not reach Crispy Tenders")
       setErrorCode(e instanceof ApiError ? e.code : null)

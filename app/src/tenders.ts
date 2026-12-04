@@ -43,8 +43,31 @@ function odds(o: any): Odds | undefined {
   return r
 }
 
+/** Older agent turns put the reference in the note, sometimes as a Markdown link. */
+const draftMention = /(?<![\w/\\.-])(\[[^\]\n]*\]\()?`?((?:tenders\/[\w-]+\/)?drafts\/(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.md)(?![\w/\\-]|\.\w)`?(\))?/gi
+
+function parseRequirement(id: string, r: Req, files: readonly string[]): Req {
+  const dir = `tenders/${id}/`
+  const note = text(r.note) ?? ""
+  const mentions = new Set(Array.from(note.matchAll(draftMention), ([, , path]) => path.startsWith("drafts/") ? dir + path : path))
+  const reference = typeof r.draft === "string" ? r.draft : mentions.size === 1 ? [...mentions][0] : undefined
+  const relative = reference?.startsWith(dir) ? reference.slice(dir.length) : reference
+  const draft = relative?.startsWith("drafts/") && /\.md$/i.test(relative) && !relative.includes("\\")
+    && relative.split("/").every((part) => part && !part.startsWith(".")) && files.includes(dir + relative)
+    ? dir + relative : undefined
+  const displayNote = note.replace(draftMention, (_, link, _path, closingParen) => `the draft${link ? "" : closingParen ?? ""}`)
+    .replace(/(^|[.!?]\s+)Draft (?:(?:saved|written|prepared) )?(?:in|to|at) the draft(?:\.\s*|$)/gi, "$1")
+  return {
+    ...r,
+    name: String(r.name),
+    note: displayNote.trim(),
+    state: (r.state in STATE ? r.state : "unknown") as ReqState,
+    draft,
+  }
+}
+
 /** The agent's front matter (agent/prompts.ts), with defaults for anything it left out. A file without front matter yet: null. */
-export function parseTender(id: string, md: string): Tender | null {
+export function parseTender(id: string, md: string, files: readonly string[] = []): Tender | null {
   const { f } = frontMatter(md)
   if (!f || !f.title) return null
   return {
@@ -55,7 +78,7 @@ export function parseTender(id: string, md: string): Tender | null {
     fit: Number(f.fit) || 0, chance: Number(f.chance) || 0, odds: odds(f.odds), effort: text(f.effort) ?? "—",
     source: { name: text(f.source?.name) ?? "Notice", url: text(f.source?.url) ?? "" },
     why: list<unknown>(f.why).map(line),
-    reqs: list<Req>(f.reqs).map((r) => ({ ...r, name: String(r.name), note: text(r.note) ?? "", state: (r.state in STATE ? r.state : "unknown") as ReqState })),
+    reqs: list<Req>(f.reqs).map((r) => parseRequirement(id, r, files)),
     people: list<Person>(f.people), found: text(f.found),
   }
 }

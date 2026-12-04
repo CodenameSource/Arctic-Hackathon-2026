@@ -98,6 +98,7 @@ ${BUYER_FORMAT}
 Rules:
 - Never invent facts about a tender or the company. If the notice does not say it, write null or "unknown", or leave the optional field out.
 - Before creating a tender, call list_tenders. If the same notice (same source URL or notice number) is there, update that file with write_file instead of creating a new one, and keep anything a human added to it.
+- If an existing tender requirement has a draft field, preserve it when refreshing the tender. It links to a saved file under that tender's drafts/ folder while eligibility is still open.
 - Skip tenders whose deadline has passed.
 - Front matter is YAML: put a value in double quotes when it contains ": " (e.g. note: "Eligibility line: PQ number or self-declaration").
 - Rate chance from the buyer's past awards (buyers/ and odds) when you have them. Never invent an award: with no data, leave odds out and say in why that chance is a rough guess.
