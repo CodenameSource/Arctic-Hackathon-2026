@@ -4,6 +4,10 @@
 
 Run the app locally (`cd app && npm run dev -- --host 127.0.0.1 --port 5183`), then run `node agent/test/qualification-draft.mjs` from the repository root. This uses a simulated agent and temporary files to verify **Fill it for me**, **Review draft**, reloads and unavailable drafts on the tender page. It uses no credentials, model calls or buyer portal. Use `APP` to override the local app URL and `CHROMIUM_PATH` to use an installed Chromium binary.
 
+## Test the official-form working copy
+
+Build the app (`cd app && npm run build`), then run `node agent/test/chemnitz-form-review.mjs` from the repository root. Set `CHROMIUM_PATH` to an installed Chromium binary or `SHOTS` to save viewport captures. The test uses the real draft API with a local synthetic workspace. For a clickable preview, run `node agent/test/chemnitz-form-fixture.mjs` and open `http://127.0.0.1:5188/#/tenders/chemnitz`. Fixture credentials and draft text are synthetic; saves survive a page reload but are discarded if the fixture server stops. A draft save stores answers and an internal review marker only. It does not create a submission DOCX or send anything to the buyer. The browser test checks that unofficial English is revealed by mouse hover, Tab, and touch without changing any answer or appearing in the German sheet.
+
 ## Test the full application
 
 For a person or a coding agent: run the whole flow on your machine (apply, the agent drafts, approve, the agent submits with a browser, the user answers its questions) against a mock buyer portal. Real Claude calls, about $0.05 a run; everything else is local.

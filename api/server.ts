@@ -32,6 +32,7 @@ import { extname, join } from "node:path";
 import { SECTIONS, parse, revision, setSection, status } from "./onboarding.ts";
 import { buyerPortraitSchema, type BuyerPortrait, type StoredBuyerMap, type Outreach } from "../agent/buyer-map.ts";
 import { prepareSubmission, SubmissionBlocked } from "../agent/submission-readiness.ts";
+import { OFFICIAL_FORM_FILENAME, officialFormAnswers, tenderSupportsOfficialForm } from "../agent/official-form-working-copy.ts";
 import * as db from "./db.ts";
 import { liveUpgrade } from "./live.ts";
 
@@ -716,6 +717,8 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     let path: string;
     try { path = decodeURIComponent(p.slice("/v1/files/".length)); } catch { throw bad("invalid_path", "Path is not valid URL encoding."); }
     const ext = checkPath(path, true);
+    if (/^tenders\/[^/]+\/official-form-working-copy\.json$/.test(path))
+      throw new ApiError(403, "managed_file", "Open this working copy from the signed-in workspace.");
     const managedMap = /^tenders\/[^/]+\/(?:buyer-map\.json|portraits\.json|portraits\/[^/]+)$/.test(path);
     if (path.startsWith("picture/") && m !== "GET")
       throw new ApiError(409, "use_picture", "The picture has its own call.", "PUT /v1/profile/picture with the image, or DELETE it.");
@@ -827,6 +830,47 @@ export async function route(req: IncomingMessage): Promise<Reply> {
       return deal;
     });
     return [202, { deal, run, agent }];
+  }
+
+  const officialForm = p.match(/^\/v1\/tenders\/([^/]+)\/official-form-draft$/);
+  if (officialForm && (m === "GET" || m === "PUT")) {
+    if (org.internal || !/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/.test(req.headers.authorization ?? ""))
+      throw new ApiError(403, "user_action", "Open the working copy from the signed-in workspace.");
+    const id = tenderId(officialForm[1]), dir = `tenders/${id}`, path = `${dir}/${OFFICIAL_FORM_FILENAME}`;
+    const dealPath = `${dir}/deal.json`;
+    const tender = await db.readFile(org.id, `${dir}/tender.md`);
+    if (tender === undefined || !tenderSupportsOfficialForm(tender)) throw noTender(id);
+    const readOnly = async () => {
+      const raw = await db.readFile(org.id, dealPath);
+      return raw !== undefined && dealOf(raw, dealPath).stage !== "preparing";
+    };
+    const headers = { "cache-control": "no-store", "content-type": "application/json" };
+    if (m === "GET") {
+      const [current, locked] = await Promise.all([db.readFile(org.id, path), readOnly()]);
+      let saved = null;
+      if (current !== undefined) {
+        try {
+          const value = JSON.parse(current);
+          if (value.version !== 1 || !(saved = officialFormAnswers(value.answers))) throw new Error();
+        } catch { throw new ApiError(409, "working_copy_invalid", "The saved working copy cannot be read."); }
+      }
+      return [200, { answers: saved, revision: current === undefined ? null : sha(current), readOnly: locked }, headers];
+    }
+    const body = await json(req);
+    const answers = officialFormAnswers(body.answers);
+    if (!answers || (body.revision !== null && !(typeof body.revision === "string" && /^[a-f0-9]{64}$/.test(body.revision))))
+      throw bad("invalid_working_copy", "Working-copy fields or revision are invalid.");
+    const next = JSON.stringify({ version: 1, answers });
+    return serial(`${org.id}/${dealPath}`, () => serial(`${org.id}/${path}`, async (): Promise<Reply> => {
+      if (await readOnly()) throw new ApiError(409, "working_copy_locked", "This application has already left preparation.");
+      const current = await db.readFile(org.id, path);
+      if (current !== next) {
+        if (body.revision !== (current === undefined ? null : sha(current)))
+          throw new ApiError(412, "working_copy_changed", "Someone saved a newer working copy.");
+        await db.writeFile(org.id, path, next, FILE_TYPES[".json"]);
+      }
+      return [200, { answers, revision: sha(next), readOnly: false }, headers];
+    }));
   }
 
   // Submit: once the user approved the application, the org agent submits it on the buyer's portal with a headless browser.

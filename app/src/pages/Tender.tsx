@@ -9,6 +9,7 @@ import { BuyerMapPage, BuyerMapSection, RequirementEvidence } from "../component
 import { partnersLink, useBuyerMap } from "../buyer-map"
 import { Md } from "../components/Md"
 import { TenderSummary } from "../components/TenderSummary"
+import ChemnitzFormReview, { chemnitzFormPath, chemnitzFormSection, supportsChemnitzForm } from "./ChemnitzFormReview"
 import { type Req } from "../data"
 import { Crumbs, Flag, Meter, Px, Starburst, TextLink, Win } from "../ds"
 import { api, ApiError, filePath } from "../api"
@@ -31,7 +32,7 @@ async function readDraft(path: string) {
   }
 }
 
-export default function TenderPage({ id, view, showPeople }: { id: string; view?: string; showPeople?: boolean }) {
+export default function TenderPage({ id, view, showPeople, formSection }: { id: string; view?: string; showPeople?: boolean; formSection?: string }) {
   const { deals, apply, tenders, reload, paywall, gate } = useStore()
   const t = tenders.find((x) => x.id === id)
   const buyerMap = useBuyerMap(t?.id)
@@ -61,7 +62,9 @@ export default function TenderPage({ id, view, showPeople }: { id: string; view?
     </section>
   )
 
-  if (view) return <BuyerMapPage tender={t} model={buyerMap} view={view} />
+  const officialForm = supportsChemnitzForm(t)
+  if (view === "official-form" && officialForm) return <ChemnitzFormReview tender={t} target={formSection} />
+  if (view && view !== "official-form") return <BuyerMapPage tender={t} model={buyerMap} view={view} />
 
   const c = counts(t), closed = isClosed(t)
   const deal = deals.find((d) => d.tenderId === t.id)
@@ -155,6 +158,7 @@ export default function TenderPage({ id, view, showPeople }: { id: string; view?
             {ordered.map((r) => {
               const st = STATE[r.state]
               const path = r.draft && !unavailable.includes(r.draft) ? r.draft : undefined
+              const formTarget = officialForm ? chemnitzFormSection(r.name) : undefined
               return (
                 <li key={r.name}>
                   <i className="ap-state" style={{ background: st.color, color: st === STATE.likely ? "#000114" : undefined }} aria-label={st.label}>{st.glyph}</i>
@@ -166,7 +170,13 @@ export default function TenderPage({ id, view, showPeople }: { id: string; view?
                     <AgentNote refKey={reqRef(r)} />
                   </div>
                   <span className="ap-effort">{r === featured ? "" : r.effort}</span>
-                  {path ? (
+                  {formTarget ? (
+                    <div className="flex flex-col items-start gap-1">
+                      <a className="td-btn is-small is-go" href={chemnitzFormPath(t.id, formTarget)}>Review form</a>
+                      {path && <Button variant="link" size="sm" disabled={busy !== null}
+                        onClick={(e) => void openDraft(r.name, path, e.currentTarget)}>Review draft</Button>}
+                    </div>
+                  ) : path ? (
                       <Button className="td-btn is-small is-go" disabled={busy !== null} aria-busy={busy === r.name}
                         onClick={(e) => void openDraft(r.name, path, e.currentTarget)}>
                         Review draft

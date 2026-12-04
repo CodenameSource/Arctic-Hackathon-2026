@@ -58,6 +58,13 @@ Rules:
 - `picture/` is written only by `PUT /v1/profile/picture`, which checks the image and moves `orgs.picture`; `PUT` or `DELETE` there returns `409`.
 - Org agents set `TENDORA_API_URL` to the API's `/v1` base and send the internal key with `X-Org-Id: <org id>`.
 
+### Buyer-form working copy
+
+The Chemnitz form for TED 800874-2026 stores bidder working-copy answers separately at `tenders/<id>/official-form-working-copy.json`. This file does not drive eligibility, approvals, generated application drafts or submission. Only an authenticated workspace owner session can read and explicitly save it via `GET|PUT /v1/tenders/{id}/official-form-draft`; generic file API access is blocked for this reserved path. GET never creates a file. PUT accepts `{answers, revision}`; use the revision from GET (or null for a new copy). A stale revision gets HTTP 412; applications past preparation get HTTP 409 on save. A successful response returns the updated revision. An exclusion review value is an internal marker only, not a declaration or attestation.
+
+The revision check and write share the server's existing per-process queue; deploying more than one API writer would require a storage-level compare-and-swap before enabling edits. Standard single-instance deployment is assumed. The user-facing review is not an export or a replacement for the buyer's official form.
+
+
 ## Migrations
 Every schema change is a SQL file in `supabase/migrations/`, reviewed in a PR like code.
 

@@ -78,6 +78,10 @@ function Shell({ path, children }: { path: string; children: React.ReactNode }) 
 function Routes() {
   const path = useRoute()
   if (path === "/start" || !loggedIn()) return <Start />
+  const official = path.match(/^\/tenders\/([\w-]+)\/official-form(?:\?(.*))?$/)
+  if (official) return <Shell path={path}>
+    <TenderPage key={official[1]} id={official[1]} view="official-form" formSection={new URLSearchParams(official[2]).get("section") ?? undefined} />
+  </Shell>
   const [route, query] = path.split("?")
   const tender = route.match(/^\/tenders\/([\w-]+)(?:\/(application|partners|people\/[\w-]+))?$/)
   const page = tender?.[2] === "application" ? <ApplicationPage key={tender[1]} id={tender[1]} />
