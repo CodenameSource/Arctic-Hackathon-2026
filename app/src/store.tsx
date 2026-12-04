@@ -4,7 +4,7 @@ import { toast } from "sonner"
 import { api, ApiError, loggedIn } from "./api"
 import { parseApplication, parseSubmission } from "./application"
 import type { Application, Deal, DealFile, Stage, Submission, Tender } from "./data"
-import { parseTender } from "./tenders"
+import { parseTender, uniqueTenders } from "./tenders"
 
 export function useRoute() {
   const read = () => window.location.hash.slice(1) || "/"
@@ -96,7 +96,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const app = new Map<string, Application | null>(apps), sub = new Map<string, Submission | null>(subs)
       const documentFiles = documents.files.map((file) => file.path)
       setMe(status)
-      const next = rows.map((r) => parseTender(r.id, r.md, r.files)).filter((t): t is Tender => !!t)
+      const byId = new Map(rows.map((r) => [r.id, r]))
+      const hasDeal = (t: Tender) => !!byId.get(t.id)?.deal?.stage
+      const next = uniqueTenders(rows.map((r) => parseTender(r.id, r.md, r.files)).filter((t): t is Tender => !!t),
+        (t) => (hasDeal(t) ? 1000 : 0) + (byId.get(t.id)?.files.length ?? 0), hasDeal)
       setTenders(next)
       setDeals(live.map((r) => {
         const dir = `tenders/${r.id}/`

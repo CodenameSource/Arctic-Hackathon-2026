@@ -15,7 +15,7 @@ import { searchCountryAllowlist } from "./search-scope.ts";
 import { Submit, YES } from "./submit.ts";
 import type { RunView } from "./submit.ts";
 import { checkSubmission, prepareSubmission, submissionFiles } from "./submission-readiness.ts";
-import { badFrontMatter, frontMatter, readOnly, withId } from "./tools.ts";
+import { badFrontMatter, frontMatter, noticeKeys, readOnly, withId } from "./tools.ts";
 import { BUYER_FORMAT, SUBMISSION_FORMAT, TENDER_FORMAT, applyPrompt, searchPrompt, submitPrompt, systemPrompt } from "./prompts.ts";
 import { buyerMapSchema, hasNamedBuyerContact, withBuyerEvidence } from "./buyer-map.ts";
 import { linkedinHeadshot, portraitFromHtml } from "./profile-photo.ts";
@@ -229,6 +229,45 @@ for (const profile of [irelandProfile, legacyProfile, bothProfile]) {
   } finally {
     await client.close();
     await config.instance.close();
+  }
+}
+
+// notice keys: the same notice from another source or locale shares a key
+assert.deepEqual(noticeKeys({ name: "TED 776095-2026", url: "https://ted.europa.eu/en/notice/-/detail/776095-2026" }),
+  ["url:ted.europa.eu/notice/-/detail/776095-2026", "notice:776095-2026"]);
+assert.ok(noticeKeys({ url: "https://www.hellotender.eu/de/ausschreibungen/rahmenvereinbarung-uber-den-bezug-von-public-cloud-776095-2026/" })
+  .includes("notice:776095-2026"));
+assert.deepEqual(noticeKeys({ url: "https://Example.org/fr/avis/12/" }), noticeKeys({ url: "https://example.org/en/avis/12" }));
+assert.notDeepEqual(noticeKeys({ url: "https://x.gouv.fr/?ref=1" }), noticeKeys({ url: "https://x.gouv.fr/?ref=2" }));
+assert.deepEqual(noticeKeys(null), []);
+assert.deepEqual(noticeKeys({ name: "Notice", url: "not a url" }), []);
+
+// create_tender refuses a notice that is already stored
+{
+  store.clear();
+  const withSource = (name: string, url: string) => `---\ntitle: Public cloud\nsource:\n  name: ${name}\n  url: ${url}\n---\n`;
+  store.set("tenders/t1/tender.md", withSource("hellotender", "https://www.hellotender.eu/de/ausschreibungen/public-cloud-776095-2026"));
+  const config = options(uuid, files, undefined, "high").mcpServers?.tendora;
+  assert.ok(config?.type === "sdk");
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "dedupe-fixture", version: "1" });
+  await config.instance.connect(serverTransport);
+  await client.connect(clientTransport);
+  const create = (content: string) => client.callTool({ name: "create_tender", arguments: { title: "Public cloud", content } });
+  try {
+    for (const dup of [withSource("TED 776095-2026", "https://ted.europa.eu/en/notice/-/detail/776095-2026"),
+      withSource("hellotender", "https://hellotender.eu/en/ausschreibungen/public-cloud-776095-2026/")]) {
+      const result = await create(dup);
+      assert.equal(result.isError, true);
+      assert.match(JSON.stringify(result.content), /tenders\/t1\/tender\.md already holds this notice/);
+    }
+    assert.ok(!store.has("tenders/t9/tender.md"), "a duplicate is never created");
+    assert.ok(!(await create(withSource("TED 123456-2026", "https://ted.europa.eu/en/notice/-/detail/123456-2026"))).isError);
+    assert.ok(store.has("tenders/t9/tender.md"), "another notice is created");
+  } finally {
+    await client.close();
+    await config.instance.close();
+    store.clear();
   }
 }
 
