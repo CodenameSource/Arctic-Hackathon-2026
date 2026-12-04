@@ -61,7 +61,7 @@ export default function Tenders() {
       )}
 
       <section className="ap-map-row">
-        <Win title="markets.map" status={market ? `Showing ${MARKETS.find((m) => m.id === market)?.name} · click again to clear` : undefined} bodyClassName="ap-map-body">
+        <Win title="markets.map" status={market ? `Showing ${MARKETS.find((m) => m.id === market)?.name} · click again to clear` : "Click a market to show only its tenders"} bodyClassName="ap-map-body">
           <WorldMap pins={pins} active={market} onPick={setMarket} />
           <ul className="ap-markets">
             {MARKETS.map((m) => {

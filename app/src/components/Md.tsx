@@ -1,6 +1,8 @@
-/** Just enough markdown for what agents write. Source links are opt-in. */
+import { Fragment } from "react"
+
+/** Just enough markdown for what agents write: headings, lists, paragraphs, **bold**, `code`. Source links are opt-in. React escapes the rest. */
 export function Md({ text, linkSources = false }: { text: string; linkSources?: boolean }) {
-  const inline = (s: string) => s.split(/\*\*(.+?)\*\*/g).map((x, i) => {
+  const bold = (s: string) => s.split(/\*\*(.+?)\*\*/g).map((x, i) => {
     if (i % 2) return <b key={i}>{x}</b>
     if (!linkSources) return x
     const links = /\[([^\]]+)\]\((https?:\/\/[^\s<>()]+)\)|(https?:\/\/[^\s<>()]+)/gi
@@ -15,6 +17,7 @@ export function Md({ text, linkSources = false }: { text: string; linkSources?: 
     }
     return [...content, x.slice(end)]
   })
+  const inline = (s: string) => s.split(/`([^`]+)`/g).flatMap((x, i) => i % 2 ? [<code key={`c${i}`} className="ap-md-code">{x}</code>] : [<Fragment key={i}>{bold(x)}</Fragment>])
   const blocks: React.ReactNode[] = []
   let items: string[] = [], ordered = false
   const flush = () => {

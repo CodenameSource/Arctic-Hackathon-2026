@@ -67,7 +67,7 @@ export function Paywall() {
             <DialogDescription role="status">{text}</DialogDescription>
           </DialogHeader>
           {!back && b.checkout && <>
-            <ul className="grid gap-1.5 text-sm">{PERKS.map((p) => <li key={p} className="flex items-center gap-2.5"><Sq color="#f25410" />{p}</li>)}</ul>
+            <ul className="grid gap-1.5 text-sm">{PERKS.map((p) => <li key={p} className="flex items-center gap-2.5"><Sq color="#000114" />{p}</li>)}</ul>
             <div className="flex items-center justify-between border border-[#e7e7e7] px-3 py-2.5 text-sm">
               <span>Crispy Tenders</span>
               <span className="font-mono text-[12px]">{b.price ?? "Monthly"}</span>

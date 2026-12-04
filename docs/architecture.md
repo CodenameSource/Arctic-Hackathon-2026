@@ -6,6 +6,7 @@ Browser ─── magic link ───┤
 WhatsApp chat ─ provider ─┤
                           ▼
                     App + API ──── Supabase: Auth, Postgres, Storage
+                     │    ├── Redis: live events → WebSocket /v1/stream
                      │    ├── CREEM: checkout, subscription webhooks
                      │    └── Email: magic links
                      ▼
@@ -24,12 +25,13 @@ WhatsApp chat ─ provider ─┤
 | Tender data | EU notices with CPV, value, deadline; free, no key | TED API |
 | Agent runtime | one agent per organisation: search, requirements, help with documents, apply, submit on portals (headless browser, submit runs only), chat | Claude Agent SDK in a VM, [`agent/`](../agent/README.md) |
 | WhatsApp | a chat with the org agent: we receive each message, pass it to the agent, send its reply | Meta Cloud API, [`whatsapp/`](../whatsapp/README.md) |
+| Live progress | what a run or chat turn is doing (steps, thinking, status), streamed to the app; no polling lag | org agent → Redis stream + pub/sub → API WebSocket `/v1/stream`, [api/README.md](../api/README.md) |
 | Storage | orgs, tenders and the deal room (company documents): ids and paths in Postgres, content in files. See [storage.md](storage.md) | Supabase Postgres + Storage |
 
 ## API (agent-facing, mirrors the UI)
 - Onboarding: `POST /v1/signup`, `GET /v1/onboarding`, `PUT /v1/profile/sections/{id}`, `POST /v1/documents`. See [onboarding.md](onboarding.md)
 - `GET /tenders`, `GET /tenders/{id}`: matches with fit, deadline, requirements
-- `POST /v1/tenders/{id}/apply {contact?}`: starts the deal (`deal.json`, stage preparing) and the org agent's apply job, which drafts the application. `POST /v1/tenders/{id}/submit`: once approved, the org agent's submit job (headless browser on the buyer's portal). `GET /v1/agent/runs/{runId}` follows a job (status, files, open question, progress log), `POST /v1/agent/runs/{runId}/answer {question, text}` answers its question (login, 2FA code, confirm; never logged or stored). See [flow.md](flow.md#3-apply-and-track), [api/README.md](../api/README.md)
+- `POST /v1/tenders/{id}/apply {contact?}`: starts the deal (`deal.json`, stage preparing) and the org agent's apply job, which drafts the application. `POST /v1/tenders/{id}/submit`: once approved, the org agent's submit job (headless browser on the buyer's portal). `GET /v1/agent/runs/{runId}` follows a job (status, files, open question, progress log), `POST /v1/agent/runs/{runId}/answer {question, text}` answers its question (login, 2FA code, confirm; never logged or stored). `GET /v1/stream` (WebSocket): the org agent's live events, each step and thought of a run or chat turn as it happens. See [flow.md](flow.md#3-apply-and-track), [api/README.md](../api/README.md)
 - `GET /deals`, `PATCH /deals/{id}`: open deals (for now `GET /v1/tenders` returns each tender with its `deal.json`)
 - Webhooks in: `/webhooks/creem`, `/webhooks/keenable`, `/webhooks/whatsapp`
 - Billing: `POST /v1/billing/checkout`; paid actions answer `402 payment_required` after the first search. See [CREEM test mode](#creem-test-mode)

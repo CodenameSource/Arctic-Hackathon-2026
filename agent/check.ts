@@ -20,6 +20,9 @@ import { BUYER_FORMAT, SUBMISSION_FORMAT, TENDER_FORMAT, applyPrompt, searchProm
 import { buyerMapSchema, hasNamedBuyerContact, withBuyerEvidence } from "./buyer-map.ts";
 import { linkedinHeadshot, portraitFromHtml } from "./profile-photo.ts";
 import { publicHttps, readPublicImage } from "./public-page.ts";
+import { Narrator, describeTool, listen } from "./events.ts";
+import type { Live } from "./events.ts";
+import { parse as resp } from "./redis.ts";
 
 // paths
 assert.equal(cleanPath("profile.md"), "profile.md");
@@ -454,6 +457,40 @@ assert.deepEqual([slow.failure, abort.signal.aborted], ["no answer", true]);
   }
 }
 stub.close();
+
+// live events: tool calls read as steps (never the content written), thinking and text stream in joined chunks, scrubbed
+assert.equal(describeTool("mcp__keenable__search_web_pages", { query: "cleaning  services\nOslo", site: "doffin.no" }), "Searching the web: cleaning services Oslo on doffin.no");
+assert.equal(describeTool("mcp__keenable__fetch_page_content", { urls: ["https://www.ted.europa.eu/a", "https://ted.europa.eu/b", "https://doffin.no/x"] }), "Reading ted.europa.eu, doffin.no");
+assert.equal(describeTool("mcp__tendora__write_file", { path: "tenders/t9/drafts/cover.md", content: "secret bid text" }), "Writing drafts/cover.md");
+assert.equal(describeTool("mcp__tendora__read_file", { path: "documents/603da223-cbd7/c5-attestation.pdf" }), "Reading c5-attestation.pdf");
+assert.equal(describeTool("mcp__tendora__list_files", { prefix: "documents/" }), "Looking through your documents");
+assert.equal(describeTool("mcp__portal__type", { ref: "e1", text: "alice" }), "Filling in a field", "what is typed stays out");
+assert.equal(describeTool("mcp__portal__ask_user", { text: "Password?" }), undefined, "questions have their own event");
+{
+  const got: Live[] = [];
+  const stop = listen((e) => got.push(e));
+  const n = new Narrator({ org: uuid, run: "r1" }, (s) => s.replaceAll("hunter2", "[secret:1]"));
+  const ev = (event: object) => n.on({ type: "stream_event", event, parent_tool_use_id: null } as never);
+  ev({ type: "message_start", message: { id: "m1" } });
+  ev({ type: "content_block_start", index: 0, content_block: { type: "thinking" } });
+  ev({ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "The login is " } });
+  ev({ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "hunter2." } });
+  ev({ type: "content_block_stop", index: 0 });
+  n.on({ type: "assistant", parent_tool_use_id: null, message: { content: [{ type: "tool_use", name: "mcp__tendora__read_file", input: { path: "profile.md" } }] } } as never);
+  n.on({ type: "assistant", parent_tool_use_id: null, message: { content: [{ type: "tool_use", name: "mcp__tendora__write_file", input: { path: "tenders/t9/drafts/a.md", content: "x" } }] } } as never);
+  n.flush();
+  stop();
+  assert.deepEqual(got.map(({ kind, text, block, run, file }) => ({ kind, text, block, run, file })), [
+    { kind: "thinking", text: "The login is [secret:1].", block: "m1:0", run: "r1", file: undefined },
+    { kind: "step", text: "Reading profile.md", block: undefined, run: "r1", file: undefined },
+    { kind: "step", text: "Writing drafts/a.md", block: undefined, run: "r1", file: "tenders/t9/drafts/a.md" },
+  ]);
+}
+// RESP: whole replies, nested arrays, errors, and undefined while a reply is still arriving
+assert.deepEqual(resp(Buffer.from("*2\r\n$2\r\nhi\r\n:3\r\n")), [["hi", 3], 16]);
+assert.equal(resp(Buffer.from("$5\r\nhel")), undefined);
+assert.equal(resp(Buffer.from("$-1\r\n"))![0], null);
+assert.ok(resp(Buffer.from("-ERR wrong\r\n"))![0] instanceof Error);
 
 // A stale needs-auth for keenable goes; other servers' entries stay. No cache file is fine.
 const cfg = mkdtempSync(join(tmpdir(), "agent-check-"));

@@ -40,6 +40,8 @@ export class Submit {
   #attached = new Set<string>();
   #submission?: { plan: SubmissionPlan; recheck: () => Promise<void> };
   #run: RunView; #files: FileApi; #tender: string; #abort: AbortController; #answerMs: number;
+  /** A progress line (already scrubbed), or undefined when the run's status or question changed. */
+  onChange?: (line?: string) => void;
   /** Why the run ends early ("no answer"); the job reports it instead of the abort error. */
   failure?: string;
 
@@ -57,7 +59,9 @@ export class Submit {
   }
 
   progress(line: string): void {
-    this.#run.log = [...(this.#run.log ?? []), this.redact(line).slice(0, 200)].slice(-100);
+    const clean = this.redact(line).slice(0, 200);
+    this.#run.log = [...(this.#run.log ?? []), clean].slice(-100);
+    this.onChange?.(clean);
   }
 
   /** Puts the question on the run and waits for POST /agent/runs/:id/answer. No answer in time ends the run. */
@@ -65,6 +69,7 @@ export class Submit {
     if (this.#open) return Promise.reject(new Error("a question is already open"));
     const q: Question = { id: randomUUID(), text: this.redact(text).slice(0, 1000), kind, secret: kind !== "confirm" && kind !== "yesno" && secret };
     Object.assign(this.#run, { status: "waiting", question: q });
+    this.onChange?.();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.#close();
@@ -97,6 +102,7 @@ export class Submit {
     this.#open = undefined;
     if (this.#run.status === "waiting") this.#run.status = "running";
     delete this.#run.question;
+    this.onChange?.();
   }
 
   /** The browser starts on first use, once even when the model calls tools in parallel. */

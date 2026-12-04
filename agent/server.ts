@@ -5,6 +5,8 @@ import { Hono } from "hono";
 import { bearerAuth } from "hono/bearer-auth";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
+import { stream } from "hono/streaming";
+import { listen } from "./events.ts";
 import { z } from "zod";
 import { FileApiError, fileApi } from "./files.ts";
 import { activeSubmit, answer, chat, getRun, log, restoreRuns, startRun } from "./jobs.ts";
@@ -43,11 +45,21 @@ app.get("/healthz", (c) => c.json({ ok: true }));
 if (KEY) app.use("/agent/*", bearerAuth({ token: KEY }));
 app.use("/agent/*", bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.json({ error: "body too large" }, 413) }));
 
-// One chat turn: the WhatsApp bridge contract. `session` (the sender's phone) keeps its own thread.
-app.post("/agent/chat", json(z.object({ org, session: z.string().min(1).max(128), text: z.string().trim().min(1).max(8000) })), async (c) => {
-  const { org, session, text } = c.req.valid("json");
+// One chat turn: the WhatsApp bridge contract. `session` (the sender's phone) keeps its own thread. `turn` names the turn's
+// live events. With `accept: application/x-ndjson` the answer streams: one JSON line per step, then {reply} or {error}.
+const chatBody = z.object({ org, session: z.string().min(1).max(128), text: z.string().trim().min(1).max(8000), turn: z.uuid().optional() });
+app.post("/agent/chat", json(chatBody), async (c) => {
+  const { org, session, text, turn = crypto.randomUUID() } = c.req.valid("json");
   await requireOrg(org);
-  return c.json({ reply: await chat(org, session, text) });
+  if (!c.req.header("accept")?.includes("application/x-ndjson")) return c.json({ reply: await chat(org, session, text, turn) });
+  c.header("content-type", "application/x-ndjson");
+  return stream(c, async (out) => {
+    const line = (o: object) => out.write(`${JSON.stringify(o)}\n`).catch(() => {});
+    const stop = listen((e) => { if (e.turn === turn && e.org === org && (e.kind === "step" || e.kind === "text")) void line({ kind: e.kind, text: e.text }); });
+    try { await line({ reply: await chat(org, session, text, turn) }); }
+    catch (e) { log({ chat: `${org}:${session}`, error: String(e) }); await line({ error: "agent failed" }); }
+    finally { stop(); }
+  });
 });
 
 // A tender search, the application for one tender, or its submission, in the background; poll GET /agent/runs/:id.

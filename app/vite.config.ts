@@ -1,19 +1,22 @@
 import path from "path"
 import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
+import type { IncomingMessage } from "http"
+import type { Duplex } from "stream"
 import { defineConfig, loadEnv, type Connect, type Plugin } from "vite"
 
 const ROOT = path.resolve(import.meta.dirname, "..")
 
-/** The API (api/server.ts) on the app's own origin: /v1/*, /setup.md and the CREEM webhook. Needs SUPABASE_URL and SUPABASE_SECRET_KEY in the root .env. */
-async function apiMiddleware(env: Record<string, string>): Promise<Connect.NextHandleFunction> {
+type Upgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => boolean
+/** The API (api/server.ts) on the app's own origin: /v1/*, /setup.md, the CREEM webhook and the live WebSocket (/v1/stream). Needs SUPABASE_URL and SUPABASE_SECRET_KEY in the root .env. */
+async function apiMiddleware(env: Record<string, string>): Promise<{ middleware: Connect.NextHandleFunction; upgrade?: Upgrade }> {
   if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) {
     console.warn("[crispy-tenders] SUPABASE_URL / SUPABASE_SECRET_KEY not set in .env: the API is off, the app can't log in")
-    return (_req, _res, next) => next()
+    return { middleware: (_req, _res, next) => next() }
   }
   for (const [k, v] of Object.entries(env)) process.env[k] ??= v
-  const { handler } = await import(/* @vite-ignore */ path.join(ROOT, "api", "server.ts"))
-  return (req, res, next) => /^\/(v1\/|setup\.md|webhooks\/creem)/.test(req.url ?? "") ? handler(req, res) : next()
+  const { handler, upgrade } = await import(/* @vite-ignore */ path.join(ROOT, "api", "server.ts"))
+  return { middleware: (req, res, next) => /^\/(v1\/|setup\.md|webhooks\/creem)/.test(req.url ?? "") ? handler(req, res) : next(), upgrade }
 }
 
 export default defineConfig(async ({ mode }) => {
@@ -23,10 +26,12 @@ export default defineConfig(async ({ mode }) => {
     plugins: [react(), tailwindcss(), ({
       name: "crispy-tenders-api",
       configureServer(server) {
-        server.middlewares.use(api)
+        server.middlewares.use(api.middleware)
+        if (api.upgrade) server.httpServer?.on("upgrade", api.upgrade)
       },
       configurePreviewServer(server) {
-        server.middlewares.use(api)
+        server.middlewares.use(api.middleware)
+        if (api.upgrade) server.httpServer.on("upgrade", api.upgrade)
       },
     } satisfies Plugin)],
     resolve: { alias: { "@": path.resolve(import.meta.dirname, "./src") } },

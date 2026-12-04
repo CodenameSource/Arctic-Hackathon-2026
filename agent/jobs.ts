@@ -13,6 +13,8 @@ import type { Question } from "./submit.ts";
 import { frontMatter, readOnly } from "./tools.ts";
 import { researchBuyer } from "./buyer-research.ts";
 import { checkSubmission, submissionFiles, type SubmissionPlan } from "./submission-readiness.ts";
+import { emit } from "./events.ts";
+import { textUser } from "./whatsapp.ts";
 
 export const log = (o: object) => console.log(JSON.stringify({ t: new Date().toISOString(), ...o }));
 
@@ -30,23 +32,36 @@ const SESSIONS_FILE = join(STATE_DIR, "sessions.json");
 mkdirSync(STATE_DIR, { recursive: true });
 const threads: Record<string, string> = existsSync(SESSIONS_FILE) ? JSON.parse(readFileSync(SESSIONS_FILE, "utf8")) : {};
 
-export function chat(org: string, session: string, text: string): Promise<string> {
+/** One chat turn. `turn` names its live events (events.ts), so the caller can show the agent at work. */
+export function chat(org: string, session: string, text: string, turn: string = randomUUID()): Promise<string> {
   const key = `${org}:${session}`;
   const channel = /^\d{6,20}$/.test(session) ? " · WhatsApp" : ""; // the bridge's session is the sender's phone
   const prompt = `[${new Date().toISOString().slice(0, 10)}${channel}] ${text}`;
+  if (queues.has(key)) emit({ org, turn, kind: "step", text: "Waiting for your previous question to finish" });
+  let ended = false;
   return serial(key, async () => {
-    let res = await runAgent({ org, prompt, resume: threads[key], effort: "low" });
+    const live = { turn };
+    emit({ org, turn, kind: "status", text: "running" });
+    let res = await runAgent({ org, prompt, resume: threads[key], effort: "low", live });
     // A lost transcript (new machine, wiped volume) must not brick the thread: start fresh.
     // Not when tools failed to load: that is an outage, and the thread is fine.
     const outage = res.errors.some((e) => e.startsWith("tools did not load"));
-    if (!res.ok && res.turns === 0 && !outage && threads[key]) res = await runAgent({ org, prompt, effort: "low" });
+    if (!res.ok && res.turns === 0 && !outage && threads[key]) res = await runAgent({ org, prompt, effort: "low", live });
     if (res.ok) {
       threads[key] = res.sessionId;
       writeFileSync(SESSIONS_FILE, JSON.stringify(threads, null, 2));
     }
     log({ chat: key, ok: res.ok, turns: res.turns, cost: res.costUsd, errors: res.errors });
+    // The answer as a live event too: a page reloaded during the turn, or another tab, gets it from the stream.
+    emit({ org, turn, kind: "reply", text: res.ok ? res.text || "Done." : "The agent stopped before it answered. Try again in a minute." });
+    emit({ org, turn, kind: "status", text: res.ok ? "done" : "failed" });
+    ended = true;
     if (!res.ok) throw new Error(res.errors.join("; "));
     return res.text;
+  }).catch((e) => {
+    // Failed before an answer (the agent crashed): the stream still hears that the turn ended.
+    if (!ended) emit({ org, turn, kind: "status", text: "failed" });
+    throw e;
   });
 }
 
@@ -77,6 +92,37 @@ const submits = new Map<string, Submit>();
 const RETRY_MINUTES = (process.env.AGENT_RETRY_MINUTES ?? "1,5,15").split(",").filter(Boolean).map(Number);
 
 export const getRun = (id: string) => runs.get(id);
+
+// ── WhatsApp nudges: the user may not be watching the page while a run works for minutes ──
+const appLink = (tender: string) => process.env.APP_URL ? ` ${process.env.APP_URL.replace(/\/$/, "")}/#/tenders/${tender}/application` : "";
+async function tenderTitle(org: string, tender: string): Promise<string> {
+  const md = await fileApi(org).read(`tenders/${tender}/tender.md`).catch(() => "");
+  return frontMatter(md).match(/^title:\s*["']?(.+?)["']?\s*$/m)?.[1] ?? "your tender";
+}
+async function nudge(run: Run, text: (title: string) => string) {
+  const sent = await textUser(run.org, text(await tenderTitle(run.org, run.tender!)) + appLink(run.tender!)).catch(() => false);
+  log({ run: run.id, whatsapp: sent ? "sent" : "not sent" });
+}
+/** A question still open after this long: the user isn't on the page, so ask them on WhatsApp to come back. */
+const NUDGE_MS = Number(process.env.AGENT_NUDGE_SECONDS ?? 60) * 1000;
+function nudgeLater(run: Run) {
+  const q = run.question?.id;
+  if (!q) return;
+  setTimeout(() => {
+    if (run.question?.id === q) void nudge(run, (t) => `The agent is submitting *${t}* and needs you to go on: ${run.question!.kind === "confirm" ? "your final yes" : "an answer"}. It waits 15 minutes.`);
+  }, NUDGE_MS).unref();
+}
+function nudgeEnd(run: Run) {
+  if (!run.tender || !process.env.WHATSAPP_URL) return;
+  if (run.job === "apply" && run.status === "done" && run.files.includes(`tenders/${run.tender}/application.md`))
+    void nudge(run, (t) => `Your application for *${t}* is drafted. Review and approve the drafts:`);
+  if (run.job === "submit")
+    void nudge(run, (t) => run.status === "done" ? `The agent is done on the buyer's portal for *${t}*. See the outcome:` : `The agent stopped submitting *${t}*. See why:`);
+}
+
+/** Tells live listeners (the app's WebSocket) the run's status changed, so they read it again at once. */
+export const announce = (run: Run) =>
+  emit({ org: run.org, run: run.id, kind: "status", text: run.status, job: run.job, ...(run.tender ? { tender: run.tender } : {}) });
 
 /** The submit run of this tender that is still going, if any. */
 export const activeSubmit = (org: string, tender: string) =>
@@ -122,6 +168,9 @@ function launch(run: Run, ifMissing = false, plan?: SubmissionPlan): void {
   const { org } = run;
   runs.set(run.id, run);
   saveRuns();
+  announce(run);
+  // One run per org at a time: say so, or the page shows nothing until the one before ends.
+  if (queues.has(org)) emit({ org, run: run.id, kind: "step", text: "Waiting for the agent to finish its current job first" });
   serial(org, async () => {
     for (let n = 0; ; n++) {
       const retry = await attempt(run, ifMissing, plan);
@@ -129,11 +178,12 @@ function launch(run: Run, ifMissing = false, plan?: SubmissionPlan): void {
       if (!retry || n >= RETRY_MINUTES.length) return;
       log({ run: run.id, org, retryInMinutes: RETRY_MINUTES[n], errors: run.errors });
       Object.assign(run, { status: "running", retries: n + 1 });
+      announce(run);
       await sleep(RETRY_MINUTES[n] * 60_000);
     }
   })
     .catch((e) => Object.assign(run, { status: "failed", errors: [String(e)] }))
-    .finally(() => { run.ended = new Date().toISOString(); saveRuns(); log({ run: run.id, org, status: run.status, cost: run.costUsd }); });
+    .finally(() => { run.ended = new Date().toISOString(); saveRuns(); announce(run); nudgeEnd(run); log({ run: run.id, org, status: run.status, cost: run.costUsd }); });
 }
 
 /** One attempt. True when it failed before the agent spent anything, so trying again is free. */
@@ -148,7 +198,7 @@ async function attempt(run: Run, ifMissing: boolean, plan?: SubmissionPlan): Pro
         if (!(e instanceof FileApiError) || e.status !== 404) throw e;
       }
     }
-    const result = await researchBuyer(run.org, run.tender!, today);
+    const result = await researchBuyer(run.org, run.tender!, today, { run: run.id });
     Object.assign(run, { status: result.ok ? "done" : "failed", costUsd: result.costUsd, turns: result.turns,
       errors: result.ok ? [] : ["Research did not finish. Check the notice or try again."],
       files: result.ok ? [`tenders/${run.tender}/buyer-map.json`] : [] });
@@ -161,6 +211,11 @@ async function attempt(run: Run, ifMissing: boolean, plan?: SubmissionPlan): Pro
   const abort = new AbortController();
   const submission = plan && { plan, recheck: () => checkSubmission(run.tender!, submissionFiles(files), plan) };
   const submit = submission && new Submit(run, files, run.tender!, abort, undefined, submission);
+  if (submit) submit.onChange = (line) => {
+    if (line !== undefined) return emit({ org: run.org, run: run.id, kind: "log", text: line });
+    announce(run);
+    if (run.status === "waiting" && process.env.WHATSAPP_URL) nudgeLater(run);
+  };
   if (submit) submits.set(run.id, submit);
   try {
     let res: RunResult;
@@ -169,7 +224,8 @@ async function attempt(run: Run, ifMissing: boolean, plan?: SubmissionPlan): Pro
       before = new Map((await files.list()).map((f) => [f.path, f.updated]));
       await submission?.recheck();
       // All are long work where a skipped check costs a bad tender or a wrong bid.
-      res = await runAgent({ org: run.org, prompt, effort: "high", portal: submit?.tools(), signal: abort.signal, search: run.job === "search" });
+      res = await runAgent({ org: run.org, prompt, effort: "high", portal: submit?.tools(), signal: abort.signal, search: run.job === "search",
+        live: { run: run.id, ...(submit ? { scrub: (s: string) => submit.redact(s) } : {}) } });
     } catch (e) {
       Object.assign(run, { status: "failed", errors: [submit?.failure ?? String(e)] });
       return !submit;

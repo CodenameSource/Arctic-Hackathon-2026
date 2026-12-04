@@ -39,9 +39,9 @@ export function parseSubmission(md: string): Submission | null {
 
 export type Review = "drafted" | "changed" | "missing" | "reapprove" | "approved" | "needs-you" | "later" | "provided" | "yours"
 export const REVIEW: Record<Review, { label: string; color: string }> = {
-  drafted: { label: "To review", color: "#f25410" }, changed: { label: "Changed", color: "#f25410" },
+  drafted: { label: "To review", color: "#000114" }, changed: { label: "Changed", color: "#000114" },
   missing: { label: "Draft missing", color: "#f25410" }, reapprove: { label: "Review again for agent", color: "#f25410" },
-  approved: { label: "Approved", color: "#000114" }, "needs-you": { label: "Needs you", color: "#f25410" },
+  approved: { label: "Approved", color: "#a1a1a1" }, "needs-you": { label: "Needs you", color: "#f25410" },
   later: { label: "If asked", color: "#a1a1a1" }, provided: { label: "Uploaded", color: "#000114" }, yours: { label: "You send it", color: "#000114" },
 }
 

@@ -24,9 +24,9 @@ globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
   return Response.json({ id: "ch_check", mode: "test", checkout_url: "https://creem.io/test/checkout/prod_check/ch_check" });
 }) as typeof fetch;
 process.env.SEND_EMAIL = "off"; // test addresses must not get real mail through our SMTP
-const { handler } = await import("./server.ts");
+const { handler, upgrade } = await import("./server.ts");
 const db = await import("./db.ts");
-const server = createServer(handler).listen(0, "127.0.0.1");
+const server = createServer(handler).on("upgrade", upgrade).listen(0, "127.0.0.1");
 await new Promise((r) => server.once("listening", r));
 const API = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 
@@ -548,5 +548,46 @@ const r = await call("POST", "/v1/signup", { json: { email: `y+${run}@x.example`
 assert.deepEqual([r.status, r.body.error.code, r.body.error.retryable], [429, "rate_limited", true]);
 assert.ok(r.body.error.retry_after > 0);
 
+// live stream (GET /v1/stream, WebSocket): the caller's org's agent events only. Needs Redis (REDIS_URL), else 503.
+{
+  const ws = new WebSocket(`${API.replace("http", "ws")}/v1/stream`);
+  const got: Record<string, unknown>[] = [];
+  const closed = new Promise<number>((r) => { ws.onclose = (e) => r(e.code); });
+  ws.onmessage = (m) => got.push(JSON.parse(String(m.data)));
+  const until = async (ok: () => boolean) => { for (let i = 0; i < 50 && !ok(); i++) await new Promise((r) => setTimeout(r, 50)); assert.ok(ok()); };
+  if (!process.env.REDIS_URL) {
+    assert.equal(await closed, 1006, "no Redis: the upgrade is refused (503)");
+    console.log("live stream skipped: REDIS_URL unset");
+  } else {
+    await new Promise((r) => { ws.onopen = r; });
+    ws.send(JSON.stringify({ type: "auth", token: nk.body.key }));
+    await until(() => got.some((m) => m.type === "ready"));
+    const { emit } = await import("../agent/events.ts");
+    const [mine] = await db.select("orgs", `email=eq.${encodeURIComponent(email)}&select=id`);
+    emit({ org: otherOrg.id, run: "r-other", kind: "step", text: "not yours" });
+    emit({ org: mine.id, run: `r-${run}`, kind: "step", text: "Reading profile.md" });
+    await until(() => got.some((m) => m.run === `r-${run}`));
+    const e = got.find((m) => m.run === `r-${run}`)!;
+    assert.deepEqual([e.type, e.kind, e.text, "org" in e, typeof e.id], ["event", "step", "Reading profile.md", false, "string"]);
+    assert.ok(!got.some((m) => m.run === "r-other"), "another org's events never reach this socket");
+    // a page opened later gets the recent events first
+    const late = new WebSocket(`${API.replace("http", "ws")}/v1/stream`);
+    const replay: Record<string, unknown>[] = [];
+    late.onmessage = (m) => replay.push(JSON.parse(String(m.data)));
+    await new Promise((r) => { late.onopen = r; });
+    late.send(JSON.stringify({ type: "auth", token: nk.body.key }));
+    await until(() => replay.some((m) => m.run === `r-${run}`));
+    late.close();
+    ws.close();
+    // a bad token: told why, then closed
+    const bad = new WebSocket(`${API.replace("http", "ws")}/v1/stream`);
+    const badClosed = new Promise<number>((r) => { bad.onclose = (e) => r(e.code); });
+    await new Promise((r) => { bad.onopen = r; });
+    bad.send(JSON.stringify({ type: "auth", token: "tnd_nope_nope_nope_nope_nope_nope" }));
+    assert.equal(await badClosed, 4401);
+  }
+}
+
 server.close();
 console.log("ok");
+process.exit(0); // the live stream's Redis connections stay open
