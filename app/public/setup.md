@@ -45,6 +45,9 @@ curl -s -X PUT -H "Authorization: Bearer $(cat ~/.config/crispy-tenders/key)" \
   https://crispytenders.app/v1/profile/sections/offer
 ```
 Use `revision: null` for a new section and the `revision` from the status to change an existing one. Headings inside a section start at `###`: `#` and `##` are refused.
+
+For `contracts`, if the user confirms a complete list of countries to search exclusively, put a plain `Country allowlist: IE` line first in the section content for Ireland only. Use comma-separated two-letter country codes for multiple countries, for example `Country allowlist: IE, GB`. For broad regions such as the EU or the Nordics, or when the user gives a preference without restricting the search, describe the geography in prose and omit this line.
+
 Check: the section shows `done` in the status.
 
 **4. Upload documents.** Certificates, last annual report, trade register extract, insurance, reference letters. Ask before each upload. `kind`: `certificate`, `annual_report`, `register_extract`, `insurance`, `reference_letter` or `other`.

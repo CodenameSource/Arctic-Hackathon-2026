@@ -7,8 +7,11 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { cleanPath, fileApi } from "./files.ts";
 import { ALLOWED_TOOLS, PORTAL_TOOLS, checkOrg, forgetNeedsAuth, options } from "./runtime.ts";
+import { searchCountryAllowlist } from "./search-scope.ts";
 import { Submit, YES } from "./submit.ts";
 import type { RunView } from "./submit.ts";
 import { badFrontMatter, frontMatter, readOnly, withId } from "./tools.ts";
@@ -147,7 +150,8 @@ const stub = createServer(async (req, res) => {
   if (req.method === "GET" && req.url!.startsWith("/files?")) return res.end(JSON.stringify([...store.keys()].map((p) => ({ path: p }))));
   if (req.method === "GET" && store.has(path)) return res.end(store.get(path));
   res.writeHead(404).end("nope");
-}).listen(0);
+}).listen(0, "127.0.0.1");
+await once(stub, "listening");
 const base = `http://127.0.0.1:${(stub.address() as AddressInfo).port}`;
 const files = fileApi(uuid, base, "k");
 await files.write("tenders/a b/tender.md", "x");
@@ -159,7 +163,62 @@ await assert.rejects(files.read("missing.md"), /404/);
 assert.ok(seen.every((s) => s.endsWith(` ${uuid} Bearer k`)), "every call carries the org and the key");
 assert.ok(seen.includes(`PUT /files/tenders/a%20b/tender.md ${uuid} Bearer k`));
 
+// Invoke the configured search tools through MCP and watch what reaches the local file API.
+const irelandProfile = "## company\n\nRegistered in Britain.\n\n## contracts\n\nCountry allowlist: ie\nServices in Ireland.\n";
+const legacyProfile = "## contracts\n\nCountries: EU, United Kingdom, Switzerland.\nPrefer Ireland when possible.\n";
+const bothProfile = irelandProfile.replace("ie\n", "ie, uk, GB\n").replaceAll("\n", "\r\n");
+assert.deepEqual(searchCountryAllowlist(bothProfile), ["IE", "GB"]);
+for (const profile of [legacyProfile, "## company\nCountry allowlist: IE", "## contracts\nCountry allowlist:", "## contracts\nCountry allowlist: IE, EU"])
+  assert.deepEqual(searchCountryAllowlist(profile), []);
+
+const tenderMd = (country: string, market: string) => `---\ntitle: IT support desk\n${country ? `country: ${country}\n` : ""}market: ${market}\n---\n`;
+const tenderPath = "tenders/t9/tender.md";
+for (const profile of [irelandProfile, legacyProfile, bothProfile]) {
+  store.set("profile.md", profile);
+  const countries = searchCountryAllowlist(await files.read("profile.md"));
+  const config = options(uuid, files, undefined, "high", undefined, false, countries).mcpServers?.tendora;
+  assert.ok(config?.type === "sdk");
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "search-scope-fixture", version: "1" });
+  await config.instance.connect(serverTransport);
+  await client.connect(clientTransport);
+  const create = (content: string) => client.callTool({ name: "create_tender", arguments: { title: "IT support desk", content } });
+  const update = (content: string) => client.callTool({ name: "write_file", arguments: { path: ` ./${tenderPath} `, content } });
+  try {
+    if (profile === irelandProfile) {
+      assert.ok(!(await create(tenderMd("'ie'", "eu").replaceAll("\n", "\r\n"))).isError);
+      const saved = store.get(tenderPath);
+      assert.match(saved!, /^---\r\nid: t9\r\n[\s\S]*country: 'ie'\r\nmarket: eu/);
+      const before = seen.length;
+      for (const [country, market] of [["GB", "eu"], ["uk", "uk"], ["FI", "nordics"]]) {
+        const content = tenderMd(country, market);
+        for (const save of [create, update]) {
+          const result = await save(content);
+          assert.equal(result.isError, true);
+          assert.match(JSON.stringify(result.content), /outside the profile's search country allowlist \(IE\)/);
+        }
+      }
+      assert.equal(seen.length, before, "rejected tenders never reach POST or PUT");
+      assert.equal(store.get(tenderPath), saved, "rejected updates preserve the stored tender");
+
+      for (const [country, market] of [["", "uk"], ["null", "uk"], ["EU", "eu"], ["ZZ", "nordics"]]) {
+        const content = tenderMd(country, market);
+        assert.ok(!(await update(content)).isError, "market alone or an unknown country does not reject a tender");
+        assert.equal(store.get(tenderPath), content);
+      }
+    } else {
+      assert.ok(!(await create(tenderMd("GB", "uk"))).isError, "legacy profile or explicit GB allows a GB tender");
+      assert.match(store.get(tenderPath)!, /country: GB/);
+    }
+    assert.equal(store.get("profile.md"), profile, "search reads the profile without changing it");
+  } finally {
+    await client.close();
+    await config.instance.close();
+  }
+}
+
 // runs route: an apply run needs a tender id, and that tender of that org. No case here starts a run.
+store.delete("profile.md");
 process.env.TENDORA_API_URL = base;
 process.env.INTERNAL_API_KEY = "k";
 process.env.AGENT_RETRY_MINUTES = ""; // a run that fails before the agent ends at once, so the check doesn't wait

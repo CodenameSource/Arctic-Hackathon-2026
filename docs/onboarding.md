@@ -30,6 +30,8 @@ Three human touches. Nothing waits on email: the link can be opened any time wit
 
 Sections are written into the org's `profile.md` as `## <id>` blocks (headings inside start at `###`; resending identical content is a no-op); documents follow [storage.md](storage.md).
 
+The first nonblank line of `## contracts` can hold an optional `Country allowlist: IE, GB` when the user confirms an exclusive list of buyer countries. Use comma-separated ISO alpha-2 codes. Omit the line to use the geography in the section as search guidance. Existing profiles need no migration or changes to onboarding status.
+
 ## Status
 ```json
 {
