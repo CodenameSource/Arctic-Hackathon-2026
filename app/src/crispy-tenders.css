@@ -110,6 +110,7 @@
 .td-win-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .td-win-action { min-height: 28px; padding: 0 8px; font-size: 13px; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; transition: color .2s ease; }
 .td-win-action:hover { color: var(--ink); }
+.td-win-action:disabled { color: #a1a1a1; text-decoration: none; cursor: default; }
 .td-win-body { display: flex; flex-direction: column; gap: 20px; padding: 24px; flex: 1; }
 .td-win-status { position: relative; padding: 5px 28px 5px 12px; border-top: 1px solid var(--g1); font-size: 12px; color: var(--g3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .td-win-status::after { /* resize grip: six 2px dots */ content: ""; position: absolute; right: 4px; bottom: 4px; width: 10px; height: 10px;
