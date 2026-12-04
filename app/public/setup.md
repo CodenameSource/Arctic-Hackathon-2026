@@ -88,6 +88,8 @@ curl -s -X PUT -H "Authorization: Bearer $(cat ~/.config/crispy-tenders/key)" \
 Sending another image replaces it; `DELETE /v1/profile/picture` brings the letter back.
 Check: `org.picture` in the status is a link.
 
+Name or website changed (a rebrand, a typo at signup)? Ask your user, then `PATCH /v1/org` with `{"name":"…","website":"https://…"}`; either field alone is fine, `"website": null` clears it. The email can't change.
+
 **9. After the first search.** The first search is free. Applying, the agent chat and WhatsApp then need a subscription: those calls answer `402 payment_required`. Call `POST /v1/billing/checkout`, give your user `message_for_user` (it has the checkout link), and retry once `GET /v1/onboarding` shows `billing.paid: true`.
 
 Then tell your user in two lines: what you set up, and that the first matching tenders arrive by email and on [crispytenders.app](https://crispytenders.app) (login with a link sent to their email).

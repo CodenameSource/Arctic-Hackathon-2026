@@ -21,6 +21,7 @@ Three human touches. Nothing waits on email: the link can be opened any time wit
 | `POST /v1/signup/verify {code}` + bearer | `200 {claimed: true, next}`; without bearer `{email, code}`: `201 {key}`, older keys revoked. |
 | `GET /v1/onboarding` | see Status |
 | `PUT /v1/profile/sections/{id} {content, revision}` | `200 {id, revision, next}`; stale `revision`: `409 revision_mismatch` |
+| `PATCH /v1/org {name?, website?}` | `200 {org, next}`: renames the company or changes its website (`null` clears it), same rules as signup. The email stays: it is the login |
 | `PUT /v1/profile/picture` body: the image | `200 {picture}`: the company's picture in the app, PNG, JPEG or WebP up to 2 MB (`415 unsupported_type`, `413 too_large`). Replaces the last one |
 | `DELETE /v1/profile/picture` | `204`; the app shows the name's first letter again |
 | `POST /v1/documents` multipart `file`, `kind` + `Idempotency-Key` | `201 {id, path, kind}`; same key again: `200`, same document |
