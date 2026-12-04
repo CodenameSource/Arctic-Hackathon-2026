@@ -1,5 +1,5 @@
 import { TENDER_DOCUMENT_LINKS_FILE, tenderRequirementNames, type TenderDocumentLink } from "../agent/tender-document-links.ts";
-import { buyerNotice, cachedBuyerDocuments } from "../agent/buyer-documents.ts";
+import { buyerNotice, cachedBuyerDocuments, readBuyerArchiveOriginal } from "../agent/buyer-documents.ts";
 // Crispy Tenders API, onboarding part (#4): `node api/server.ts`. Contract: docs/onboarding.md; agent guide: app/public/setup.md.
 //   GET  /setup.md                      the guide, with this server as the API base
 //   POST /v1/signup                     → tnd_ key at once, account unclaimed for 7 days, 6-digit code emailed
@@ -1131,6 +1131,17 @@ export async function route(req: IncomingMessage): Promise<Reply> {
       return deal;
     });
     return [202, { deal, run, agent }];
+  }
+
+  const buyerOriginal = p.match(/^\/v1\/tenders\/([^/]+)\/buyer-documents\/original\/([a-f0-9]{32})$/);
+  if (buyerOriginal && m === "GET") {
+    if (!browserChat(org,req)) throw new ApiError(403,"user_action","Use the signed-in workspace.");
+    const id = tenderId(buyerOriginal[1]), md = await db.readFile(org.id,`tenders/${id}/tender.md`);
+    if (md === undefined) throw noTender(id);
+    const notice = buyerNotice(md);
+    const original = notice && await readBuyerArchiveOriginal(notice,buyerOriginal[2]);
+    if (!original) throw new ApiError(404,"not_found","The verified original is unavailable. Open the public bid pack.");
+    return [200,original,{"cache-control":"no-store"}];
   }
 
   const buyerDocuments = p.match(/^\/v1\/tenders\/([^/]+)\/buyer-documents$/);

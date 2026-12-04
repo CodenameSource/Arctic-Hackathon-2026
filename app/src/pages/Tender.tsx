@@ -197,7 +197,7 @@ export default function TenderPage({ id, view, showPeople, formSection }: { id: 
                   ) : path ? (
                       <Button className="td-btn is-small is-go" disabled={busy !== null} aria-busy={busy === r.name}
                         onClick={(e) => void openDraft(r.name, path, e.currentTarget)}>
-                        Review draft
+                        {officialForm ? "Review draft" : "Review internal draft"}
                       </Button>
                     )
                     : !closed && canFindPartner(r)

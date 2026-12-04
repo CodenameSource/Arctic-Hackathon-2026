@@ -21,6 +21,7 @@
 .bd-requirements li + li { border-top: 1px solid var(--g1); }
 .bd-file-type { color: var(--g3); font: 500 10px/1.3 var(--mono, monospace); }
 .bd-file-title { min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
+.bd-original-action { display: grid; justify-items: end; gap: 4px; }
 .bd-requirements li .td-btn { display: inline-flex; gap: 4px; align-items: center; height: auto; min-height: 32px; padding: 4px 8px; font-size: 12px; white-space: nowrap; }
 .bd-requirements-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding-top: 8px; }
 .bd-requirements-status p { color: var(--g3); margin: 0; font-size: 13px; }

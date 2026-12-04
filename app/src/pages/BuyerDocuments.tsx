@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react"
+import { useEffect, useState, useSyncExternalStore } from "react"
 import { ArrowLeft, ArrowUpRight, ChevronDown } from "lucide-react"
 import { api } from "../api"
 import { Button } from "@/components/ui/button"
@@ -63,6 +63,33 @@ export function useBuyerDocuments(tender: Tender | undefined, orgId: string | un
   return { state, retry }
 }
 
+function BuyerFileAction({ file, tenderId, compact = false }: { file: BuyerDocuments["documents"][number]; tenderId: string; compact?: boolean }) {
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  async function download() {
+    if (busy || !file.originalId) return
+    setBusy(true);setFailed(false)
+    try {
+      const fileResult = await api<{ title:string; pdf:string }>(`/v1/tenders/${encodeURIComponent(tenderId)}/buyer-documents/original/${file.originalId}`)
+      const bytes = Uint8Array.from(atob(fileResult.pdf), (char) => char.charCodeAt(0))
+      const url = URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}))
+      const link = document.createElement("a")
+      link.href=url;link.download=fileResult.title;link.click()
+      setTimeout(()=>URL.revokeObjectURL(url),30_000)
+    } catch {setFailed(true)}
+    finally {setBusy(false)}
+  }
+  if (file.originalId) return <span className="bd-original-action">
+    <Button className="td-btn is-outline" aria-label={`Download original: ${file.title}`} disabled={busy} onClick={()=>void download()}>
+      {busy ? "Downloading…" : "Download PDF"}
+    </Button>
+    {failed && <a className="bm-link bm-quiet" href={file.url} target="_blank" rel="noopener noreferrer">Open bid pack</a>}
+  </span>
+  return <a className={compact ? "td-btn is-outline" : undefined} href={file.url} target="_blank" rel="noopener noreferrer" aria-label={compact ? `Open original: ${file.title}` : undefined}>
+    {compact ? "Open original" : file.title} <ArrowUpRight size={compact ? 13 : 15} aria-hidden />
+  </a>
+}
+
 export default function BuyerDocumentsPage({ tender, orgId }: { tender: Tender; orgId: string | undefined }) {
   const { state, retry } = useBuyerDocuments(tender, orgId)
   const record = state.status === "ready" ? state.record : undefined
@@ -87,7 +114,7 @@ export default function BuyerDocumentsPage({ tender, orgId }: { tender: Tender; 
     {message && <p className="bm-empty" role="status">{message}</p>}
     {state.status === "error" && <Button className="bm-link bm-quiet" onClick={retry}>Retry</Button>}
     {!!files.length && <ul aria-label="Linked buyer documents">
-      {files.map((file) => <li key={file.url}><a href={file.url} target="_blank" rel="noopener noreferrer">{file.title} <ArrowUpRight size={15} aria-hidden /></a></li>)}
+      {files.map((file) => <li key={file.originalId ?? file.url}>{file.originalId && <span>{file.title}</span>}<BuyerFileAction file={file} tenderId={tender.id} /></li>)}
     </ul>}
     {!!portals.length && <ul aria-label="Buyer document portals">
       {portals.map((portal) => <li key={portal.url}><a href={portal.url} target="_blank" rel="noopener noreferrer">{portal.title} <ArrowUpRight size={15} aria-hidden /></a><small>Buyer portal</small></li>)}
@@ -106,7 +133,8 @@ export function BuyerDocumentsRequirements({ tender, orgId, allHref }: { tender:
   const { state, retry } = useBuyerDocuments(tender, orgId)
   const record = state.status === "ready" ? state.record : undefined
   const files = record?.documents ?? []
-  const portal = record?.portals[0]
+  const supplier = record?.portals.find((link) => link.supplier)
+  const portal = record?.portals.find((link) => !link.supplier)
   const notice = record?.notice ?? (/^https:\/\//i.test(tender.source?.url ?? "") ? tender.source?.url : undefined)
   const message = state.status === "loading" ? "Checking buyer documents…"
     : state.status === "error" ? "Couldn’t load buyer documents."
@@ -119,14 +147,15 @@ export function BuyerDocumentsRequirements({ tender, orgId, allHref }: { tender:
     <summary>Buyer documents<ChevronDown size={16} aria-hidden /></summary>
     {files.length > previewLimit && <div className="bd-requirements-more"><a className="bm-link bm-quiet" href={allHref}>Show all {files.length}</a></div>}
     {!!files.length && <ul aria-label="Original buyer documents">
-      {files.slice(0, previewLimit).map((file) => <li key={file.url}>
+      {files.slice(0, previewLimit).map((file) => <li key={file.originalId ?? file.url}>
         <span className="bd-file-type">{originalType(file.title, file.url)}</span>
         <span className="bd-file-title">{file.title}</span>
-        <a className="td-btn is-outline" href={file.url} target="_blank" rel="noopener noreferrer" aria-label={`Open original: ${file.title}`}>Open original <ArrowUpRight size={13} aria-hidden /></a>
+        <BuyerFileAction file={file} tenderId={tender.id} compact />
       </li>)}
     </ul>}
-    {message && <div className="bd-requirements-status">
-      <p role={state.status === "error" ? "alert" : "status"}>{message}</p>
+    {(message || supplier) && <div className="bd-requirements-status">
+      {message && <p role={state.status === "error" ? "alert" : "status"}>{message}</p>}
+      {supplier && <a className="bm-link bm-quiet" href={supplier.url} target="_blank" rel="noopener noreferrer">{supplier.title} <ArrowUpRight size={13} aria-hidden /></a>}
       {state.status === "error" && <Button className="bm-link bm-quiet" onClick={retry}>Retry</Button>}
       {state.status !== "loading" && portal && <a className="bm-link bm-quiet" href={portal.url} target="_blank" rel="noopener noreferrer">Open document portal <ArrowUpRight size={13} aria-hidden /></a>}
       {state.status !== "loading" && notice && <a className="bm-link bm-quiet" href={notice} target="_blank" rel="noopener noreferrer">Open notice <ArrowUpRight size={13} aria-hidden /></a>}

@@ -38,6 +38,13 @@ export async function readPublicProcurementPage(value: string) {
   return { url: page.url, text, format, complete: page.whole };
 }
 
+/** Bound procurement archives and never pass through HTML or other executable content. */
+export async function readPublicBuyerArchive(value: string) {
+  const page = await readPublic(value, "application/zip, application/x-zip-compressed, application/octet-stream",
+    (type) => /^application\/(?:zip|x-zip-compressed|octet-stream)\b/i.test(type), 8 * 1024 * 1024 + 1);
+  return page?.whole && page.body[0] === 0x50 ? page.body : undefined;
+}
+
 /** A PNG, JPEG or WebP image of up to 2 MB, or undefined. */
 export async function readPublicImage(value: string): Promise<Buffer | undefined> {
   const image = await readPublic(value, "image/png, image/jpeg, image/webp",

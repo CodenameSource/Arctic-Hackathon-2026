@@ -1,8 +1,9 @@
 import { DomUtils, parseDocument } from "htmlparser2";
 import { parse as yaml } from "yaml";
-import { publicHttps, readPublicProcurementPage } from "./public-page.ts";
+import { buyerArchiveEntries, buyerArchivePdf } from "./buyer-archive.ts";
+import { publicHttps, readPublicBuyerArchive, readPublicProcurementPage } from "./public-page.ts";
 
-type Link = { title: string; url: string; via: string };
+type Link = { title: string; url: string; via: string; archive?: boolean; supplier?: boolean; originalId?: string };
 export type BuyerDocuments = {
   notice: string | null;
   documents: Link[];
@@ -26,6 +27,18 @@ const genericDownload = /^(?:download(?: file)?|datei herunterladen|télécharge
 const filename = /\.(?:pdf|docx?|xlsx?|od[tfs]|rtf|zip)$/i;
 const onPortal = /(?:\/unterlagen(?:\/|$)|\/documents(?:\/|$)|\/download(?:\/|$)|\/attachments(?:\/|$))/i;
 
+const registrationSite = "supplierregistration.cabinetoffice.gov.uk";
+const supplierLink = (url:URL, label:string) => url.hostname===registrationSite &&
+  /^\/dps-supplier\/[a-z0-9-]+\/?$/i.test(url.pathname) && /^access as a supplier$/i.test(label);
+const registrationPack = (url:URL, label:string) => url.hostname===registrationSite &&
+  url.pathname==="/download/open" && /^bid pack$/i.test(label) && /^[a-z0-9_]{8,100}$/i.test(url.searchParams.get("fr")??"");
+const registrationPublic = (url:URL) => url.hostname===registrationSite && /^\/dps\/[a-z0-9-]+\/?$/i.test(url.pathname);
+
+const registrationListing = (url:URL) => url.hostname===registrationSite && /^\/dps\/?$/i.test(url.pathname);
+const gcaAgreement = (url:URL) =>
+  ["gca.gov.uk","www.gca.gov.uk","crowncommercial.gov.uk","www.crowncommercial.gov.uk"].includes(url.hostname)
+    ? url.pathname.match(/^\/agreements\/(rm[0-9]+[a-z]*)\/?$/i)?.[1]?.toLowerCase() : undefined;
+
 function safeLink(raw: string, base?: string): string | undefined {
   if (raw.length > 800) return;
   const url = publicHttps(raw, base);
@@ -44,13 +57,13 @@ export function noticeReadUrl(source: string): string {
   return number && u.hostname === "ted.europa.eu" ? `https://ted.europa.eu/en/notice/${number}/xml` : source;
 }
 
-export function linkedBuyerDocuments(page: Page, isNotice: boolean) {
+export function linkedBuyerDocuments(page: Page, isNotice: boolean, agreement?: string) {
   const documents: Link[] = [], portals: Link[] = [];
   const doc = parseDocument(page.text, { xmlMode: page.format === "xml" });
-  const put = (output: Link[], raw: string, title: string) => {
+  const put = (output: Link[], raw: string, title: string, extra?: Pick<Link,"archive"|"supplier">) => {
     const url = safeLink(raw, page.url);
     if (url && url !== page.url && !output.some((x) => x.url === url))
-      output.push({ title: titleText(title) || "Buyer document", url, via: page.url });
+      output.push({ title: titleText(title) || "Buyer document", url, via: page.url, ...extra });
   };
   if (page.format === "xml") {
     // Limit discovery to explicit tender-document references, not authority homepage or bid submission links.
@@ -80,12 +93,30 @@ export function linkedBuyerDocuments(page: Page, isNotice: boolean) {
           break;
         }
       }
-      const path = new URL(url).pathname;
+      const target = new URL(url);
+      const path = target.pathname;
+      if (registrationListing(new URL(page.url))) {
+        if (agreement && registrationPublic(target) && path.split("/").filter(Boolean).at(-1)?.toLowerCase()===agreement)
+          put(portals,url,"Supplier registration");
+        continue;
+      }
+      if (agreement && registrationListing(target)) {
+        put(portals,url,"Supplier registration");
+        continue;
+      }
+      if (supplierLink(target,label) && sameSite(url,page.url)) {
+        put(portals,url,"Open supplier portal",{supplier:true});
+        continue;
+      }
+      if (registrationPack(target,label) && sameSite(url,page.url)) {
+        put(documents,url,documentTitle,{archive:true});
+        continue;
+      }
       // Preserve direct document links (even unparsed PDFs/ZIPs); never infer a complete editable form.
       if ((sameSite(url, page.url) || (isNotice && formLabel.test(label))) &&
           (documentPath.test(path) || (Object.hasOwn(a.attribs, "download") && formLabel.test(label)))) {
-        put(documents, url, documentTitle);
-      } else if (portalLabel.test(label) && (isNotice || sameSite(url, page.url))) {
+        put(documents, url, documentTitle, /\.zip$/i.test(path) ? {archive:true} : undefined);
+      } else if ((registrationPublic(target) || portalLabel.test(label)) && (isNotice || sameSite(url, page.url))) {
         put(portals, url, label);
       } else if (!isNotice && sameSite(url, page.url) && onPortal.test(path) && formLabel.test(label)) {
         put(portals, url, label);
@@ -99,18 +130,20 @@ const blockedPage = /verify that you(?:'re| are) not a robot|just a moment|enabl
 const publicRead = readPublicProcurementPage;
 
 /** No model, account access, uploads, submissions, or buyer-side PUT/POST. */
-export async function discoverBuyerDocuments(notice: string, read: (url: string) => Promise<Page | undefined> = publicRead): Promise<BuyerDocuments> {
+export async function discoverBuyerDocuments(notice: string, read: (url: string) => Promise<Page | undefined> = publicRead, readArchive = guardedArchive): Promise<BuyerDocuments> {
   const primary = noticeReadUrl(notice);
   const first = await read(primary) ?? (primary === notice ? undefined : await read(notice));
   if (!first || (first.format === "html" && blockedPage.test(first.text))) {
     return { notice, documents: [], portals: [], status: "unavailable" };
   }
-  const sources = linkedBuyerDocuments(first, true);
+  const agreement = gcaAgreement(new URL(first.url));
+  const sources = linkedBuyerDocuments(first, true, agreement);
   const documents = new Map(sources.documents.map((entry) => [entry.url, entry]));
   const portals = new Map(sources.portals.map((entry) => [entry.url, entry]));
   let limited = !first.complete || sources.portals.length > 3;
   const seen = new Set([notice, first.url]);
-  const next = sources.portals.filter((link) => !seen.has(link.url)).slice(0, 3);
+  const next = [...sources.portals].sort((a,b) => Number(registrationListing(new URL(b.url))) - Number(registrationListing(new URL(a.url))))
+    .filter((link) => !link.supplier && !seen.has(link.url)).slice(0, 3);
   const pages = await Promise.all(next.map((link) => read(link.url)));
   const nested: Link[] = [];
   for (const [i, page] of pages.entries()) {
@@ -118,21 +151,44 @@ export async function discoverBuyerDocuments(notice: string, read: (url: string)
     if (!page || (page.format === "html" && blockedPage.test(page.text))) { limited = true; continue; }
     seen.add(page.url);
     limited ||= !page.complete;
-    const entries = linkedBuyerDocuments(page, false);
+    const entries = linkedBuyerDocuments(page, false, agreement);
     for (const link of entries.documents) documents.set(link.url, link);
-    for (const link of entries.portals) if (!seen.has(link.url)) nested.push(link);
+    for (const link of entries.portals) if (link.supplier) portals.set(link.url,link); else if (!seen.has(link.url)) nested.push(link);
   }
   // One extra folder hop across at most two pages, never follow a link off a portal’s origin at this depth.
-  const folders = [...new Map(nested.map((link) => [link.url, link])).values()];
+  const folders = [...new Map(nested.map((link) => [link.url, link])).values()]
+    .sort((a,b) => Number(registrationPublic(new URL(b.url))) - Number(registrationPublic(new URL(a.url))));
   limited ||= folders.length > 2;
   for (const page of await Promise.all(folders.slice(0, 2).map((link) => read(link.url)))) {
     if (!page || (page.format === "html" && blockedPage.test(page.text))) { limited = true; continue; }
-    const entries = linkedBuyerDocuments(page, false);
-    limited ||= !page.complete || entries.portals.some((link) => !seen.has(link.url));
+    const entries = linkedBuyerDocuments(page, false, agreement);
+    limited ||= !page.complete || entries.portals.some((link) => !link.supplier && !seen.has(link.url));
+    for (const link of entries.portals) if (link.supplier) portals.set(link.url,link);
     for (const link of entries.documents) documents.set(link.url, link);
   }
-  return { notice, documents: [...documents.values()].slice(0, 24), portals: [...portals.values()],
+  const archive = [...documents.values()].find((link) => link.archive);
+  const bytes = archive ? await readArchive(archive.url) : undefined;
+  const originals = archive && bytes ? buyerArchiveEntries(bytes,archive.url).map(({id,member}) => ({
+    title: member.split("/").at(-1)!, url: archive.url, via: archive.via, originalId:id,
+  })) : [];
+  return { notice, documents: [...originals,...documents.values()].slice(0, 24), portals: [...portals.values()],
     status: limited ? "limited" : documents.size ? "found" : "none" };
+}
+
+let archiveRequests = 0;
+async function guardedArchive(url: string) {
+  if (archiveRequests >= 3) return;
+  archiveRequests++;
+  try { return await readPublicBuyerArchive(url); }
+  finally { archiveRequests--; }
+}
+export async function readBuyerArchiveOriginal(notice: string, id: string) {
+  if (!/^[a-f0-9]{32}$/.test(id)) return;
+  const original = (await cachedBuyerDocuments(notice)).documents.find((file) => file.originalId === id);
+  if (!original) return;
+  const source = await guardedArchive(original.url);
+  const pdf = source && buyerArchivePdf(source, original.url, id);
+  if (pdf) return { title: original.title, pdf: pdf.toString("base64") };
 }
 
 // Notice text is public; cache only public results in this process and limit reviewer concurrency.
