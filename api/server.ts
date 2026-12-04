@@ -4,6 +4,7 @@
 //   POST /v1/signup/verify              claim with the code (bearer), or get a new key with it (no bearer)
 //   GET  /v1/onboarding                 status from profile.md + documents
 //   PUT  /v1/profile/sections/{id}      one `## <id>` block of profile.md, revision-checked
+//   PUT|DELETE /v1/profile/picture      the company's picture in the app: PNG, JPEG or WebP, up to 2 MB
 //   POST /v1/documents                  multipart file + kind, Idempotency-Key
 //   POST /v1/whatsapp                   one-time wa.me link; the phone that sends it chats with this org's agent
 //   DELETE /v1/whatsapp                 unlink the phone
@@ -40,7 +41,8 @@ const TYPES: Record<string, string> = {
   ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 };
-const FILE_TYPES: Record<string, string> = { ...TYPES, ".json": "application/json" };
+const FILE_TYPES: Record<string, string> = { ...TYPES, ".json": "application/json", ".webp": "image/webp" };
+const MAX_PICTURE = 2 * 1024 * 1024;
 const TEXT = new Set([".md", ".txt", ".json"]);
 
 class ApiError extends Error {
@@ -161,6 +163,27 @@ async function orgStatus(org: Org) {
   const s = status(md ?? "", docs as { id: string; kind: string; name: string }[], !!org.claimed_at);
   if (s.complete && !org.search_started_at) onComplete(org).catch((e) => log({ org: org.id, onComplete: String(e) }));
   return { ...s, whatsapp: org.whatsapp ?? null };
+}
+
+/** The image type from its first bytes. SVG is refused: opened directly from storage, it could run script. */
+function imageType(data: Buffer): ".png" | ".jpg" | ".webp" | null {
+  if (data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return ".png";
+  if (data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return ".jpg";
+  if (data.toString("latin1", 0, 4) === "RIFF" && data.toString("latin1", 8, 12) === "WEBP") return ".webp";
+  return null;
+}
+
+// The app re-reads the status every 30 s: one link per picture keeps the browser from loading it again each time.
+const pictureLinks = new Map<string, { url: string; until: number }>();
+async function pictureUrl(org: Org): Promise<string | null> {
+  if (!org.picture) return null;
+  const key = `${org.id}/${org.picture}`, cached = pictureLinks.get(key);
+  if (cached && cached.until > Date.now() + 3600_000) return cached.url;
+  const url = await db.signedUrl(org.id, org.picture, DAY / 1000).catch(() => undefined);
+  if (!url) return null;
+  if (pictureLinks.size > 1000) pictureLinks.clear();
+  pictureLinks.set(key, { url, until: Date.now() + DAY });
+  return url;
 }
 
 /** First complete profile: the org agent's first search (#8 / #22). Runs once per org, once an agent is connected. */
@@ -432,8 +455,8 @@ export async function route(req: IncomingMessage): Promise<Reply> {
 
   if (m === "GET" && p === "/v1/onboarding") {
     const { id, name, email, website } = org;
-    const [s, plan] = await Promise.all([orgStatus(org), billing(org)]);
-    return [200, { org: { id, name, email, website }, ...s, search: await searchStatus(org, s.complete), billing: plan }];
+    const [s, plan, picture] = await Promise.all([orgStatus(org), billing(org), pictureUrl(org)]);
+    return [200, { org: { id, name, email, website, picture }, ...s, search: await searchStatus(org, s.complete), billing: plan }];
   }
 
   // Every tender of the org in one call: tender.md as written by the agent, deal.json once applied, and the files next to them.
@@ -571,6 +594,22 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     });
   }
 
+  // The picture is one file under picture/ with a fresh name each time, so a new one never shows a cached old one.
+  if (p === "/v1/profile/picture" && (m === "PUT" || m === "DELETE")) {
+    const data = m === "PUT" ? await body(req, MAX_PICTURE) : null;
+    const ext = data && imageType(data);
+    if (data && !ext) throw new ApiError(415, "unsupported_type", "The picture must be a PNG, JPEG or WebP image.", "Send the image file itself as the body, up to 2 MB.");
+    return serial(`${org.id}/picture`, async (): Promise<Reply> => {
+      const [{ picture: old } = {}] = await db.select("orgs", `id=eq.${org.id}&select=picture`);
+      const path = data ? `picture/${randomBytes(6).toString("hex")}${ext}` : null;
+      if (data && path) await db.writeFile(org.id, path, data, FILE_TYPES[ext!]);
+      await db.update("orgs", `id=eq.${org.id}`, { picture: path });
+      if (old) await db.deleteFile(org.id, old).catch((e) => log({ org: org.id, picture: "old file kept", error: String(e) }));
+      log({ org: org.id, picture: path ?? "removed", bytes: data?.length ?? 0 });
+      return path ? [200, { picture: await pictureUrl({ ...org, picture: path }) }] : [204, ""];
+    });
+  }
+
   if (m === "POST" && p === "/v1/documents") {
     const idem = String(req.headers["idempotency-key"] ?? "").slice(0, 200) || null;
     if (idem) {
@@ -607,6 +646,8 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     try { path = decodeURIComponent(p.slice("/v1/files/".length)); } catch { throw bad("invalid_path", "Path is not valid URL encoding."); }
     const ext = checkPath(path, true);
     const managedMap = /^tenders\/[^/]+\/(?:buyer-map\.json|portraits\.json|portraits\/[^/]+)$/.test(path);
+    if (path.startsWith("picture/") && m !== "GET")
+      throw new ApiError(409, "use_picture", "The picture has its own call.", "PUT /v1/profile/picture with the image, or DELETE it.");
     if ((managedMap || /^tenders\/[^/]+\/outreach\.json$/.test(path)) && m !== "GET" &&
         !(managedMap && org.internal && m === "PUT"))
       throw new ApiError(403, "managed_file", "Use the buyer map endpoint to update this tender.");

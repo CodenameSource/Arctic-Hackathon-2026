@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { api } from "../api"
 import { Md } from "../components/Md"
+import { OrgMark } from "../components/OrgMark"
 import { Meter, Px, Sq, Win } from "../ds"
 import { useStore } from "../store"
 
@@ -13,6 +14,39 @@ const sectionsOf = (md: string) => new Map(md.split(/^## +/m).slice(1).map((p) =
 }))
 
 const STATUS = { done: "Done", partial: "Partial", missing: "Missing" } as const
+
+/** The company's picture: upload or remove it here, or let an agent set it. Without one the app shows the name's first letter. */
+function Picture() {
+  const { me, reload } = useStore()
+  const input = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  if (!me) return null
+  const send = async (file: File | null) => {
+    if (input.current) input.current.value = ""
+    if (file && file.size > 2 * 1024 * 1024) return void toast.error("The picture can be up to 2 MB.")
+    setBusy(true)
+    try {
+      await api("/v1/profile/picture", file ? { method: "PUT", body: file, headers: { "content-type": file.type || "application/octet-stream" } } : { method: "DELETE" })
+      await reload()
+      toast.success(file ? "Picture updated." : "Picture removed.")
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not save the picture.")
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="ap-picture">
+      <OrgMark name={me.org.name} picture={me.org.picture} className="is-large" />
+      <div className="ap-picture-actions">
+        <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { const file = e.target.files?.[0]; if (file) void send(file) }} />
+        <button type="button" className="td-link" disabled={busy} onClick={() => input.current?.click()}>{me.org.picture ? "Change picture" : "Add a picture"}</button>
+        {me.org.picture && <button type="button" className="td-link" disabled={busy} onClick={() => void send(null)}>Remove</button>}
+        <span className="td-muted !text-[12px]">PNG, JPEG or WebP, up to 2 MB</span>
+      </div>
+    </div>
+  )
+}
 
 export default function Profile() {
   const { me } = useStore()
@@ -34,6 +68,7 @@ export default function Profile() {
     <>
       <section className="ap-head">
         <div>
+          <Picture />
           <span className="td-label">Profile · filled by your agent</span>
           <h1 className="ap-h1">{me.org.name}</h1>
         </div>

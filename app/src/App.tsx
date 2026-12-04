@@ -5,6 +5,7 @@ import { Px, Sq, Starburst, TextLink, WhatsAppLogo, waLink } from "./ds"
 import { isClosed } from "./tenders"
 import { agentState } from "./search"
 import { StoreProvider, useRoute, useStore } from "./store"
+import { OrgMark } from "./components/OrgMark"
 import ApplicationPage from "./pages/Application"
 import { Paywall } from "./pages/Billing"
 import Deals from "./pages/Deals"
@@ -55,7 +56,7 @@ function Shell({ path, children }: { path: string; children: React.ReactNode }) 
           {me?.whatsapp && <a href={waLink("Hi Crispy Tenders, what's new?")} target="_blank" rel="noreferrer" className="ap-side-wa"><WhatsAppLogo size={18} />Chat on WhatsApp</a>}
           {me && (
             <a href="#/profile" className="ap-side-org">
-              <span className="ap-org" aria-hidden>{me.org.name[0]?.toUpperCase()}</span>
+              <OrgMark name={me.org.name} picture={me.org.picture} />
               <span><b>{me.org.name}</b><small>{site || me.org.email}</small></span>
             </a>
           )}

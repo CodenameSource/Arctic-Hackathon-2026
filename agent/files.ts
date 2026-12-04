@@ -51,6 +51,10 @@ export function fileApi(org: string, base = process.env.TENDORA_API_URL ?? "", k
       const type = typeof content !== "string" ? "application/octet-stream" : path.endsWith(".json") ? "application/json" : "text/markdown";
       await call("PUT", `/files/${encode(path)}`, { body: content, type });
     },
+    /** The company's picture in the app; the API checks it is a PNG, JPEG or WebP image. */
+    async setPicture(image: Uint8Array): Promise<void> {
+      await call("PUT", "/profile/picture", { body: image, type: "application/octet-stream" });
+    },
     /** POST /tenders creates the id, the row and tenders/<id>/tender.md; we then write its content. */
     async createTender(title: string, content: (id: string) => string): Promise<{ id: string; path: string }> {
       const created = await (await call("POST", "/tenders", { body: JSON.stringify({ title }), type: "application/json" })).json();

@@ -15,7 +15,7 @@ import { badFrontMatter, frontMatter, readOnly, withId } from "./tools.ts";
 import { BUYER_FORMAT, SUBMISSION_FORMAT, TENDER_FORMAT, applyPrompt, searchPrompt, submitPrompt, systemPrompt } from "./prompts.ts";
 import { buyerMapSchema, hasNamedBuyerContact, withBuyerEvidence } from "./buyer-map.ts";
 import { linkedinHeadshot, portraitFromHtml } from "./profile-photo.ts";
-import { publicHttps } from "./public-page.ts";
+import { publicHttps, readPublicImage } from "./public-page.ts";
 
 // paths
 assert.equal(cleanPath("profile.md"), "profile.md");
@@ -108,7 +108,7 @@ assert.match(searchPrompt("2026-12-03"), /buyers\/[\s\S]*90 days[\s\S]*checked: 
 assert.ok(![TENDER_FORMAT, BUYER_FORMAT, systemPrompt(uuid), searchPrompt("x")].some((p) => p.includes("\u2014")), "no em dash");
 
 // the agent never writes the deal room or deal.json (the app's and the API's)
-for (const p of ["documents/d1/a.pdf", "tenders/t1/deal.json", "./tenders/t1/deal.json", "tenders/t1/buyer-map.json", "tenders/t1/outreach.json"]) assert.ok(readOnly(p), p);
+for (const p of ["documents/d1/a.pdf", "tenders/t1/deal.json", "./tenders/t1/deal.json", "tenders/t1/buyer-map.json", "tenders/t1/outreach.json", "picture/a1.png"]) assert.ok(readOnly(p), p);
 for (const p of ["profile.md", "tenders/t1/tender.md", "tenders/t1/application.md", "tenders/t1/drafts/cover-letter.md", "tenders/t1/drafts/deal.json"]) assert.equal(readOnly(p), null, p);
 assert.throws(() => readOnly("tenders/../deal.json"));
 
@@ -158,6 +158,11 @@ assert.deepEqual((await files.list("tenders/")).map((f) => f.path), ["tenders/a 
 await assert.rejects(files.read("missing.md"), /404/);
 assert.ok(seen.every((s) => s.endsWith(` ${uuid} Bearer k`)), "every call carries the org and the key");
 assert.ok(seen.includes(`PUT /files/tenders/a%20b/tender.md ${uuid} Bearer k`));
+await files.setPicture(Buffer.from("image"));
+assert.ok(seen.includes(`PUT /profile/picture ${uuid} Bearer k`), "the picture has its own call");
+// a picture comes only from a public https address
+for (const url of ["http://example.com/logo.png", "https://127.0.0.1/logo.png", "https://localhost/logo.png", "https://intranet.internal/logo.png", "file:///etc/passwd"])
+  assert.equal(await readPublicImage(url), undefined, url);
 
 // runs route: an apply run needs a tender id, and that tender of that org. No case here starts a run.
 process.env.TENDORA_API_URL = base;
