@@ -107,6 +107,8 @@ export function German({ en, meaning, children }: { en: string; meaning?: string
     onClick={(event) => {
       // Text used as a checkbox/field label can be translated without changing the bidder's answer.
       event.preventDefault()
+      const selection = event.currentTarget.ownerDocument.getSelection()
+      if (selection?.rangeCount && !selection.isCollapsed && selection.getRangeAt(0).intersectsNode(event.currentTarget)) return
       if (shown && controller.current?.source === "tap") controller.dismiss(id)
       else controller.show({ id, anchor: event.currentTarget, text: en, meaning, source: "tap" })
     }}

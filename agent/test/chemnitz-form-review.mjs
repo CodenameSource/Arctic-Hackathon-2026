@@ -24,6 +24,12 @@ try {
   const doc = page.locator(".cf-document");
   assert.deepEqual(await doc.getByRole("heading", { level: 2 }).allTextContents(), titles);
   assert.equal(await doc.getByRole("link", { name: /Open official form/ }).getAttribute("href"), official);
+  const back = doc.getByRole("link", { name: "Back to tender", exact: true });
+  assert.equal(await back.getAttribute("href"), "#/tenders/chemnitz");
+  assert.match(await back.getAttribute("class"), /\btd-btn is-line\b/);
+  assert.match(await doc.getByRole("link", { name: /Open official form/ }).getAttribute("class"), /\bis-primary\b/);
+  const source = doc.getByText("Stadt Chemnitz · Verfahren 18/27/0001 · Official buyer form", { exact: true });
+  assert.equal(await source.evaluate((el) => el.tagName), "SPAN");
   assert.equal(await doc.locator("blockquote").textContent(), clause);
   assert.equal(await doc.locator(".sheet [lang=en], .sheet .en").count(), 0);
   assert.equal(await doc.locator(".sheet").getByText("mit dem Angebot vorzulegen", { exact: true }).count(), 2);
@@ -97,6 +103,9 @@ try {
   assert.equal(await doc.locator(".sheet").evaluateAll((el) => el.every((e) => e.scrollWidth <= e.clientWidth + 1)), true);
   await doc.getByRole("button", { name: /of 5 open/ }).click();
   const pin = await doc.locator(".bar").boundingBox();
+  const mobileBack = await back.boundingBox();
+  assert.ok(mobileBack && mobileBack.x >= 0 && mobileBack.x + mobileBack.width <= 390 && mobileBack.y >= 0);
+  assert.ok(pin && mobileBack.y + mobileBack.height <= pin.y + pin.height);
   const next = await doc.getByRole("heading", { name: titles[1] }).boundingBox();
   assert.ok(pin && pin.y >= 0 && pin.y < 3);
   assert.ok(next && next.y >= pin.y + pin.height - 1);
@@ -150,9 +159,17 @@ try {
   assert.equal((await request(endpoint, fixtureOwner)).status, 200);
   assert.equal((await request(endpoint, fixtureOwner, stored)).status, 409);
   files.delete("owner/tenders/chemnitz/deal.json");
+  page.once("dialog", async (dialog) => {
+    assert.equal(dialog.message(), "Leave without saving this working copy?");
+    await dialog.dismiss();
+  });
+  await back.click();
+  assert.ok(page.url().includes("/official-form"));
+  assert.equal(await insurer.inputValue(), "Keep my unsaved local edits");
   page.once("dialog", (dialog) => dialog.accept());
-
-  await doc.getByRole("link", { name: /^Back to tender:/ }).click();
+  await back.click();
+  assert.ok(page.url().endsWith("/tenders/chemnitz"));
+  await exclusion.getByRole("link", { name: "Review form" }).waitFor();
   assert.equal(await exclusion.getByRole("link", { name: "Review form" }).count(), 1);
   assert.equal(await exclusion.getByRole("button").count(), 0, "One action on the official requirement row");
   const previous = page.locator("details").filter({ has: page.getByText("Previous drafts", { exact: true }) });
@@ -165,7 +182,7 @@ try {
   await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label")?.startsWith("Review previous draft:"));
   await page.goto(url + "/#/tenders/other");
   const other = page.getByRole("listitem").filter({ hasText: "Declaration on exclusion grounds" });
-  await other.getByRole("button", { name: "Review draft" }).click();
+  await other.getByRole("button", { name: "Review internal draft", exact: true }).click();
   await page.getByRole("dialog").getByText("Existing manual draft").waitFor();
   assert.equal(await other.getByRole("link", { name: "Review form" }).count(), 0);
   assert.equal(await doc.count(), 0);

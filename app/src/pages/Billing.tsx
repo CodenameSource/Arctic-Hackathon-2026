@@ -11,7 +11,7 @@ const PERKS = ["Your agent prepares each application", "Help with every open req
 const ENDED = new Set(["canceled", "expired", "paused"]), FAILED = new Set(["past_due", "unpaid"])
 const LABEL: Record<string, [string, string]> = {
   none: ["Free: first search", "#a1a1a1"], active: ["Active", "#000114"], trialing: ["Trial", "#000114"],
-  scheduled_cancel: ["Active until the period ends", "#4d4d4d"], paused: ["Paused", "#4d4d4d"],
+  scheduled_cancel: ["Cancellation scheduled", "#4d4d4d"], paused: ["Paused", "#4d4d4d"],
   canceled: ["Ended", "#a1a1a1"], expired: ["Ended", "#a1a1a1"], past_due: ["Payment failed", "#f25410"], unpaid: ["Payment failed", "#f25410"],
 }
 const primary = "bg-[#f25410] text-white hover:bg-[#ff7a3d]"
@@ -92,10 +92,38 @@ export function Paywall() {
 
 /** Settings → plan: the org's real status from GET /v1/onboarding. */
 export function Plan() {
-  const { me, setPaywall } = useStore()
+  const { me, setPaywall, reload } = useStore()
   const b = me?.billing
+  const [opening, setOpening] = useState(false)
+  const [error, setError] = useState("")
+  useEffect(() => {
+    if (!b?.portal) return
+    const refresh = () => {
+      if (!document.hidden) { setOpening(false); void reload() }
+    }
+    window.addEventListener("pageshow", refresh)
+    document.addEventListener("visibilitychange", refresh)
+    return () => {
+      window.removeEventListener("pageshow", refresh)
+      document.removeEventListener("visibilitychange", refresh)
+    }
+  }, [b?.portal, reload])
+  async function manage() {
+    setOpening(true)
+    setError("")
+    try {
+      const { portal_url } = await api<{ portal_url: string }>("/v1/billing/portal", { method: "POST" })
+      window.location.assign(portal_url)
+    } catch {
+      setError("Couldn’t open Creem. Try again.")
+      setOpening(false)
+    }
+  }
   if (!b) return null
   const [label, color] = LABEL[b.status] ?? [b.status, "#a1a1a1"]
+  const end = b.accessEndsAt && new Date(b.accessEndsAt).toLocaleDateString("en-GB", {
+    day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
+  })
   return (
     <div className="grid gap-4">
       <div className="flex items-baseline justify-between gap-4">
@@ -104,9 +132,15 @@ export function Plan() {
       </div>
       <p className="td-muted !text-[14px]">Applications, help with requirements, your agent on WhatsApp. The first search is free.</p>
       <div className="flex items-center justify-between gap-4">
-        <span className="inline-flex items-center gap-2 text-[14px]" role="status"><Sq color={color} />{label}</span>
+        <span className="inline-flex items-center gap-2 text-[14px]" role="status"><Sq color={color} />{b.status === "scheduled_cancel" && end ? `Access ends ${end}` : label}</span>
         {!b.paid && b.checkout && <Button className="td-btn is-primary" onClick={() => setPaywall(true)}>{b.status === "none" ? "Subscribe" : "Renew"}</Button>}
       </div>
+      {b.portal && <div className="grid justify-items-start gap-2">
+        <Button className="td-btn is-small" onClick={() => void manage()} disabled={opening}>
+          {opening ? "Opening CREEM…" : "Manage subscription"}
+        </Button>
+        {error && <small className="text-[#f25410]" role="alert">{error}</small>}
+      </div>}
       {!b.checkout && <p className="td-muted !text-[13px]">Subscriptions aren't set up on this server yet (CREEM keys).</p>}
     </div>
   )

@@ -9,6 +9,9 @@
   font: 600 28px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Helvetica, Arial, sans-serif;
   letter-spacing: -.01em;
 }
+.tender-summary-head .tender-title-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 8px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.tender-summary-head .tender-country { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.tender-summary-head .tender-procedure { border-left: 1px solid var(--g1); padding-left: 12px; }
 .ap-section.tender-summary-section { padding-top: 0; }
 .tender-summary-section + .ap-section.ap-tender-grid.bm-tender-grid { padding-top: 18px; }
 

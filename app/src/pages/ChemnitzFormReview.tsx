@@ -1,7 +1,10 @@
+import { applyFormEdits, formSection } from "../../../agent/form-chat-contract"
 import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import type { Tender } from "../data"
 import { api, ApiError } from "../api"
+import { useStore } from "../store"
+import { useFormAgentBridge, useFormSelectionCapture, type FormDraftFields } from "../form-agent-bridge"
 import { emptyOfficialForm, isOfficialFormNotice, MAX_REFERENCE_ROWS, type OfficialFormAnswers, type OfficialFormVersion, type FormReviewMarker } from "../../../agent/official-form-working-copy"
 import { FormTranslations, German } from "./FormTranslation"
 import "./chemnitz-form-review.css"
@@ -75,9 +78,13 @@ const COLUMNS_EN = ["Client", "Service", "Period", "Value"]
 
 export default function ChemnitzFormReview({ tender, target }: { tender: Tender; target?: string }) {
   const root = useRef<HTMLDivElement>(null)
+  const { me } = useStore()
   const [answers, setAnswers] = useState(emptyOfficialForm)
+  const answersNow = useRef(answers)
   const [saved, setSaved] = useState<OfficialFormVersion | null>(null)
   const [loaded, setLoaded] = useState(false)
+  const formChatEnabled = loaded && !!saved && (me?.formChatPilot === true || me?.supportedFormChat === true)
+  useFormSelectionCapture(tender.id, root, formChatEnabled)
   const [saveBusy, setSaveBusy] = useState(false)
   const [message, setMessage] = useState("")
   const [error, setError] = useState("")
@@ -87,11 +94,16 @@ export default function ChemnitzFormReview({ tender, target }: { tender: Tender;
   const working = { ...answers }
   const dirty = JSON.stringify(working) !== JSON.stringify(saved?.answers ?? emptyOfficialForm())
   const { registration, insurer, coverage, insuranceOptions, attachment, equipment, references, internalReview: review } = answers
+  const replaceAnswers = (next: OfficialFormAnswers) => {
+    answersNow.current = next
+    setAnswers(next)
+  }
   const setField = <K extends keyof OfficialFormAnswers>(name: K, value: OfficialFormAnswers[K]) => {
-    setAnswers((a) => ({ ...a, [name]: value }))
+    replaceAnswers({ ...answersNow.current, [name]: value })
     setMessage("")
   }
   const [landed, setLanded] = useState<string>()
+  const [activeSection, setActiveSection] = useState<ChemnitzSection>()
   const nextRow = useRef<number | null>(null)
   const completeReferences = references.filter((row) => row.every((cell) => cell.trim())).length
   const states: Record<ChemnitzSection, boolean> = {
@@ -108,7 +120,7 @@ export default function ChemnitzFormReview({ tender, target }: { tender: Tender;
     api<OfficialFormVersion>(endpoint).then((draft) => {
       if (!active) return
       setSaved(draft)
-      setAnswers(draft.answers ?? emptyOfficialForm())
+      replaceAnswers(draft.answers ?? emptyOfficialForm())
     }).catch(() => {
       if (active) setError("Could not load the working copy. Retry to start editing.")
     }).finally(() => { if (active) setLoaded(true) })
@@ -145,12 +157,31 @@ export default function ChemnitzFormReview({ tender, target }: { tender: Tender;
     const section = root.current?.querySelector<HTMLElement>("#" + id)
     if (!section) return
     setLanded(id)
+    if (formSection(id)) setActiveSection(id)
     section.scrollIntoView({ block: "start" })
     const focusTarget = id === "ausschlussgruende"
       ? section.nextElementSibling?.querySelector<HTMLElement>("[data-review-trigger], .rev-acts button")
       : section.querySelector<HTMLElement>("input, textarea")
     focusTarget?.focus({ preventScroll: true })
   }
+  const bridgeFields: FormDraftFields = { registration, insurer, coverage, references, attachment, equipment }
+  const bridgeReadOnly = disabled || saveBusy || !loaded
+  useFormAgentBridge({
+    tenderId: tender.id,
+    section: activeSection,
+    fields: bridgeFields,
+    readOnly: bridgeReadOnly,
+    go: (section) => { land(section) },
+    apply: (edits) => {
+      if (bridgeReadOnly) return false
+      const next = applyFormEdits(answersNow.current,edits)
+      if (!next) return false
+      replaceAnswers(next)
+      setMessage("")
+      setError("")
+      return true
+    },
+  }, formChatEnabled)
   useEffect(() => { if (loaded) land(target) }, [target, loaded])
   useEffect(() => {
     if (nextRow.current === null) return
@@ -173,11 +204,17 @@ export default function ChemnitzFormReview({ tender, target }: { tender: Tender;
     </p>
   }
 
-  return <FormTranslations><div className="cf-document" ref={root}>
+  return <FormTranslations><div className="cf-document" ref={root} onFocusCapture={(event) => {
+  const section = event.target instanceof Element ? event.target.closest("section.sheet[id]")?.id : undefined
+  if (formSection(section)) setActiveSection(section)
+}}>
 <header className="bar">
   <div className="bar-in">
+    <a className="td-btn is-line is-sm bar-back" href={back} onClick={(event) => {
+      if (dirty && !window.confirm("Leave without saving this working copy?")) event.preventDefault()
+    }}><span aria-hidden="true">←</span> Back to tender</a>
     <div className="src">
-      <a className="td-label bar-link" href={back} onClick={(event) => { if (dirty && !window.confirm("Leave without saving this working copy?")) event.preventDefault() }} aria-label="Back to tender: Stadt Chemnitz · Verfahren 18/27/0001">Stadt Chemnitz · Verfahren 18/27/0001 · Official buyer form</a>
+      <span className="td-label">Stadt Chemnitz · Verfahren 18/27/0001 · Official buyer form</span>
       <p className="src-title"><span className="td-tag is-line" title="Internal working copy, not an attestation">Draft</span>{FORM_TITLE}<span className="vh">. Internal working copy. Saving is not approval, attestation, signing or submission.</span></p>
     </div>
     <button className="td-link" id="pendingBtn" type="button" aria-describedby="pendingHint" disabled={!firstOpen} onClick={() => land(firstOpen)}>

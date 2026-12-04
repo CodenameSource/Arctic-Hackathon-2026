@@ -39,6 +39,32 @@ export async function readFile(org: string, path: string): Promise<string | unde
   return (await sb(`/storage/v1/object/authenticated/${BUCKET}/${objectPath(org, path)}`))?.text();
 }
 
+/** No signed URL or unbounded buffering for private evidence. */
+export async function readBoundedFile(org:string,path:string,max:number):Promise<Buffer|undefined> {
+  const response = await sb(`/storage/v1/object/authenticated/${BUCKET}/${objectPath(org,path)}`, {signal:AbortSignal.timeout(3500)})
+  if (!response?.body) return
+  const reader = response.body.getReader(), chunks:Uint8Array[] = []
+  let length=0
+  try {
+    while (true) {
+      const {done,value} = await reader.read()
+      if (done) return Buffer.concat(chunks,length)
+      length += value.byteLength
+      if (length > max) return
+      chunks.push(value)
+    }
+  } catch { /* Missing or unreadable input is not evidence. */ }
+  finally { await reader.cancel().catch(()=>{}) }
+}
+
+export async function readBoundedText(org:string,path:string,max:number):Promise<string|undefined> {
+  const bytes = await readBoundedFile(org,path,max)
+  if (bytes) try {
+    const text = new TextDecoder("utf-8",{fatal:true}).decode(bytes)
+    if (!/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(text)) return text
+  } catch { /* Binary and invalid UTF-8 are not text evidence. */ }
+}
+
 export async function writeFile(org: string, path: string, data: Blob | string | Buffer, type = "text/markdown; charset=utf-8") {
   await sb(`/storage/v1/object/${BUCKET}/${objectPath(org, path)}`, { method: "POST", headers: { "content-type": type, "x-upsert": "true" }, body: data });
 }

@@ -3,12 +3,16 @@
 import { api, ApiError } from "./api"
 import { finish, upsert } from "./activity"
 import { newTurn } from "./live"
+import type { FormContext, FormChatAction } from "../../agent/form-chat-contract"
+
+export type ChatPage = "tenders" | "tender" | "deals" | "profile" | "settings" | "application" | "buyer" | "document"
+export type AgentChatContext = { page: ChatPage; tender?: string; section?: string; original?: string; draft?: FormContext }
 
 /** `ref` ties the turn to what it is about (e.g. a requirement), so that page shows the answer in place. */
-export function askAgent(text: string, label: string, ref?: string) {
+export function askAgent(text: string, label: string, ref?: string, context?: AgentChatContext, fillFromSources = false) {
   const turn = newTurn()
   upsert(turn, { kind: "turn", title: label.replace(/…$/, ""), href: window.location.hash || "#/", read: true, ...(ref ? { ref } : {}) })
-  const reply = api<{ reply: string }>("/v1/agent/chat", { json: { text, turn } })
+  const reply = api<{ reply: string; action?: FormChatAction; autoApply?: boolean }>("/v1/agent/chat", { json: { text, turn, ...(context ? { context } : {}), ...(fillFromSources ? {fillFromSources:true} : {}) } })
   reply.then(
     (r) => finish(turn, "done", r.reply || "Done."),
     // Only an answer from the server ends the turn. A dropped request (the page reloads, the network blips) does not:

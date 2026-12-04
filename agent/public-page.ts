@@ -28,6 +28,28 @@ export async function readPublicHtml(value: string): Promise<{ url: string; html
   return page && { url: page.url, html: page.body.toString("utf8") };
 }
 
+/** Official notice HTML/XML only; retain the final URL and truncation status. */
+export async function readPublicProcurementPage(value: string) {
+  const page = await readPublic(value, "text/html, application/xml, text/xml, application/xhtml+xml",
+    (type) => /^(?:text\/(?:html|xml)|application\/(?:xml|xhtml\+xml))\b/i.test(type), pageLimit + 1);
+  if (!page) return undefined;
+  const text = page.body.toString("utf8");
+  const format: "html" | "xml" = /^\s*(?:<\?xml|<(?:[\w-]+:)?(?:ContractNotice|ContractAwardNotice)\b)/i.test(text) ? "xml" : "html";
+  return { url: page.url, text, format, complete: page.whole };
+}
+
+/** Bound procurement archives and never pass through HTML or other executable content. */
+export async function readPublicBuyerArchive(value: string) {
+  const page = await readPublic(value, "application/zip, application/x-zip-compressed, application/octet-stream",
+    (type) => /^application\/(?:zip|x-zip-compressed|octet-stream)\b/i.test(type), 8 * 1024 * 1024 + 1);
+  return page?.whole && page.body[0] === 0x50 ? page.body : undefined;
+}
+
+export async function readPublicBuyerPdf(value: string) {
+  const page = await readPublic(value, "application/pdf", (type) => /^application\/pdf\b/i.test(type), 2 * 1024 * 1024 + 1);
+  return page?.whole && page.body.subarray(0,5).toString() === "%PDF-" ? page.body : undefined;
+}
+
 /** A PNG, JPEG or WebP image of up to 2 MB, or undefined. */
 export async function readPublicImage(value: string): Promise<Buffer | undefined> {
   const image = await readPublic(value, "image/png, image/jpeg, image/webp",
