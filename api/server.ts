@@ -1357,7 +1357,7 @@ function checkPath(path: string, file = false): string {
 
 /** The HTTP server's `upgrade` handler: the live WebSocket (/v1/stream). False for other paths, e.g. Vite's HMR. */
 export const upgrade = liveUpgrade((token, orgHeader) => authToken(token, orgHeader));
-monitors.start(PAID); // Keenable Monitors for paid orgs; feature flag KEENABLE_MONITORS
+monitors.start(new Set(["active", "trialing", "scheduled_cancel"])); // Keenable Monitors for paid orgs; feature flag KEENABLE_MONITORS
 
 export function handler(req: IncomingMessage, res: ServerResponse) {
   // CORS for the platform UI (#9): bearer keys, no cookies.
