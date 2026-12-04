@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react"
+import type { TenderDocumentsView } from "../../../agent/tender-document-links"
 import { askAgent, type ChatPage } from "../ask"
+import { api } from "../api"
+import { guessWorkspaceDocumentKind, possibleRequirement, uploadWorkspaceDocument, WORKSPACE_FILE_ACCEPT, WORKSPACE_FILE_MAX } from "../workspace-documents"
 import type { Tender } from "../data"
 import { Md } from "./Md"
 import { Px } from "../ds"
@@ -7,9 +10,11 @@ import { attemptFormEdits, clearFormSelection, goToFormSection, rememberFormSele
 import { fieldText, formAction, type ExpectedFormEdit, type FormChatAction, type FormDraftField } from "../../../agent/form-chat-contract"
 import "./agent-dock.css"
 
-type Context = { page: ChatPage; tender?: string; section?: string; label: string }
+type Context = { page: ChatPage; tender?: string; section?: string; label: string; requirements?: string[] }
 type Proposal = { action:FormChatAction; tender:string; edits?:ExpectedFormEdit[]; result?:string }
-type Entry = { sourceForm?:string; id: string; text: string; label: string; reply?: string; error?: string; proposal?:Proposal }
+type Attachment = { file: File; key: string; tender: string; label: string; requirements: string[]; requirement: string; documentId?: string }
+type AttachmentReceipt = Pick<Attachment,"tender"|"label"|"requirement"> & { documentId:string; name:string; unlinked?:boolean }
+type Entry = { sourceForm?:string; id: string; text: string; label: string; reply?: string; error?: string; proposal?:Proposal; attachment?:AttachmentReceipt }
 const editLabel = (f:FormDraftField) => {
   if (f === "registration") return "Register"
   if (f === "insurer") return "Insurer"
@@ -31,15 +36,15 @@ export function chatContext(path: string, tenders: Tender[]): Context {
       : view === "people" || view === "partners" || new URLSearchParams(query).get("view") === "people" ? "buyer" : "tender"
     const section = page === "document" ? new URLSearchParams(query).get("section") : null
     const name = tender.buyer || tender.title
-    return { page, tender: tender.id, label: (page === "document" ? "Form" : page === "application" ? "Application" : page === "buyer" ? "Buyer" : "Tender") + " · " + name,
+    return { page, tender: tender.id, requirements: tender.reqs.map(({ name }) => name), label: (page === "document" ? "Form" : page === "application" ? "Application" : page === "buyer" ? "Buyer" : "Tender") + " · " + name,
       ...(section && /^(register|versicherungen|referenzen|technik|ausschlussgruende)$/.test(section) ? { section } : {}) }
   }
   const page = route === "/settings" ? "settings" : route === "/profile" ? "profile" : route === "/deals" ? "deals" : "tenders"
   return { page, label: "No tender" }
 }
 
-export function AgentDock({ open, onClose, context, gate }: {
-  open: boolean; onClose: () => void; context: Context; gate: () => boolean
+export function AgentDock({ open, onClose, context, gate, attachmentsEnabled = false }: {
+  open: boolean; onClose: () => void; context: Context; gate: () => boolean; attachmentsEnabled?: boolean
 }) {
   const formRoute = `${context.page}/${context.tender ?? ""}`
   const routeScope = useRef({ key:formRoute })
@@ -47,6 +52,29 @@ export function AgentDock({ open, onClose, context, gate }: {
   const [draft, setDraft] = useState("")
   const [history, setHistory] = useState<Entry[]>([])
   const [sending, setSending] = useState(false)
+  const [attachment,setAttachment] = useState<Attachment>()
+  const [attaching,setAttaching] = useState(false)
+  const [attachmentError,setAttachmentError] = useState("")
+  const [unlinking,setUnlinking] = useState<string>()
+  const [linked, setLinked] = useState<{ tender: string; data: TenderDocumentsView }>()
+  const [attachmentVersion, refreshAttachments] = useState(0)
+  const tenderLinks = (tender:string) => `/v1/tenders/${encodeURIComponent(tender)}/workspace-documents`
+  const visibleLinks = linked?.tender === context.tender ? linked?.data : undefined
+  useEffect(() => {
+    const tender = context.tender
+    if (!attachmentsEnabled || !open || !tender) return
+    let cancelled = false
+    void api<TenderDocumentsView>(tenderLinks(tender)).then((data) => {
+      if (!cancelled) setLinked({ tender, data })
+    }).catch(() => { /* Keep basic chat and upload usable; the mutation endpoint reports actual failures. */ })
+    return () => { cancelled = true }
+  }, [attachmentsEnabled, open, context.tender, attachmentVersion])
+  const uploadInput = useRef<HTMLInputElement>(null)
+  const attachTarget = useRef<Pick<Attachment,"tender"|"label"|"requirements"> | undefined>(undefined)
+  const readyAttachment = !!attachment && context.tender === attachment.tender
+  const suggestedRequirement = attachment && possibleRequirement(attachment.file.name,
+    guessWorkspaceDocumentKind(attachment.file.name),attachment.requirements)
+
   const draftView = useFormContext(context.page === "document" ? context.tender : undefined)
   const selection = useFormSelection(draftView?.tenderId)
   const limit = draftView ? (selection ? 1800 : 2400) : LIMIT
@@ -62,13 +90,61 @@ export function AgentDock({ open, onClose, context, gate }: {
         : ["How does tender matching work?", "How do I start a bid?"]
   useEffect(() => { if (open && log.current) log.current.scrollTop = log.current.scrollHeight }, [history, open])
 
+  function pickAttachment() {
+    if (!attachmentsEnabled || !context.tender || inFlight.current || attachment) return
+    attachTarget.current = { tender:context.tender, label:context.label, requirements: context.requirements ?? [] }
+    uploadInput.current?.click()
+  }
+
+  const workspaceLink = (tender:string, documentId:string) =>
+    `${tenderLinks(tender)}/${encodeURIComponent(documentId)}`
+
+  async function attachFile() {
+    if (!attachmentsEnabled || !attachment || !readyAttachment || inFlight.current) return
+    const pinned = attachment
+    let documentId = pinned.documentId
+    inFlight.current = true
+    setAttaching(true);setAttachmentError("")
+    try {
+      if (!documentId) {
+        const created = await uploadWorkspaceDocument(pinned.file,pinned.key)
+        documentId = created.id
+        if (!documentId) throw new Error("Missing uploaded document ID.")
+        setAttachment({...pinned,documentId})
+      }
+      const attachedId = documentId
+      await api(workspaceLink(pinned.tender,attachedId),{method:"PUT",json:{requirement:pinned.requirement || null}})
+      setHistory((h)=>[...h,{id:crypto.randomUUID(),text:"",label:pinned.label,
+        attachment:{tender:pinned.tender,label:pinned.label,requirement:pinned.requirement,documentId:attachedId,name:pinned.file.name}}])
+      setAttachment(undefined)
+      refreshAttachments((counter)=>counter+1)
+    } catch (e) {
+      setAttachmentError(documentId ? "File uploaded. Retry linking without uploading it again."
+        : e instanceof Error ? e.message : "Could not upload the file.")
+    } finally { inFlight.current = false;setAttaching(false) }
+  }
+
+  async function unlinkAttachment(id:string, receipt: AttachmentReceipt) {
+    if (!attachmentsEnabled || context.tender !== receipt.tender || inFlight.current || unlinking) return
+    inFlight.current = true
+    setUnlinking(id);setAttachmentError("")
+    try {
+      await api(workspaceLink(receipt.tender,receipt.documentId),{method:"DELETE"})
+      setHistory((h)=>h.map((entry)=>entry.attachment?.documentId===receipt.documentId && entry.attachment.tender===receipt.tender
+        ? {...entry,attachment:{...entry.attachment,unlinked:true}}:entry))
+      refreshAttachments((counter)=>counter+1)
+    } catch {setAttachmentError("Could not unlink the file. Try again.")}
+    finally {inFlight.current = false;setUnlinking(undefined)}
+  }
+
   async function send(fillFromSources = false) {
+    if (attachment && attachmentsEnabled) { if (!fillFromSources) await attachFile(); return }
     if (fillFromSources && (!draftView || draftView.readOnly || draft.trim())) return
     const text = fillFromSources ? "Fill from profile & documents" : draft.trim()
     if (!text || text.length > limit || inFlight.current || gate()) return
     const sentFrom = routeScope.current
     const id = crypto.randomUUID()
-    const { label, ...active } = context
+    const { label, requirements: _requirements, ...active } = context
     const section = selection?.section ?? draftView?.section
     const attached = { ...active, ...(section ? {section} : {}) }
     const last = draftView ? history.findLast((h)=>h.sourceForm === draftView.tenderId && h.reply) : undefined
@@ -134,7 +210,7 @@ export function AgentDock({ open, onClose, context, gate }: {
     <div className={history.length ? "ct-dock-log" : "ct-dock-log is-empty"} role="log" aria-label="Conversation" ref={log}>
     {!history.length && <div className="ct-dock-starters">
       <h3>{context.tender ? "Ask about this tender" : "Ask the agent"}</h3>
-      {draftView && !draftView.readOnly && <button type="button" disabled={!!draft.trim() || sending}
+      {draftView && !draftView.readOnly && <button type="button" disabled={!!draft.trim() || sending || !!attachment}
         onClick={() => void send(true)}><span>Fill from profile &amp; documents</span><span aria-hidden="true">+</span></button>}
       {prompts.map((prompt) => <button key={prompt} type="button" disabled={!!draft.trim()} onClick={() => {
         if (draft.trim()) return
@@ -142,7 +218,27 @@ export function AgentDock({ open, onClose, context, gate }: {
         input.current?.focus({ preventScroll: true })
       }}><span>{prompt}</span><span aria-hidden="true">+</span></button>)}
     </div>}
-      {history.map(({ id, text, label, reply, error, proposal }) => <div className="ct-dock-turn" key={id}>
+      {attachmentsEnabled && !!visibleLinks?.links.length && <details className="ct-linked-documents">
+        <summary>Attached documents ({visibleLinks.links.length})</summary>
+        <ul>{visibleLinks.links.map((link) => {
+          const document = visibleLinks.documents.find(({id}) => id === link.documentId)
+          if (!document || !context.tender) return null
+          const receipt = { tender:context.tender, label:context.label, requirement:link.requirement ?? "", documentId:document.id, name:document.name }
+          return <li key={document.id}><b>{document.name}</b><small>{link.requirement || "General reference"}</small>
+            <button type="button" className="ct-attachment-remove" disabled={!!unlinking || attaching || sending}
+              aria-label={`Unlink ${document.name}`} onClick={()=>void unlinkAttachment(document.id,receipt)}>Unlink</button></li>
+        })}</ul>
+      </details>}
+      {history.map(({ id, text, label, reply, error, proposal, attachment: receipt }) => receipt
+        ? <div className="ct-dock-turn" key={id}><div className="ct-dock-me">
+          <span className="td-label">{receipt.unlinked ? "Unlinked" : "Attached"} · {receipt.label}</span>
+          <p>{receipt.name}</p>
+          {!receipt.unlinked && <small>{receipt.requirement || "General reference"} · File not sent to agent</small>}
+          {receipt.unlinked ? <small>The workspace copy was kept.</small>
+            : context.tender === receipt.tender && <button className="ct-attachment-remove" type="button" disabled={!!unlinking || sending || attaching}
+              onClick={()=>void unlinkAttachment(id,receipt)}>Unlink file</button>}
+        </div></div>
+        : <div className="ct-dock-turn" key={id}>
         <div className="ct-dock-me"><span className="td-label">You · {label}</span><p>{text}</p></div>
         <div className="ct-dock-answer">
           <span className="td-label">Agent</span>
@@ -175,15 +271,53 @@ export function AgentDock({ open, onClose, context, gate }: {
         <span title={selection.text}>Selected text: {selection.text}</span>
         <button type="button" onClick={() => clearFormSelection(selection.tenderId)} aria-label="Remove selected text">×</button>
       </div>}
+      {attachment && <div className="ct-attachment" aria-label="Pending attachment">
+        <div className="ct-attachment-file">
+          <b title={attachment.file.name}>{attachment.file.name}</b>
+          <button type="button" className="ct-attachment-remove" disabled={attaching}
+            onClick={()=>{setAttachment(undefined);setAttachmentError("")}}
+            aria-label="Remove pending attachment">×</button>
+        </div>
+        <span>{attachment.label}</span>
+        {!readyAttachment ? <small role="status">Return to this tender to attach the file, or remove it.</small>
+        : <><label>Relevant to
+          <select value={attachment.requirement} disabled={attaching}
+            onChange={(e)=>setAttachment({...attachment,requirement:e.currentTarget.value})}>
+            <option value="">General reference</option>
+            {attachment.requirements.map((name)=><option key={name}>{name}</option>)}
+          </select>
+        </label>
+        {suggestedRequirement && suggestedRequirement !== attachment.requirement && <small>
+          Suggested from the file name: {suggestedRequirement}.{" "}
+          <button type="button" className="ct-attachment-remove" disabled={attaching}
+            onClick={()=>setAttachment({...attachment,requirement:suggestedRequirement})}>Use suggestion</button>
+        </small>}
+        <small>Saved as tender evidence, not sent to the agent.</small></>}
+      </div>}
+      {attachmentError && <p className="ct-attachment-error" role="alert">{attachmentError}</p>}
+      <input ref={uploadInput} type="file" accept={WORKSPACE_FILE_ACCEPT} hidden aria-label="Choose completed document"
+        onChange={(e)=>{
+          const file=e.currentTarget.files?.[0], pinned=attachTarget.current
+          e.currentTarget.value=""
+          if (!attachmentsEnabled || !file || !pinned) return
+          if (file.size === 0) {setAttachmentError("Choose a non-empty file.");return}
+          if (file.size > WORKSPACE_FILE_MAX) {setAttachmentError("Files can be up to 20 MB.");return}
+          setAttachment({...pinned,file,key:crypto.randomUUID(),requirement:""})
+          setAttachmentError("")
+        }} />
       <div className="ct-dock-input">
         <textarea rows={2} aria-label="Message" placeholder="Ask a question…" value={draft} maxLength={limit}
           ref={input} onChange={(e) => setDraft(e.currentTarget.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send() }
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!attachment) void send() }
           }} />
         <div className="ct-dock-send-row">
-          <button type="submit" className="ct-dock-send" disabled={sending || !draft.trim() || draft.trim().length > limit}>
-            Send <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" strokeWidth="1.4" /></svg>
+          {attachmentsEnabled && context.tender && visibleLinks && <button type="button" className="ct-attach-button" aria-label="Attach completed document" title="Attach completed document"
+            disabled={sending || attaching || !!attachment} onClick={pickAttachment}>
+            <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="m20 11-8.6 8.6a5 5 0 0 1-7.1-7.1l8.4-8.4a3.5 3.5 0 1 1 5 5l-8.4 8.4a2 2 0 0 1-2.8-2.8l7.5-7.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>
+          </button>}
+          <button type="submit" className="ct-dock-send" disabled={sending || attaching || (attachment ? !readyAttachment : !draft.trim() || draft.trim().length > limit)}>
+            {attachment ? attaching ? "Attaching…" : "Attach file" : "Send"} <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" strokeWidth="1.4" /></svg>
           </button>
         </div>
       </div>

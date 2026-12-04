@@ -67,3 +67,20 @@
   .ap-shell.ct-chat-open.ct-document-page { grid-template-columns:240px minmax(0,1fr) clamp(310px,27vw,368px); }
   .ct-chat-open.ct-document-page .ct-dock { position:sticky; z-index:auto; inset:0 auto auto; width:auto; height:calc(100dvh - var(--ct-preview-offset,0px)); box-shadow:none; }
 }
+.ct-attach-button { display:grid;place-items:center;min-width:32px;margin-right:auto;border:1px solid var(--g1);background:white; }
+.ct-attach-button:disabled { opacity:.45; }
+.ct-attach-button:not(:disabled):hover { background:var(--hl); }
+.ct-attachment { display:grid;gap:4px;padding:7px 8px;border:1px solid var(--g1);background:white;font-size:12px; }
+.ct-attachment-file { display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0; }
+.ct-attachment-file b { min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+.ct-attachment-remove { text-decoration:underline;text-underline-offset:.15em;font-size:12px;padding:1px 3px; }
+.ct-attachment-file .ct-attachment-remove { text-decoration:none;font-size:16px; }
+.ct-attachment label { display:grid;gap:2px; }
+.ct-attachment select { min-width:0;max-width:100%;border:1px solid var(--g1);padding:3px; }
+.ct-attachment-error { color:#9b2f0f;font-size:12px; }
+
+.ct-linked-documents { border-bottom:1px solid var(--g1); font-size:12px; }
+.ct-linked-documents summary { padding:8px 0; cursor:pointer; font-weight:600; }
+.ct-linked-documents li { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:0 6px; padding:4px 0 8px; overflow-wrap:anywhere; }
+.ct-linked-documents li small { grid-column:1; color:var(--muted); }
+.ct-linked-documents li button { grid-column:2; grid-row:1 / 3; }

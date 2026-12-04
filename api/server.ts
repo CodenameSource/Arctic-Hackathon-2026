@@ -1,3 +1,4 @@
+import { TENDER_DOCUMENT_LINKS_FILE, tenderRequirementNames, type TenderDocumentLink } from "../agent/tender-document-links.ts";
 import { buyerNotice, cachedBuyerDocuments } from "../agent/buyer-documents.ts";
 // Crispy Tenders API, onboarding part (#4): `node api/server.ts`. Contract: docs/onboarding.md; agent guide: app/public/setup.md.
 //   GET  /setup.md                      the guide, with this server as the API base
@@ -565,7 +566,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     const { id, name, email, website } = org;
     const [s, plan, picture] = await Promise.all([orgStatus(org), billing(org), pictureUrl(org)]);
     return [200, { org: { id, name, email, website, picture }, ...s, search: await searchStatus(org, s.complete), billing: plan, formChatPilot: formChatPilot(org, req),
-      chatDockRollout: chatDockRollout(org, req), supportedFormChat: supportedFormChat(org, req) }];
+      chatDockRollout: chatDockRollout(org, req), supportedFormChat: supportedFormChat(org, req), tenderChatAttachments: browserChat(org, req) && env.TENDER_CHAT_ATTACHMENTS === "on" }];
   }
 
   // Every tender of the org in one call: tender.md as written by the agent, deal.json once applied, and the files next to them.
@@ -862,28 +863,31 @@ export async function route(req: IncomingMessage): Promise<Reply> {
 
   if (m === "POST" && p === "/v1/documents") {
     const idem = String(req.headers["idempotency-key"] ?? "").slice(0, 200) || null;
-    if (idem) {
-      const [seen] = await db.select("documents", `org_id=eq.${org.id}&idempotency_key=eq.${db.q(idem)}&select=id,path,kind,folder`);
-      if (seen) return [200, seen];
-    }
-    const type = req.headers["content-type"] ?? "";
-    if (!type.startsWith("multipart/form-data")) throw bad("invalid_request", "Send multipart/form-data with fields file and kind.");
-    const raw = await body(req, MAX_FILE + 64_000);
-    let form: FormData;
-    try { form = await new Response(raw, { headers: { "content-type": type } }).formData(); } catch { throw bad("invalid_request", "Bad multipart body."); }
-    const file = form.get("file"), kind = String(form.get("kind") ?? "other"), folder = folderOf(form.get("folder") ?? "");
-    if (!(file instanceof File)) throw bad("invalid_request", "Field file is required.");
-    if (!KINDS.includes(kind)) throw bad("invalid_request", `kind must be one of ${KINDS.join(", ")}.`);
-    const name = cleanName(file.name);
-    const ext = extname(name).toLowerCase();
-    if (!TYPES[ext]) throw new ApiError(415, "unsupported_type", `${ext || "No extension"}: not allowed.`, "Send PDF, DOCX, XLSX, PNG, JPG, MD or TXT.");
-    if (file.size > MAX_FILE) throw new ApiError(413, "too_large", "Files up to 20 MB.");
-    const id = randomUUID(), path = `documents/${id}/${name}`;
-    await db.writeFile(org.id, path, file, TYPES[ext]);
-    await db.insert("documents", { id, org_id: org.id, path, kind, name, folder, size: file.size, idempotency_key: idem });
-    await keepFolder(org, folder);
-    log({ org: org.id, document: path, kind, folder });
-    return [201, { id, path, kind, folder }];
+    const upload = async (): Promise<Reply> => {
+      if (idem) {
+        const [seen] = await db.select("documents", `org_id=eq.${org.id}&idempotency_key=eq.${db.q(idem)}&select=id,path,kind,folder`);
+        if (seen) return [200, seen];
+      }
+      const type = req.headers["content-type"] ?? "";
+      if (!type.startsWith("multipart/form-data")) throw bad("invalid_request", "Send multipart/form-data with fields file and kind.");
+      const raw = await body(req, MAX_FILE + 64_000);
+      let form: FormData;
+      try { form = await new Response(raw, { headers: { "content-type": type } }).formData(); } catch { throw bad("invalid_request", "Bad multipart body."); }
+      const file = form.get("file"), kind = String(form.get("kind") ?? "other"), folder = folderOf(form.get("folder") ?? "");
+      if (!(file instanceof File)) throw bad("invalid_request", "Field file is required.");
+      if (!KINDS.includes(kind)) throw bad("invalid_request", `kind must be one of ${KINDS.join(", ")}.`);
+      const name = cleanName(file.name);
+      const ext = extname(name).toLowerCase();
+      if (!TYPES[ext]) throw new ApiError(415, "unsupported_type", `${ext || "No extension"}: not allowed.`, "Send PDF, DOCX, XLSX, PNG, JPG, MD or TXT.");
+      if (file.size > MAX_FILE) throw new ApiError(413, "too_large", "Files up to 20 MB.");
+      const id = randomUUID(), path = `documents/${id}/${name}`;
+      await db.writeFile(org.id, path, file, TYPES[ext]);
+      await db.insert("documents", { id, org_id: org.id, path, kind, name, folder, size: file.size, idempotency_key: idem });
+      await keepFolder(org, folder);
+      log({ org: org.id, document: path, kind, folder });
+      return [201, { id, path, kind, folder }];
+    };
+    return idem ? serial(`${org.id}/document-upload/${idem}`, upload) : upload();
   }
 
   // Without q: the documents in `folder` (all of them without it). With q: every word must match a document's name, kind
@@ -983,6 +987,8 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     let path: string;
     try { path = decodeURIComponent(p.slice("/v1/files/".length)); } catch { throw bad("invalid_path", "Path is not valid URL encoding."); }
     const ext = checkPath(path, true);
+    if (/^tenders\/[^/]+\/workspace-document-links\.json$/.test(path))
+      throw new ApiError(403, "managed_file", "Use the signed-in workspace to manage tender document links.");
     if (/^tenders\/[^/]+\/official-form-working-copy\.json$/.test(path))
       throw new ApiError(403, "managed_file", "Open this working copy from the signed-in workspace.");
     const managedMap = /^tenders\/[^/]+\/(?:buyer-map\.json|portraits\.json|portraits\/[^/]+)$/.test(path);
@@ -1109,6 +1115,59 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     const notice = buyerNotice(md);
     const headers = { "cache-control": "no-store" };
     return [200, notice ? await cachedBuyerDocuments(notice) : { notice, documents: [], portals: [], status: "missing" }, headers];
+  }
+
+  const tenderDocs = p.match(/^\/v1\/tenders\/([^/]+)\/workspace-documents(?:\/([^/]+))?$/);
+  if (tenderDocs && ((!tenderDocs[2] && m === "GET") || (tenderDocs[2] && (m === "PUT" || m === "DELETE")))) {
+    if (env.TENDER_CHAT_ATTACHMENTS !== "on") throw new ApiError(404, "not_found", "Tender attachments are unavailable.");
+    if (org.internal || !/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/.test(req.headers.authorization ?? ""))
+      throw new ApiError(403, "user_action", "Use the signed-in workspace to link tender documents.");
+    const id = tenderId(tenderDocs[1]), dir = `tenders/${id}`, path = `${dir}/${TENDER_DOCUMENT_LINKS_FILE}`;
+    const md = await db.readFile(org.id, `${dir}/tender.md`);
+    if (md === undefined) throw noTender(id);
+    const requirements = tenderRequirementNames(md);
+    const readLinks = async (): Promise<TenderDocumentLink[]> => {
+      const raw = await db.readFile(org.id, path);
+      if (raw === undefined) return [];
+      try {
+        const links = JSON.parse(raw);
+        if (!Array.isArray(links) || links.length > 100 || links.some((item) => !item || typeof item.documentId !== "string" ||
+          !UUID.test(item.documentId) || (item.requirement !== null && typeof item.requirement !== "string"))) throw new Error();
+        return links;
+      } catch { throw new ApiError(409, "tender_documents_invalid", "The saved tender document links cannot be read."); }
+    };
+    if (m === "GET") {
+      const links = await readLinks();
+      const documents = links.length ? await db.select("documents",
+        `org_id=eq.${org.id}&id=in.(${links.map((link) => link.documentId).join(",")})&select=id,name,kind`) as
+        TenderDocumentsView["documents"] : [];
+      const ids = new Set(documents.map((document) => document.id));
+      const view: TenderDocumentsView = { documents, links: links.filter((link) => ids.has(link.documentId)), requirements };
+      return [200, view, { "content-type": "application/json", "cache-control": "no-store" }];
+    }
+    const documentId = tenderDocs[2];
+    if (!UUID.test(documentId)) throw bad("invalid_document_id", "Select a workspace document by its ID.");
+    let requirement: string | null = null;
+    if (m === "PUT") {
+      const value = (await json(req)).requirement;
+      if (value !== null && (typeof value !== "string" || !requirements.includes(value)))
+        throw bad("invalid_requirement", "Select a requirement on this tender, or link for general reference.");
+      requirement = value;
+      // This lookup binds the stable ID to the same org; never accept an arbitrary path or copy a binary.
+      const [document] = await db.select("documents", `org_id=eq.${org.id}&id=eq.${documentId}&select=id`);
+      if (!document) throw noFile("workspace document");
+    }
+    return serial(`${org.id}/${path}`, async (): Promise<Reply> => {
+      const before = await readLinks();
+      const existing = before.find((link) => link.documentId === documentId);
+      if (m === "PUT" && existing?.requirement === requirement || m === "DELETE" && !existing) return [204, ""];
+      if (m === "PUT" && !existing && before.length >= 100)
+        throw new ApiError(409, "too_many_tender_documents", "Unlink a document before adding another.");
+      const next = before.filter((link) => link.documentId !== documentId);
+      if (m === "PUT") next.push({ documentId, requirement });
+      await db.writeFile(org.id, path, JSON.stringify(next), FILE_TYPES[".json"]);
+      return [204, ""];
+    });
   }
 
   const officialForm = p.match(/^\/v1\/tenders\/([^/]+)\/official-form-draft$/);

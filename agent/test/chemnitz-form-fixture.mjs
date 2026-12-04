@@ -44,7 +44,10 @@ export const fixtureOwner = "fixture.owner.jwt";
 export const fixtureOther = "fixture.other.jwt";
 export const fixturePath = "tenders/chemnitz/official-form-working-copy.json";
 
-export async function serveChemnitzFixture(port = 0, {pilot=true,wide=false,form=false,evidence=false,realModel=false} = {}) {
+export const fixtureWorkspaceDoc = "a0000000-0000-4000-8000-000000000001";
+export const fixtureForeignDoc = "a0000000-0000-4000-8000-000000000002";
+
+export async function serveChemnitzFixture(port = 0, {pilot=true,wide=false,form=false,evidence=false,realModel=false,withDocuments=false} = {}) {
   const owner=evidence?"00000000-0000-4000-8000-000000000022":"owner";
   const other=evidence?"00000000-0000-4000-8000-000000000023":"other";
   const registerId="00000000-0000-4000-8000-000000000024";
@@ -57,12 +60,30 @@ export async function serveChemnitzFixture(port = 0, {pilot=true,wide=false,form
     [`${owner}/tenders/other/tender.md`, tender("other", "800875-2026").md],
   ]);
   if (evidence) files.set(`${owner}/${registerPath}`,registerPdf);
+  const rows = new Map();
+  if (withDocuments) {
+    files.set(`${other}/tenders/chemnitz/tender.md`, tender("chemnitz","800874-2026").md);
+    for (const [org, id, name] of [[owner,fixtureWorkspaceDoc,"Workspace register.pdf"],[other,fixtureForeignDoc,"Foreign register.pdf"]]) {
+      const path=`documents/${id}/${name}`;
+      rows.set(id,{id, org_id:org, path, kind:"register_extract",name, size:12, folder:""});
+    }
+  }
   const storage = createServer(async (req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
     const reply = (code, data) => res.writeHead(code, { "content-type": "application/json" }).end(JSON.stringify(data));
     if (url.pathname === "/auth/v1/user") {
       const match = req.headers.authorization?.match(/^Bearer fixture\.(owner|other)\.jwt$/);
       return match ? reply(200, { email: `${match[1]}@example.test` }) : reply(401, {});
+    }
+    if (withDocuments && url.pathname === "/rest/v1/documents") {
+      if (req.method==="POST") {
+        let raw=""; for await (const chunk of req) raw+=chunk;
+        const row=JSON.parse(raw); rows.set(row.id,row);return reply(201,[row]);
+      }
+      const org=url.searchParams.get("org_id")?.slice(3);
+      const idem=url.searchParams.get("idempotency_key")?.slice(3);
+      const selected=url.searchParams.get("id")?.match(/[a-f0-9-]{36}/gi);
+      return reply(200,[...rows.values()].filter((row)=>row.org_id===org && (!idem || row.idempotency_key===idem) && (!selected || selected.includes(row.id))));
     }
     if (url.pathname === "/rest/v1/documents") return reply(200,evidence && url.searchParams.get("org_id")===`eq.${owner}`?[
       {org_id:owner,id:registerId,name:"Synthetic register.pdf",path:registerPath,size:registerPdf.length},
@@ -77,11 +98,12 @@ export async function serveChemnitzFixture(port = 0, {pilot=true,wide=false,form
     if (!match) return reply(404, {});
     const path=decodeURIComponent(match[1]);
     if (req.method === "GET") return files.has(path) ? res.writeHead(200).end(files.get(path)) : reply(404, {});
-    if (req.method !== "POST" || match[1] !== `${owner}/${fixturePath}`) return reply(403, {});
+    if (req.method !== "POST" || path !== `${owner}/${fixturePath}` && !(withDocuments &&
+      (path.startsWith(`${owner}/documents/`) || path === `${owner}/tenders/chemnitz/workspace-document-links.json`))) return reply(403, {});
     let data = "";
     for await (const chunk of req) data += chunk;
-    writes.push(match[1]);
-    files.set(match[1], data);
+    writes.push(path);
+    files.set(path, data);
     return reply(200, {});
   });
   storage.listen(0, "127.0.0.1");
@@ -91,6 +113,7 @@ export async function serveChemnitzFixture(port = 0, {pilot=true,wide=false,form
   process.env.FORM_CHAT_PILOT_ORGS = pilot ? owner : "";
   process.env.CHAT_DOCK_ROLLOUT = wide ? "on" : "";
   process.env.FORM_CHAT_SUPPORTED_FORMS = form ? "on" : "";
+  process.env.TENDER_CHAT_ATTACHMENTS = withDocuments ? "on" : "";
   const prompts = [];
   let realApp, stateDir;
   if (realModel) {
@@ -145,10 +168,11 @@ export async function serveChemnitzFixture(port = 0, {pilot=true,wide=false,form
         calls.push({ method: req.method, path: url.pathname });
         if (realModel && url.pathname === "/v1/files/tenders/chemnitz/tender.md" && req.headers["x-org-id"] === owner)
           return handler(req,res);
-        if (url.pathname.endsWith("/official-form-draft") || url.pathname.endsWith("/official-form-working-copy.json") || url.pathname === "/v1/agent/chat")
+        if (url.pathname.endsWith("/official-form-draft") || url.pathname.endsWith("/official-form-working-copy.json") || url.pathname === "/v1/agent/chat" ||
+          withDocuments && (/\/workspace-documents(?:\/|$)/.test(url.pathname) || url.pathname.endsWith("/workspace-document-links.json") || /^\/v1\/documents(?:\/|$)/.test(url.pathname)))
           return handler(req, res);
         if (req.method !== "GET") return json(405, { error: { code: "fixture_read_only" } });
-        if (url.pathname === "/v1/onboarding") return json(200, {...workspace,formChatPilot:pilot,chatDockRollout:wide,supportedFormChat:form});
+        if (url.pathname === "/v1/onboarding") return json(200, {...workspace,formChatPilot:pilot,chatDockRollout:wide,supportedFormChat:form,tenderChatAttachments:process.env.TENDER_CHAT_ATTACHMENTS==="on"});
         if (url.pathname === "/v1/tenders") return json(200, { tenders: [tender("chemnitz", "800874-2026"), tender("other", "800875-2026")] });
         if (/^\/v1\/tenders\/(chemnitz|other)\/buyer-map$/.test(url.pathname))
           return json(200, { map: null, outreach: {}, canResearch: false });
@@ -168,7 +192,7 @@ export async function serveChemnitzFixture(port = 0, {pilot=true,wide=false,form
   await once(server, "listening");
   if (realModel) process.env.TENDORA_API_URL = `http://127.0.0.1:${server.address().port}/v1`;
   server.once("close", () => {storage.close(); agent.close(); if(stateDir) void rm(stateDir,{recursive:true,force:true});});
-  return { server, calls, files, writes, prompts, url: `http://127.0.0.1:${server.address().port}` };
+  return { server, calls, files, writes, prompts, rows, url: `http://127.0.0.1:${server.address().port}` };
 }
 
 if (import.meta.main) {

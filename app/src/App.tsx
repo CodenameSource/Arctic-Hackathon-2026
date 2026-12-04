@@ -104,7 +104,7 @@ function Shell({ path, children }: { path: string; children: React.ReactNode }) 
       </main>
       {chatEnabled && <button type="button" ref={opener} className="ct-dock-open" hidden={chatOpen} aria-controls="agent-dock" aria-expanded={chatOpen}
         onPointerDownCapture={rememberFormSelection} onClick={() => setChatOpen(true)}><Px icon="chat" size={15} />Ask agent</button>}
-      {me && chatEnabled && <AgentDock key={me.org.id} open={chatOpen} onClose={closeChat} context={context} gate={gate} />}
+      {me && chatEnabled && <AgentDock key={me.org.id} open={chatOpen} onClose={closeChat} context={context} gate={gate} attachmentsEnabled={me.tenderChatAttachments === true} />}
     </div>
   )
 }
