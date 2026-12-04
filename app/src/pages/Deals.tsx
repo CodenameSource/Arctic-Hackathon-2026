@@ -8,7 +8,7 @@ import { appPath, isApproved, progress } from "../application"
 import type { Deal } from "../data"
 import { isLive, useRun } from "../runs"
 import { useStore } from "../store"
-import { deadline, go, isClosed, money, STAGES } from "../tenders"
+import { chanceBasis, deadline, go, isClosed, money, STAGES } from "../tenders"
 
 function reviewNote(d: Deal) {
   if (!d.application) return "Agent preparing the application"
@@ -94,7 +94,11 @@ export default function Deals() {
                               : d.stage === "won" || d.stage === "lost" ? null
                               : <>
                                   {d.reference && <small className="ap-ref">Ref. <code>{d.reference}</code></small>}
-                                  <div className="mt-2 flex items-center gap-2"><Meter value={t.chance} max={100} segments={20} /><span className="font-mono text-[11px] whitespace-nowrap">{t.chance}% to win</span></div>
+                                  <div className="mt-2">
+                                    {t.chance === null ? <span className="font-mono text-[11px]">No win estimate</span>
+                                      : <div className="flex items-center gap-2"><Meter value={t.chance} max={100} segments={20} /><span className="font-mono text-[11px]">{t.chance}% estimated</span></div>}
+                                    <small>{chanceBasis(t)}</small>
+                                  </div>
                                 </>}
                         </div>
                       )

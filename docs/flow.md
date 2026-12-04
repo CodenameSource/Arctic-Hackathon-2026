@@ -47,6 +47,8 @@ The agent runs in the background and keeps the CEO in the loop.
 - **Fill it for me** and other drafting actions save a Markdown file in the tender's `drafts/` folder and record its relative path in the requirement's `draft` field in `tender.md`. **Review draft** opens the saved file from the row, including before Apply. Existing draft references in a requirement note also work if they identify one saved file in the same tender.
 - Review each `[CONFIRM]` item against company records before using the draft. Drafting and viewing leave eligibility open. If a draft can't be saved or is missing, the original action is available to retry.
 
+Tender details show the company fit rating and, when supported by documented buyer awards, a win estimate with its basis. **This tender** opens the buyer's award history when available. With no documented awards, the detail and submitted deal card show why an estimate is unavailable. Older files with a percentage alone still load and show their fit rating.
+
 ## 3. Apply and track
 
 Our agent prepares and, once the user approved, submits on the buyer's portal with the user in the loop.
@@ -61,7 +63,7 @@ Our agent prepares and, once the user approved, submits on the buyer's portal wi
 - Every applied tender is an open deal: a card on a Kanban board showing
   - status and progress
   - deadline
-  - likelihood of winning, rated from the buyer's past awards (`buyers/<slug>.md`)
+  - submitted deals show a win estimate with its award basis when supported, or explain why it is unavailable
   - contract value
 - Lost deals stay visible.
 

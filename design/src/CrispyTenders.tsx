@@ -170,7 +170,7 @@ type ReqState = "met" | "likely" | "hard"
 type Req = { name: string; state: ReqState; note: string; help?: string }
 type Tender = { id: string; title: string; buyer: string; country: string; type: "Services" | "Supplies" | "Works"; value: number; days: number; fit: number; reqs: Req[] }
 type Stage = "preparing" | "submitted" | "won" | "lost"
-type Deal = { id: string; title: string; buyer: string; value: number; chance: number; stage: Stage }
+type Deal = { id: string; title: string; buyer: string; value: number; stage: Stage }
 
 const TENDERS: Tender[] = [
   { id: "t1", title: "Cloud hosting for municipal services", buyer: "City of Tampere", country: "FI", type: "Services", value: 480_000, days: 42, fit: 86, reqs: [
@@ -196,9 +196,9 @@ const TENDERS: Tender[] = [
   ] },
 ]
 const SEED_DEALS: Deal[] = [
-  { id: "d1", title: "IT support desk", buyer: "City of Turku", value: 320_000, chance: 61, stage: "submitted" },
-  { id: "d2", title: "Website relaunch", buyer: "City of Malmö", value: 140_000, chance: 100, stage: "won" },
-  { id: "d3", title: "Fleet telematics", buyer: "Ruter, Oslo", value: 560_000, chance: 0, stage: "lost" },
+  { id: "d1", title: "IT support desk", buyer: "City of Turku", value: 320_000, stage: "submitted" },
+  { id: "d2", title: "Website relaunch", buyer: "City of Malmö", value: 140_000, stage: "won" },
+  { id: "d3", title: "Fleet telematics", buyer: "Ruter, Oslo", value: 560_000, stage: "lost" },
 ]
 const STAGES: { id: Stage; name: string }[] = [
   { id: "preparing", name: "Preparing" }, { id: "submitted", name: "Submitted" }, { id: "won", name: "Won" }, { id: "lost", name: "Lost" },
@@ -277,13 +277,13 @@ export default function CrispyTenders() {
   const mk = MARKETS[market]
 
   const copy = (text: string, what: string) => { navigator.clipboard?.writeText(text).catch(() => {}); toast.success(`Copied ${what}`) }
-  const move = (id: string, stage: Stage) => setDeals((ds) => ds.map((d) => (d.id === id ? { ...d, stage, chance: stage === "won" ? 100 : stage === "lost" ? 0 : d.chance } : d)))
+  const move = (id: string, stage: Stage) => setDeals((ds) => ds.map((d) => (d.id === id ? { ...d, stage } : d)))
 
   const apply = () => {
     if (!applying) return
     const t = applying
     const id = `d${Date.now()}`
-    setDeals((ds) => [{ id, title: t.title, buyer: t.buyer, value: t.value, chance: Math.round(t.fit * 0.7), stage: "preparing" }, ...ds])
+    setDeals((ds) => [{ id, title: t.title, buyer: t.buyer, value: t.value, stage: "preparing" }, ...ds])
     setApplying(null); setContact(""); setConfirmed(false)
     toast.promise(new Promise((r) => setTimeout(r, 2600)).then(() => move(id, "submitted")), {
       loading: `Agent is preparing ${t.title}…`, success: `Submitted to ${t.buyer}`, error: "Could not submit",
@@ -645,8 +645,8 @@ export default function CrispyTenders() {
                                 </DropdownMenu>
                               </div>
                               <small>{d.buyer}</small>
-                              <div className="mt-3 flex items-center justify-between font-mono text-[12px]"><span>{eur(d.value)}</span><span>{d.stage === "preparing" ? <Starburst /> : `${d.chance}%`}</span></div>
-                              <Meter value={d.chance} max={100} segments={20} />
+                              <div className="mt-3 flex items-center justify-between font-mono text-[12px]"><span>{eur(d.value)}</span>{d.stage === "preparing" && <Starburst />}</div>
+                              {d.stage === "submitted" && <small>No win estimate · No documented buyer awards</small>}
                             </div>
                           ))}
                         </div>

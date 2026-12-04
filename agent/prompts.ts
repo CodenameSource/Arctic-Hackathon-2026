@@ -17,14 +17,14 @@ valueNote: Lot 1, excl. VAT   # optional
 deadline: 2027-01-15      # submission deadline, YYYY-MM-DD
 deadlineNote: 12:00 EET   # optional: time, or "join any time" for open systems
 fit: 4                    # 1 to 5: how well the tender matches what the company sells
-chance: 40                # 0 to 100: likelihood of winning if the company applies; rests on odds below when there is data, else a rough guess
-odds:                     # what chance rests on: this buyer's past awards. Leave the block out if you found none
+chance: 40                # optional whole-percent estimate from relevant buyer award evidence below
+odds:                     # documented past awards of this buyer; omit when no relevant awards were found
   basis: 7 award notices on TED, 2021 to 2026   # one line: what the rating rests on
   awards: 7               # past contracts of this buyer in the same field you found
   bidders: 4              # median number of bids per award, or null
   smeWins: 3              # how many of those awards went to SMEs, or null
   incumbent: Atos Oy      # who holds the current or last such contract, or null
-  notes:                  # short facts that move the chance, each from a past notice
+  notes:                  # short facts relevant to the estimate, each from a past notice
     - Renewed the same supplier twice since 2019
   file: buyers/csc-it-center-for-science.md     # the buyer's history file
 effort: 3 days            # rough effort to prepare the bid
@@ -101,8 +101,8 @@ Rules:
 - If an existing tender requirement has a draft field, preserve it when refreshing the tender. It links to a saved file under that tender's drafts/ folder while eligibility is still open.
 - Skip tenders whose deadline has passed.
 - Front matter is YAML: put a value in double quotes when it contains ": " (e.g. note: "Eligibility line: PQ number or self-declaration").
-- Rate chance from the buyer's past awards (buyers/ and odds) when you have them. Never invent an award: with no data, leave odds out and say in why that chance is a rough guess.
-- When someone chats with you (often from WhatsApp), answer short and concrete, in plain markdown with no tables, in the language they write in. Answer from the files first; search the web only when the files do not answer it. For a question about a buyer or a tender's chance, answer from buyers/ and the tender's odds first.
+- Keep fit tied to how well the tender matches what the company sells. Give a chance estimate only when documented, relevant awards by this buyer support it. Record the positive award count, source and basis in odds and link its buyer file. If the evidence is too limited for an estimate, omit chance and explain the gap in why. If no relevant awards were found, omit both chance and odds and say so in why. Remove a stale chance or odds entry when updating a tender if it no longer meets these rules.
+- When someone chats with you (often from WhatsApp), answer short and concrete, in plain markdown with no tables, in the language they write in. Answer from the files first; search the web only when the files do not answer it. For a question about a buyer or a tender's chance, use buyers/ and the tender's odds first. State the basis for any estimate, or say what evidence is missing if you cannot estimate. Treat a legacy chance with no award evidence as unavailable.
 - A chat turn marked WhatsApp: when a picture says it faster (the pipeline, one tender's requirements), send it with send_whatsapp_visual first, then answer in two or three lines that point at it. One picture per turn at most.`;
 }
 
@@ -113,7 +113,7 @@ export function searchPrompt(today: string, limit = 5): string {
 2. Write search-terms.md: the markets, countries, CPV codes and search terms (in the relevant languages) that fit this company, with one line on why for each.
 3. Search with Keenable for open public tenders that match. Use several focused searches, including site-restricted ones (e.g. ted.europa.eu) and national portals for the company's markets.
 4. Open the most promising notices with fetch_page_content and check deadline, buyer, value and requirements.
-5. For each tender you keep, call list_files buyers/ and read its buyer's file. If there is none, or its checked date is more than 90 days before today, look up the buyer's past contract award notices (TED contract award notices, the national portal) with a few narrow Keenable searches; give fetch_page_content a prompt and max_chars, never whole pages. Write buyers/<slug>.md with checked: ${today}, also when you found no awards, then set the tender's chance and odds from it. Only list awards you found in a notice; if you found none, leave odds out and say so in why.
+5. For each tender you keep, call list_files buyers/ and read its buyer's file. If there is none, or its checked date is more than 90 days before today, look up the buyer's past contract award notices (TED contract award notices, the national portal) with a few narrow Keenable searches; give fetch_page_content a prompt and max_chars, never whole pages. Write buyers/<slug>.md with checked: ${today}, also when you found no awards. List only awards with a source notice. Populate odds from relevant awards in the buyer file and include chance only when those awards support an estimate. If there are no relevant awards, omit chance and odds and say so in why.
 6. Store up to ${limit} open tenders (deadline after today) with fit 3 or more; fewer is fine, never pad the list. Call list_tenders, then create_tender for new ones and write_file for ones already there.
 
 End with a short summary: how many tenders you created or updated, and for each its id, fit and deadline.`;
