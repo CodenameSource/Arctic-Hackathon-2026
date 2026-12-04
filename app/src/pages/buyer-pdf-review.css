@@ -1,0 +1,29 @@
+.cf-buyer-pdf .cf-buyer-page { font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; }
+.cf-buyer-pdf .cf-buyer-page-label { color: var(--g3); font-family: var(--ds-mono); font-size: 11px; letter-spacing: .08em; margin: 0 0 18px; text-transform: uppercase; }
+.cf-buyer-pdf .cf-buyer-page h3 { margin: 26px 0 8px; font-size: 17px; font-weight: 600; line-height: 1.35; }
+.cf-buyer-pdf .cf-buyer-page h3:first-of-type { margin-top: 12px; }
+.cf-buyer-pdf .cf-buyer-field + h3, .cf-buyer-pdf .cf-buyer-date + h3 { margin-top: 26px; }
+.cf-buyer-pdf .cf-buyer-paragraph { max-width: 66ch; margin: 0 0 10px; }
+.cf-buyer-pdf .cf-buyer-field { align-items: baseline; margin-bottom: 14px; }
+.cf-buyer-pdf .cf-buyer-field input { min-width: 0; }
+.cf-buyer-pdf .cf-buyer-date { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; width: min(100%, 300px); border: 0; margin: 8px 0 20px; padding: 0; }
+.cf-buyer-pdf .cf-buyer-date label { display: block; font-size: 13px; white-space: nowrap; }
+.cf-buyer-pdf .cf-buyer-date input { min-width: 0; }
+.cf-buyer-pdf .cf-buyer-footer { margin-top: 22px; padding-top: 10px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px 16px; border-top: 1px solid var(--rule); font-size: 11px; color: var(--g3); }
+.cf-buyer-pdf .cf-buyer-empty-margin { grid-column: 2; }
+@container ct-form (max-width: 900px) {
+  .cf-buyer-pdf .cf-buyer-empty-margin { display: none; }
+  .cf-buyer-pdf .cf-buyer-page + .cf-buyer-empty-margin + .cf-buyer-page { margin-top: 12px; }
+  .cf-buyer-pdf .cf-buyer-date { margin-top: 12px; }
+}
+.cf-buyer-pdf .cf-buyer-choices { display: flex; flex-wrap: wrap; gap: 6px 24px; padding: 0; margin: 0 0 14px; font-size: 13px; color: var(--g3); list-style: none; }
+.cf-buyer-pdf .cf-buyer-compact-label { display: none; }
+@container ct-form (min-width: 901px) {
+  .cf-buyer-pdf .cf-buyer-date { margin-inline-start: 216px; width: min(300px, calc(100% - 216px)); }
+}
+@container ct-form (max-width: 520px) {
+  .cf-buyer-pdf .cf-buyer-wide-label { display: none; }
+  .cf-buyer-pdf .cf-buyer-compact-label { display: inline; }
+  .cf-buyer-pdf .src .td-label { font-size: 9px; }
+}
+.cf-buyer-pdf .bar { background-color: #fff; }

@@ -169,6 +169,7 @@ try {
   page.once("dialog", (dialog) => dialog.accept());
   await back.click();
   assert.ok(page.url().endsWith("/tenders/chemnitz"));
+  await exclusion.getByRole("link", { name: "Review form" }).waitFor();
   assert.equal(await exclusion.getByRole("link", { name: "Review form" }).count(), 1);
   assert.equal(await exclusion.getByRole("button").count(), 0, "One action on the official requirement row");
   const previous = page.locator("details").filter({ has: page.getByText("Previous drafts", { exact: true }) });

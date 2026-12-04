@@ -1,9 +1,10 @@
 import { OPS, Util, type PDFPageProxy } from "../../../agent/node_modules/pdfjs-dist"
 
 type Box = { x: number; y: number; right: number; bottom: number }
-type Line = { text: string; x: number; y: number; right: number }
-export type ReviewRow = { text: string; id?: string; heading?: boolean; originalControl?: boolean }
-export type ReviewPage = { number: number; rows: ReviewRow[] }
+type Line = { text: string; x: number; y: number; right: number; height: number }
+export type ReviewDatePart = { id: string; label: string; maxLength: number }
+export type ReviewRow = { text: string; id?: string; heading?: boolean; date?: ReviewDatePart[]; choices?: string[] }
+export type ReviewPage = { number: number; rows: ReviewRow[]; guidance: string[]; footer: string[] }
 
 // The buyer PDF is the only input. For flattened files, a field needs an
 // empty, fully bordered box and a nearby label. Ambiguous controls stay text.
@@ -14,7 +15,7 @@ export async function reviewPage(page: PDFPageProxy): Promise<ReviewPage> {
   for (const item of items) {
     if (!("str" in item) || !item.str.trim()) continue
     const [x, y] = view.convertToViewportPoint(item.transform[4], item.transform[5])
-    byLine.push({ text: item.str.trim(), x, y, right: x + item.width })
+    byLine.push({ text: item.str.trim(), x, y, right: x + item.width, height: item.height })
   }
   byLine.sort((a,b) => a.y - b.y || a.x-b.x)
   const lines: Line[] = []
@@ -80,7 +81,8 @@ export async function reviewPage(page: PDFPageProxy): Promise<ReviewPage> {
   }
   // Recognize only complete, spatially matched control labels. Leave anything
   // ambiguous untouched rather than inventing choices or dropping buyer text.
-  function groupedControl(i: number): {text: string; count: number} | undefined {
+  const draftId = (line: Line) => `p${page.pageNumber}-b-${[line.x,line.y,line.right].map(n=>Math.round(n*10)).join("-")}`
+  function groupedControl(i: number): {row: ReviewRow; count: number} | undefined {
     const trio = lines.slice(i, i + 3)
     const [label, caption, placeholder] = trio
     if (trio.length === 3 && !trio.some((_, j) => fields.has(i + j)) &&
@@ -88,7 +90,14 @@ export async function reviewPage(page: PDFPageProxy): Promise<ReviewPage> {
       caption.x >= label.x && caption.x - label.x <= 14 && Math.abs(placeholder.x - caption.x) <= 3 &&
       caption.y - label.y >= 10 && caption.y - label.y <= 40 &&
       placeholder.y - caption.y >= 10 && placeholder.y - caption.y <= 40)
-      return {text: label.text, count: 3}
+      return {row:{text:label.text,id:draftId(label)}, count:3}
+    const options = lines.slice(i,i+4)
+    if (options.length===4 && !options.some((_,j)=>fields.has(i+j)) &&
+      options.map(line=>line.text).join("|")==="Yes|No|Not|applicable" &&
+      options.slice(0,3).every((line,j)=>Math.abs(line.y-options[0].y)<2 && (!j || line.x-options[j-1].x>20)) &&
+      Math.abs(options[2].x-options[3].x)<3 && options[3].y-options[2].y>5 && options[3].y-options[2].y<17) {
+      return {row:{text:"",choices:["Yes","No","Not applicable"]},count:4}
+    }
     const date = lines.slice(i, i + 6)
     if (date.length !== 6 || date.some((_, j) => fields.has(i + j))) return
     const names = date.slice(0, 3), formats = date.slice(3)
@@ -98,28 +107,59 @@ export async function reviewPage(page: PDFPageProxy): Promise<ReviewPage> {
         Math.abs(formats[j].x - row.x) <= 3 && Math.abs(formats[j].y - formats[0].y) <= 2 &&
         formats[j].y - row.y >= 5 && formats[j].y - row.y <= 22) &&
       names[0].x < names[1].x && names[1].x < names[2].x)
-      return {text: names.map((row, j) => row.text + " " + formats[j].text).join(" · "), count: 6}
+      return {row:{text:"",date:names.map((row,j)=>({id:draftId(row),label:row.text+" "+formats[j].text,maxLength:j===2?4:2}))},count:6}
   }
+  // Move only an explicitly labelled source-right column. Do not invent
+  // guidance from body paragraphs, nor treat app instructions as buyer wording.
+  const noteIndices = new Set<number>()
+  const guidance: string[] = []
+  for (const [i,title] of lines.entries()) {
+    if (title.text !== "Guidance" || title.x < view.width*.56 || fields.has(i)) continue
+    const note: string[] = []
+    let end=title.y
+    for (let j=i+1;j<lines.length;j++) {
+      const line=lines[j]
+      if (line.y-end>23) break
+      if (Math.abs(line.x-title.x)>4 || line.y<=title.y || fields.has(j)) continue
+      noteIndices.add(j);note.push(line.text);end=line.y
+    }
+    if (note.length) {noteIndices.add(i);guidance.push(note.join(" "))}
+  }
+
+  const footerIndices = new Set<number>()
+  const footer: string[] = []
+  const pageNumber = lines.find(line=>line.y>view.height*.9 && /^\d+\/\d+$/.test(line.text))
+  if (pageNumber) lines.forEach((line,i)=>{
+    if (Math.abs(line.y-pageNumber.y)<2 && (line===pageNumber || line.text.startsWith("©"))) {
+      footerIndices.add(i);footer.push(line.text)
+    }
+  })
   const rows: ReviewRow[] = []
   let previous: Line | undefined
   for (let i=0;i<lines.length;i++) {
+    if (noteIndices.has(i)||footerIndices.has(i)) continue
     const group = groupedControl(i)
     if (group) {
-      rows.push({text:group.text,originalControl:true})
+      rows.push(group.row)
       i += group.count-1
       previous = undefined
       continue
     }
     const line=lines[i]
     const field = fields.get(i)
-    const heading = /^(?:\d{1,3}\.\s+\p{Lu}|(?:Part|Section|Abschnitt|Teil) [\dIVX]+(?:[.: —–-]|$))/u.test(line.text)
+    const heading = line.height>=17 || /^(?:\d{1,3}\.\s+\p{Lu}|(?:Part|Section|Abschnitt|Teil) [\dIVX]+(?:[.: —–-]|$))/u.test(line.text)
     const last = rows.at(-1)
-    // Rejoin a wrapped numbered heading, not nearby buyer guidance in another column.
-    if (!field && !heading && last?.heading && previous && Math.abs(line.x-previous.x)<4 &&
-        line.y-previous.y>4 && line.y-previous.y<17 && !/[.!?:]$/.test(last.text)) {
-      last.text += " " + line.text
-    } else rows.push({text:line.text, id:field ? `p${page.pageNumber}-${field}` : undefined, heading})
+    const sameTrack = previous && Math.abs(line.x-previous.x)<4 &&
+      Math.abs(line.height-previous.height)<=1.2 && line.y-previous.y>4 &&
+      line.y-previous.y<=Math.max(17, previous.height*1.35)
+    // Keep source paragraphs together when their lines share coordinates.
+    // Nearby labels, fields, right-column guidance and section starts stay distinct.
+    const wrap = sameTrack && last && !last.id && !last.date && !last.choices && !field &&
+      (!heading || last.heading && line.height>=17) && !/[.!?:]$/.test(last.text) &&
+      (last.heading || previous!.right-previous!.x>75 || /^\p{Ll}/u.test(line.text))
+    if (wrap) last.text += " " + line.text
+    else rows.push({text:line.text,id:field ? `p${page.pageNumber}-${field}` : undefined,heading})
     previous=line
   }
-  return {number:page.pageNumber,rows}
+  return {number:page.pageNumber,rows,guidance,footer}
 }
