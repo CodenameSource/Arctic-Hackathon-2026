@@ -18,7 +18,8 @@ import { useActivity } from "../activity"
 import { AgentNote } from "../components/AgentNote"
 import { appPath, isApproved, progress } from "../application"
 import { useStore } from "../store"
-import { counts, dateLong, deadline, go, isClosed, money, STATE } from "../tenders"
+import { counts, dateLong, deadline, go, isClosed, markMet, money, STATE } from "../tenders"
+import { ACCEPT, isDocumentReq, MAX_FILE, uploadDocument } from "../documents"
 
 const draftActions = new Set(["Fill it for me", "Draft it", "Prepare it"])
 
@@ -46,6 +47,8 @@ export default function TenderPage({ id, view, showPeople, formSection }: { id: 
   const [unavailable, setUnavailable] = useState<string[]>([])
   const [review, setReview] = useState<{ name: string; text: string } | null>(null)
   const reviewTrigger = useRef<HTMLButtonElement>(null)
+  const picker = useRef<HTMLInputElement>(null)
+  const uploadFor = useRef<Req | null>(null)
   const activity = useActivity()
   const reqRef = (r: Req) => `req:${id}:${r.name}`
   const asking = (r: Req) => activity.some((a) => a.ref === reqRef(r) && a.status === "working")
@@ -134,6 +137,29 @@ export default function TenderPage({ id, view, showPeople, formSection }: { id: 
       toast.error("Could not open the draft. Try again.")
     } finally { setBusy(null) }
   }
+  // The user vouches for the file: the requirement turns met at once, no agent run, so it needs no plan.
+  const attach = async (r: Req, f: File) => {
+    if (f.size > MAX_FILE) { toast.error(`${f.name}: files can be up to 20 MB.`); return }
+    setBusy(r.name)
+    try {
+      const { path } = await uploadDocument(f)
+      const md = await api<string>(filePath(file))
+      const next = markMet(md, r.name, `You uploaded ${f.name}.`, path)
+      if (!next) throw new Error(`${f.name} is in Documents, but the requirement could not be updated. Reload the page and try again.`)
+      await api(filePath(file), { method: "PUT", body: next, headers: { "content-type": "text/markdown" } })
+      await reload()
+      toast.success(`${r.name}: met`, { description: `${f.name} is in your documents.` })
+    } catch (e) {
+      toast.error(e instanceof Error && !(e instanceof TypeError) ? e.message : "Could not upload the file. Try again.")
+    } finally { setBusy(null) }
+  }
+  const pick = (r: Req) => { uploadFor.current = r; picker.current?.click() }
+  const agentButton = (r: Req, primary: boolean) => (
+    <Button className={primary ? "td-btn is-small is-go" : "td-btn is-small is-act"} disabled={busy !== null || asking(r)} aria-busy={asking(r)}
+      aria-label={r.action?.label ?? "Ask agent"} onClick={() => void act(r)}>
+      {asking(r) ? <Starburst /> : r.action?.label ?? "Ask agent"}
+    </Button>
+  )
   const submit = async () => {
     if (gate()) return
     let r
@@ -159,6 +185,11 @@ export default function TenderPage({ id, view, showPeople, formSection }: { id: 
 
       <section className="ap-section ap-tender-grid bm-tender-grid">
         <Win title={`requirements · ${c.met} / ${t.reqs.length} met`}>
+          <input ref={picker} type="file" accept={ACCEPT} hidden onChange={(e) => {
+            const f = e.target.files?.[0], r = uploadFor.current
+            e.target.value = ""
+            if (f && r) void attach(r, f)
+          }} />
           {ordered.length > 0 && <ul className="td-reqs ap-reqs">
             {ordered.map((r) => {
               const st = STATE[r.state]
@@ -183,14 +214,18 @@ export default function TenderPage({ id, view, showPeople, formSection }: { id: 
                         Review draft
                       </Button>
                     )
+                    : !closed && isDocumentReq(r) ? (
+                      <span className="flex items-center gap-2">
+                        <Button className="td-btn is-small is-go" disabled={busy !== null} aria-busy={busy === r.name}
+                          aria-label={`Upload: ${r.name}`} onClick={() => pick(r)}>
+                          {busy === r.name ? <Starburst /> : "Upload"}
+                        </Button>
+                        {agentButton(r, false)}
+                      </span>
+                    )
                     : !closed && canFindPartner(r)
                       ? <a className="bm-link bm-strong" href={partnersLink(t.id)}>Find a partner</a>
-                    : !closed ? (
-                      <Button className={r.action?.auto ? "td-btn is-small is-go" : "td-btn is-small is-act"} disabled={busy !== null || asking(r)} aria-busy={busy === r.name || asking(r)}
-                        aria-label={r.action?.label ?? "Ask agent"} onClick={() => void act(r)}>
-                        {busy === r.name || asking(r) ? <Starburst /> : r.action?.label ?? "Ask agent"}
-                      </Button>
-                    )
+                    : !closed ? agentButton(r, !!r.action?.auto)
                     : <span className="td-label" style={{ color: st.color }}>{st.label}</span>}
                 </li>
               )

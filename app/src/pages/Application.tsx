@@ -14,6 +14,7 @@ import { Md } from "../components/Md"
 import { isLive, type Run, runPath, useRun } from "../runs"
 import { useLive } from "../live"
 import { Activity } from "../components/Activity"
+import { ACCEPT } from "../documents"
 import { useStore } from "../store"
 import { dateLong, deadline } from "../tenders"
 
@@ -120,7 +121,6 @@ function Ask({ run, onSent }: { run: Run; onSent: () => void }) {
   )
 }
 
-const ACCEPT = ".pdf,.docx,.xlsx,.png,.jpg,.jpeg,.md,.txt"
 /** The documents kind when application.md doesn't give one. */
 const kindOf = (doc: AppDoc) => doc.kind ?? (/certif|iso|soc ?2|\bc5\b/i.test(doc.name) ? "certificate" : /annual|financial|accounts|balance/i.test(doc.name) ? "annual_report"
   : /regist|extract/i.test(doc.name) ? "register_extract" : /insur/i.test(doc.name) ? "insurance" : /reference/i.test(doc.name) ? "reference_letter" : "other")
