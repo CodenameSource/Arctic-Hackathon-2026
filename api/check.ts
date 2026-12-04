@@ -540,7 +540,8 @@ agentDown = true;
 assert.equal((await search()).state, "unreachable");
 agentDown = false;
 searchRuns.q1 = { id: "q1", org: otherOrg.id, job: "search", status: "done", ended: "2026-12-03T12:00:00.000Z", files: ["search-terms.md", "tenders/a/tender.md", "tenders/b/tender.md"] };
-assert.deepEqual(await search(), { state: "done", run: "q1", started_at: running.started_at, ended_at: "2026-12-03T12:00:00.000Z", found: 2 });
+assert.deepEqual(await search(), { state: "done", run: "q1", started_at: running.started_at, ended_at: "2026-12-03T12:00:00.000Z", found: 2,
+  again_at: new Date(Date.parse(running.started_at) + 86_400_000).toISOString() }, "one search a day: again_at a day after it started");
 searchRuns.q1 = { id: "q1", org: otherOrg.id, job: "search", status: "failed", files: [], errors: ["tools did not load (keenable: 429)"] };
 assert.deepEqual([(await search()).state, (await search()).error], ["failed", "tools did not load (keenable: 429)"]);
 delete searchRuns.q1; // the agent restarted: no tenders to show for the run, so it starts over
@@ -555,6 +556,8 @@ assert.equal((await until("running")).run, "q1", "handed over again");
 const searchAgain = () => call("POST", "/v1/search", { key: other });
 assert.equal((await searchAgain()).body.error.code, "search_running", "the last search is still running");
 searchRuns.q1 = { id: "q1", org: otherOrg.id, job: "search", status: "done", ended: "2026-12-03T12:00:00.000Z", files: [] };
+assert.equal((await searchAgain()).body.error.code, "search_cooldown", "one search a day");
+await db.update("orgs", `id=eq.${otherOrg.id}`, { search_started_at: new Date(Date.now() - 86_400_000 - 60_000).toISOString() }); // a day ago
 const restarted = await searchAgain();
 assert.equal(restarted.status, 202, JSON.stringify(restarted.body));
 assert.equal(restarted.body.search.state, "starting");
