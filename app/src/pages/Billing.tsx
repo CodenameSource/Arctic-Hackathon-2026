@@ -114,8 +114,8 @@ export function Plan() {
     try {
       const { portal_url } = await api<{ portal_url: string }>("/v1/billing/portal", { method: "POST" })
       window.location.assign(portal_url)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not open subscription management.")
+    } catch {
+      setError("Couldn’t open Creem. Try again.")
       setOpening(false)
     }
   }
@@ -132,17 +132,13 @@ export function Plan() {
       </div>
       <p className="td-muted !text-[14px]">Applications, help with requirements, your agent on WhatsApp. The first search is free.</p>
       <div className="flex items-center justify-between gap-4">
-        <span className="inline-flex items-center gap-2 text-[14px]" role="status"><Sq color={color} />{label}</span>
+        <span className="inline-flex items-center gap-2 text-[14px]" role="status"><Sq color={color} />{b.status === "scheduled_cancel" && end ? `Access ends ${end}` : label}</span>
         {!b.paid && b.checkout && <Button className="td-btn is-primary" onClick={() => setPaywall(true)}>{b.status === "none" ? "Subscribe" : "Renew"}</Button>}
       </div>
-      {b.status === "scheduled_cancel" && <small className="td-muted">
-        {end ? `Access until ${end}. Your subscription will not renew.` : "You keep access until your current period ends."}
-      </small>}
       {b.portal && <div className="grid justify-items-start gap-2">
         <Button className="td-btn is-small" onClick={() => void manage()} disabled={opening}>
           {opening ? "Opening CREEM…" : "Manage subscription"}
         </Button>
-        {(b.status === "active" || b.status === "trialing") && <small className="td-muted">Cancel renewal in CREEM. Access continues through your current period.</small>}
         {error && <small className="text-[#f25410]" role="alert">{error}</small>}
       </div>}
       {!b.checkout && <p className="td-muted !text-[13px]">Subscriptions aren't set up on this server yet (CREEM keys).</p>}
