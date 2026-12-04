@@ -25,6 +25,7 @@
 //   GET  /v1/stream (WebSocket)         the org agent's live events: steps, thinking, run status (api/live.ts)
 //   POST /v1/billing/checkout           a CREEM checkout link for the org's plan; POST /webhooks/creem sets orgs.plan_status
 //   POST /webhooks/keenable/{id}        a Keenable monitor's delivery: new pages for the org agent's triage (api/monitors.ts)
+//   GET  /v1/monitors                   the org's monitors: topics, the latest pages and what became of them, runs today
 //   GET  /v1/agent/runs/{runId}         one of the org's agent runs: status, files written, open question, progress log
 //   POST /v1/agent/runs/{runId}/answer {question, text}   answer the run's open question (login, 2FA code, confirm)
 //   POST /v1/login, /v1/session/refresh  browser login: magic link → Supabase access token as the bearer
@@ -560,6 +561,9 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     }));
     return [200, { tenders }];
   }
+
+  // Keenable Monitors: what the org's watch is doing, for Settings (api/monitors.ts)
+  if (p === "/v1/monitors" && m === "GET") return [200, await monitors.view(org.id, org.plan_status)];
 
   if (p === "/v1/keys" && m === "GET")
     return [200, { keys: await db.select("api_keys", `org_id=eq.${org.id}&revoked_at=is.null&select=id,prefix,created_at&order=created_at.desc`) }];

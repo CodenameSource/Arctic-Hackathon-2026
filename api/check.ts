@@ -648,6 +648,14 @@ assert.equal((await searchAgain()).body.error.code, "payment_required", "the fre
   assert.equal((await deliver(m1, found(notice))).status, 204);
   assert.equal((await deliver(m1, found(notice))).status, 204, "redelivered");
   assert.deepEqual(await hits(), [{ url: notice, state: "new", run: null }], "stored once");
+  // what Settings shows: the topics and the page, no secrets or Keenable ids; another org sees none of it
+  const shown = async (key = k) => (await call("GET", "/v1/monitors", { key })).body;
+  let v = await shown();
+  assert.deepEqual([v.state, v.topics.map((t: any) => [t.query, t.status]), v.runs], ["on", [[topics[0], "active"], [topics[1], "active"]], { today: 0, per_day: 3 }]);
+  assert.deepEqual(v.pages.map((p: any) => [p.url, p.state, p.topic, p.title]), [[notice, "waiting", topics[0], "Port software notice"]]);
+  assert.ok(!JSON.stringify(v).includes("whsec_") && !JSON.stringify(v).includes("mon_"), "no secrets or Keenable ids");
+  assert.deepEqual((await shown(other)).topics, []);
+  assert.equal((await call("GET", "/v1/monitors")).status, 401);
   assert.equal((await deliver(m1, found(notice), { sig: "v1,AAAA" })).status, 400, "wrong signature");
   assert.equal((await deliver({ ...m1, secret: mine[1].secret }, found(notice))).status, 400, "another monitor's secret");
   assert.equal((await deliver(m1, found(notice), { ts: Math.floor(Date.now() / 1000) - 600 })).status, 400, "too old");
@@ -666,6 +674,8 @@ assert.equal((await searchAgain()).body.error.code, "payment_required", "the fre
   await monitors.dispatch(org.id);
   assert.deepEqual(triaged, [{ org: org.id, job: "triage", pages: [{ url: notice, title: "Port software notice", summary: "A port tenders berth planning software." }] }]);
   assert.deepEqual(await hits(), [{ url: notice, state: "sent", run: "triage-1" }]);
+  v = await shown();
+  assert.deepEqual([v.pages[0].state, v.pages[0].run, v.runs.today], ["sent", "triage-1", 1]);
   await monitors.dispatch(org.id);
   assert.equal(triaged.length, 1, "nothing new: no run");
 
@@ -733,6 +743,7 @@ assert.equal((await searchAgain()).body.error.code, "payment_required", "the fre
   await monitors.dispatch(org.id);
   assert.equal(triaged.length, 2, "two runs today already");
   assert.equal((await hits()).find((h) => h.url === `${notice}-capped`)?.state, "new", "waits");
+  assert.equal((await shown()).pages.find((p: any) => p.url === `${notice}-capped`).state, "queued", "shown as queued for the daily limit");
   delete process.env.MONITOR_RUNS_PER_DAY; // 3
   await Promise.all([monitors.dispatch(org.id), monitors.dispatch(org.id)]);
   assert.equal(triaged.length, 3, "one run, not two");

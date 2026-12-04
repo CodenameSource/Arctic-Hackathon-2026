@@ -15,6 +15,9 @@ A search finds what is open today. Monitors watch the web for what gets publishe
 4. **Triage.** A minute after a page arrives (and on every pass), the org's new pages, up to 20 and the most important first, go to the org agent as one `triage` run (`POST /agent/runs {org, job: "triage", pages}`). One dispatch per org at a time, so a page never goes to two runs. The agent reads them, drops news and duplicates, and stores open tenders with fit 3 or more, checking buyers the same way a search does and keeping to the profile's country allowlist. For a tender with fit 4 or more it texts the user on WhatsApp (`send_whatsapp`, when the bridge is set).
 5. **Cost cap.** Each triage is a full agent run and may text the user, so an org gets at most `MONITOR_RUNS_PER_DAY` (default 3) in 24 hours. Pages over the cap stay `new` and go in the next run once the window allows, most important first.
 
+## In the app
+**Settings → monitors** (`app/src/components/Monitors.tsx`, from `GET /v1/monitors`) shows the org's watch: each topic and its state (watching, starting, paused, turning back on, stopping), the agent runs used out of the daily limit, and the last 30 pages found. Pages not yet checked are listed as waiting (or queued, when the daily limit is used up); checked pages are grouped by the agent's run, live while it works (polled, and on the live socket), then with its summary. A triage run in the Agent activity panel links here. The view carries no secrets and no Keenable ids.
+
 ## Feature flag
 `KEENABLE_MONITORS`, read by the API on every pass. **On by default.** `0` (or `off`, `false`) turns it off. It is also off while `KEENABLE_API_KEY` is unset, so a server without a key behaves as before.
 

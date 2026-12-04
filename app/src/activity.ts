@@ -71,6 +71,7 @@ const STATUS: Record<string, ActivityStatus> = { running: "working", waiting: "w
 const HREF: Record<string, (t: string) => string> = {
   apply: (t) => `#/tenders/${t}/application`, submit: (t) => `#/tenders/${t}/application`, research: (t) => `#/tenders/${t}?view=people`,
 }
+const NO_TENDER_HREF: Record<string, string> = { triage: "#/settings" } // the Monitors card shows what a triage run checked
 const BACKGROUND = new Set(["research", "search", "triage"])
 type Run = { status: string; summary?: string; errors?: string[] }
 
@@ -104,7 +105,7 @@ watchStatus((e: LiveEvent) => {
   if (old && old.status === status) return
   if (old && !isLive(old) && e.replay) return // the history repeats an older status: what we have is newer
   upsert(e.run, {
-    kind: "run", job: e.job, background: BACKGROUND.has(e.job), ...(e.tender ? { tender: e.tender, href: HREF[e.job]?.(e.tender) } : { href: "#/" }),
+    kind: "run", job: e.job, background: BACKGROUND.has(e.job), ...(e.tender ? { tender: e.tender, href: HREF[e.job]?.(e.tender) } : { href: NO_TENDER_HREF[e.job] ?? "#/" }),
     status, ...(old ? {} : { started: e.at }), ...(ended ? { ended: e.at } : {}),
     // A change seen live wants attention (not background work); a run first seen in the history doesn't.
     read: e.replay || BACKGROUND.has(e.job) ? (old?.read ?? true) : status === "working" && !!old?.read,

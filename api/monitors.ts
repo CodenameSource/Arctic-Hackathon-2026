@@ -193,6 +193,35 @@ function dispatchSoon(org: string) {
   }, timing.dispatchDelayMs).unref());
 }
 
+// ── what the app shows (GET /v1/monitors) ──
+/** The org's monitors as the app shows them: the topics and their state, the latest pages and what became of them,
+ *  and the triage runs used in the last 24 hours. No secrets or Keenable ids. */
+export async function view(org: string, planStatus: string | null | undefined) {
+  const since = new Date(Date.now() - DAY).toISOString();
+  const [rows, hits, sent, terms] = await Promise.all([
+    db.select("monitors", `org_id=eq.${org}&select=id,query,status,keenable_id,created_at&order=created_at`),
+    db.select("monitor_hits", `org_id=eq.${org}&select=monitor_id,url,title,importance,state,run,created_at,sent_at&order=created_at.desc&limit=30`),
+    db.select("monitor_hits", `org_id=eq.${org}&state=eq.sent&sent_at=gte.${since}&select=run`),
+    db.readFile(org, "search-terms.md"),
+  ]);
+  const want = monitorQueries(terms ?? ""), runsToday = new Set(sent.map((h) => h.run)).size, perDay = runsPerDay();
+  const topics = [
+    ...rows.map((r) => ({ query: r.query as string, since: r.created_at as string,
+      status: !want.includes(r.query) ? "stopping" : !r.keenable_id ? "starting" : r.status as string })),
+    ...want.filter((q) => !rows.some((r) => r.query === q)).map((query) => ({ query, since: null, status: "starting" })),
+  ];
+  return {
+    state: !flag().on ? "off" : !paid.has(planStatus ?? "") ? "no_plan" : "on",
+    topics,
+    pages: hits.map((h) => ({
+      url: h.url, title: h.title, importance: h.importance, found_at: h.created_at, sent_at: h.sent_at, run: h.run,
+      topic: rows.find((r) => r.id === h.monitor_id)?.query ?? null,
+      state: h.state === "new" ? (runsToday >= perDay ? "queued" : "waiting") : h.state,
+    })),
+    runs: { today: runsToday, per_day: perDay },
+  };
+}
+
 // ── the loop ──
 let paid = new Set<string>(), busy = false, timer: NodeJS.Timeout | undefined;
 
