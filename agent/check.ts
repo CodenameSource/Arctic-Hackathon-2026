@@ -11,6 +11,7 @@ import { cleanPath, fileApi } from "./files.ts";
 import { ALLOWED_TOOLS, PORTAL_TOOLS, checkOrg, forgetNeedsAuth, options } from "./runtime.ts";
 import { Submit, YES } from "./submit.ts";
 import type { RunView } from "./submit.ts";
+import { checkSubmission, prepareSubmission, submissionFiles } from "./submission-readiness.ts";
 import { badFrontMatter, frontMatter, readOnly, withId } from "./tools.ts";
 import { BUYER_FORMAT, SUBMISSION_FORMAT, TENDER_FORMAT, applyPrompt, searchPrompt, submitPrompt, systemPrompt } from "./prompts.ts";
 import { buyerMapSchema, hasNamedBuyerContact, withBuyerEvidence } from "./buyer-map.ts";
@@ -127,27 +128,34 @@ assert.match(badFrontMatter("---\nsteps:\n  - Register\n  - Upload in this order
 assert.equal(badFrontMatter("---\nsteps:\n  - Register\n  - \"Upload in this order: a, b\"\n---\n"), null);
 
 // prompts: the submit job logs in by asking, confirms before the final click, reports in every outcome
-const sp = submitPrompt("2026-12-03", "t1");
-for (const s of ["tenders/t1/application.md", "tenders/t1/deal.json", "kind login", "secret true", "type_secret", "kind confirm", "kind yesno", "provided", "final: true", "Never invent", "tenders/t1/submission.md", "In every outcome"]) assert.ok(sp.includes(s), s);
+const sp = submitPrompt("2026-12-03", "t1", { portal: "http://127.0.0.1:8795", uploads: [] });
+for (const s of ["tenders/t1/application.md", "tenders/t1/deal.json", "kind login", "secret true", "type_secret", "kind confirm", "provided", "final: true", "Never invent", "tenders/t1/submission.md", "In every outcome"]) assert.ok(sp.includes(s), s);
 assert.match(SUBMISSION_FORMAT, /\nstatus: submitted .*\nreference: .*\nsubmitted_at: .*\nportal: /);
 assert.ok(!/\u2014/.test(sp), "no em dash");
 
 // file API client against a stub: headers, encoding, tender creation
 const seen: string[] = [];
 const store = new Map<string, string>();
-let listDown = false; // the file API's list fails: a run then ends before the agent starts
+const revisions = new Map<string, string>();
+let beforeExecution: (() => void) | undefined;
+let listDown = false;
 const stub = createServer(async (req, res) => {
   let body = "";
   for await (const c of req) body += c;
   seen.push(`${req.method} ${req.url} ${req.headers["x-org-id"]} ${req.headers.authorization}`);
   const path = decodeURIComponent(req.url!.replace(/^\/files\/?/, "").split("?")[0]);
-  if (listDown && req.url!.startsWith("/files?")) return res.writeHead(503).end("down");
   if (req.method === "POST" && req.url === "/tenders") return res.end(JSON.stringify({ id: "t9", path: "tenders/t9/tender.md" }));
   if (req.method === "PUT") return store.set(path, body), res.writeHead(204).end();
-  if (req.method === "GET" && req.url!.startsWith("/files?")) return res.end(JSON.stringify([...store.keys()].map((p) => ({ path: p }))));
+  if (req.method === "GET" && /^\/files(?:\?|$)/.test(req.url!)) {
+    if (listDown) return res.writeHead(503).end("down");
+    const prefix = new URL(req.url!, "http://localhost").searchParams.get("prefix") ?? "";
+    if (!prefix) beforeExecution?.();
+    return res.end(JSON.stringify([...store.keys()].filter((p) => p.startsWith(prefix)).map((path) => ({ path, updated: revisions.get(path) }))));
+  }
   if (req.method === "GET" && store.has(path)) return res.end(store.get(path));
   res.writeHead(404).end("nope");
-}).listen(0);
+}).listen(0, "127.0.0.1");
+await once(stub, "listening");
 const base = `http://127.0.0.1:${(stub.address() as AddressInfo).port}`;
 const files = fileApi(uuid, base, "k");
 await files.write("tenders/a b/tender.md", "x");
@@ -176,29 +184,71 @@ assert.deepEqual(await post({ org: uuid, job: "apply", tender: "t9" }), [404, `u
 await files.write("profile.md", "# Example Oy");
 assert.deepEqual(await post({ org: uuid, job: "apply", tender: "nope" }), [404, "unknown tender nope"]);
 
-// submit runs: a tender whose application the user approved (deal.json approved_at) and application.md, else 409
+// The submit endpoint rejects incomplete applications before creating a run.
 assert.deepEqual(await post({ org: uuid, job: "submit" }), [400, "tender: required for a tender job"]);
 assert.deepEqual(await post({ org: uuid, job: "research" }), [400, "tender: required for a tender job"]);
 assert.deepEqual(await post({ org: uuid, job: "research", tender: "missing" }), [404, "unknown tender missing"]);
-assert.deepEqual(await post({ org: uuid, job: "submit", tender: "t9" }), [409, "tender t9: the application is not approved (deal.json has no approved_at)"]);
-await files.write("tenders/t9/deal.json", JSON.stringify({ stage: "preparing", approved: [{ file: "drafts/cover-letter.md", at: "2026-12-03T10:00:00Z" }] }));
-assert.equal((await post({ org: uuid, job: "submit", tender: "t9" }))[0], 409);
-await files.write("tenders/t9/deal.json", JSON.stringify({ stage: "preparing", approved_at: "2026-12-03T10:00:00Z" }));
-assert.deepEqual(await post({ org: uuid, job: "submit", tender: "t9" }), [409, "tender t9: no application.md"]);
-// Both there: the run starts. The file API's list is down, so it fails before the agent (no Claude call) and still leaves a submission.md.
-await files.write("tenders/t9/application.md", "---\nmethod: portal\nwhere: https://portal.example/t9\n---\n");
-listDown = true;
-const started = await app.request("/agent/runs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ org: uuid, job: "submit", tender: "t9" }) });
+const requestSubmit = { org: uuid, job: "submit", tender: "t9" };
+const dealPath = "tenders/t9/deal.json", appPath = "tenders/t9/application.md";
+const draft = "tenders/t9/drafts/cover-letter.md", tax = "documents/demo/tax-clearance.txt";
+const revision = "2026-12-03T10:00:00.123456Z", nextRevision = "2026-12-03T10:00:00.123457Z";
+const approvedAt = "2026-12-03T10:01:00Z";
+const setDeal = (provided: unknown[] = [], draftRevision: string | null = revision) => files.write(dealPath, JSON.stringify({
+  stage: "preparing", approved_at: approvedAt, approved: [{ file: "drafts/cover-letter.md", at: approvedAt, revision: draftRevision }], provided,
+}));
+const checklist = (url: string, method = "portal") => `---
+method: ${method}
+where: ${url}
+docs:
+  - name: Cover letter
+    state: drafted
+    file: drafts/cover-letter.md
+  - name: Tax clearance certificate
+    state: needs-you
+  - name: Insurance evidence
+    state: needs-you
+    needed: on-request
+---
+`;
+assert.deepEqual(await post(requestSubmit), [409, "Approve the application first."]);
+await setDeal();
+assert.deepEqual(await post(requestSubmit), [409, "The application is missing or its document checklist could not be read."]);
+await files.write(appPath, checklist("http://127.0.0.1:8795/t9"));
+await files.write(draft, "Dear buyer");
+revisions.set(draft, revision);
+assert.deepEqual(await post(requestSubmit), [409, "Upload the required document: Tax clearance certificate."]);
+await setDeal([{ name: "Tax clearance certificate" }]);
+assert.deepEqual(await post(requestSubmit), [409, "You chose to send Tax clearance certificate yourself. Upload it for the agent or submit the bid yourself."]);
+await setDeal([{ name: "Tax clearance certificate", file: tax }]);
+assert.deepEqual(await post(requestSubmit), [409, "Upload the required document: Tax clearance certificate."]);
+await files.write(tax, "Fixture tax clearance");
+revisions.set(tax, revision);
+await setDeal([{ name: "Tax clearance certificate", file: tax }], null);
+assert.deepEqual(await post(requestSubmit), [409, "Review and approve the current draft: Cover letter."]);
+await setDeal([{ name: "Tax clearance certificate", file: tax }]);
+revisions.set(draft, nextRevision);
+assert.deepEqual(await post(requestSubmit), [409, "Review and approve the current draft: Cover letter."]);
+store.delete(draft);
+assert.deepEqual(await post(requestSubmit), [409, "Missing draft: Cover letter."]);
+await files.write(draft, "Dear buyer");
+revisions.set(draft, revision);
+await files.write(appPath, checklist("bids@example.test", "email"));
+assert.deepEqual(await post(requestSubmit), [409, "Use the guided submission steps for this application."]);
+await files.write(appPath, checklist("http://127.0.0.1:8795/t9"));
+// The missing on-request doc allows a run. A draft rewrite after admission stops execution before Claude.
+beforeExecution = () => revisions.set(draft, nextRevision);
+const started = await app.request("/agent/runs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(requestSubmit) });
 assert.equal(started.status, 202);
 const runId = (await started.json()).id;
 const answerTo = async (id: string, body: object) => (await app.request(`/agent/runs/${id}/answer`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).status;
 assert.equal(await answerTo("nope", { question: "q", text: "x" }), 404);
 assert.equal(await answerTo(runId, { question: "not-the-open-one", text: "x" }), 409);
 assert.equal(await answerTo(runId, { question: "q", text: "x".repeat(2001) }), 400);
-for (let i = 0; getRun(runId)!.status === "running" && i < 100; i++) await sleep(10);
-listDown = false;
+for (let i = 0; !getRun(runId)!.ended && i < 100; i++) await sleep(10);
+beforeExecution = undefined;
 assert.equal(getRun(runId)!.status, "failed");
-assert.match(store.get("tenders/t9/submission.md")!, /^---\nstatus: failed\nreference: null\nsubmitted_at: null\nportal: https:\/\/portal\.example\/t9\n---\nThe agent stopped/);
+assert.match(store.get("tenders/t9/submission.md")!, /Review and approve the current draft: Cover letter/);
+revisions.set(draft, revision);
 
 // runs survive a restart (runs.json): a cut-off search starts again under its id, apply and submit runs fail, old runs go.
 // The file API's list is still down, so the restarted search ends before the agent (no Claude call).
@@ -280,15 +330,21 @@ assert.deepEqual([slow.failure, abort.signal.aborted], ["no answer", true]);
     res.end(`<title>Portal</title><form method="post" action="/send" enctype="multipart/form-data">
       <label>User <input name="user"></label><label>Password <input name="pass" type="password"></label>
       <label>Lot <select name="lot"><option>1</option><option>2</option></select></label>
-      <label>Cover letter <input name="doc" type="file"></label><button>Send bid</button></form>`);
+      <label>Cover letter <input name="doc" type="file"></label><label>Tax clearance <input name="tax" type="file"></label><button>Send bid</button></form>`);
   }).listen(0, "127.0.0.1");
   await once(site, "listening");
   const v: RunView = { status: "running" };
-  const s = new Submit(v, files, "t9", new AbortController());
+  const url = `http://127.0.0.1:${(site.address() as AddressInfo).port}/`;
+  await files.write(appPath, checklist(url));
+  const plan = await prepareSubmission("t9", submissionFiles(files));
+  assert.deepEqual(plan.uploads.map((file) => file.path), [draft, tax]);
+  const s = new Submit(v, files, "t9", new AbortController(), undefined, {
+    plan, recheck: () => checkSubmission("t9", submissionFiles(files), plan),
+  });
   const go = caller(s);
   const answerNext = (text: string) => setImmediate(() => s.answer(v.question!.id, text));
   try {
-    let page = await go("navigate", { url: `http://127.0.0.1:${(site.address() as AddressInfo).port}/` });
+    let page = await go("navigate", { url });
     if (page.error && /Executable doesn't exist|playwright-core install/.test(page.text)) console.log("skipped the browser check: no Chromium (npx playwright-core install --only-shell chromium)");
     else {
       assert.ok(!page.error, page.text);
@@ -301,19 +357,33 @@ assert.deepEqual([slow.failure, abort.signal.aborted], ["no answer", true]);
       const snap = (await go("snapshot", {})).text;
       assert.ok(snap.includes(`[${handle}]`) && !leaks(snap), "the snapshot shows the handle, not the value");
       assert.equal((await go("select", { ref: ref("combobox", "Lot"), values: ["2"] })).error, false);
-      await files.write("tenders/t9/drafts/cover-letter.md", "Dear buyer");
-      assert.equal((await go("upload", { ref: ref("button", "Cover letter"), files: ["tenders/t9/drafts/cover-letter.md"] })).error, false);
+      assert.match((await go("upload", { ref: ref("button", "Cover letter"), files: ["tenders/t9/tender.md"] })).text, /not in the approved submission/);
+      assert.equal((await go("upload", { ref: ref("button", "Cover letter"), files: [draft] })).error, false);
       // a second upload in the same run (the e2e run failed here with EEXIST on the temp folder)
-      assert.equal((await go("upload", { ref: ref("button", "Cover letter"), files: ["tenders/t9/drafts/cover-letter.md"] })).error, false);
+      assert.equal((await go("upload", { ref: ref("button", "Cover letter"), files: [draft] })).error, false);
       assert.match((await go("click", { ref: ref("button", "Send bid"), final: true })).text, /^refused/);
+      answerNext("yes");
+      await go("ask_user", { text: "Send?", kind: "confirm" });
+      assert.match((await go("click", { ref: ref("button", "Send bid"), final: true })).text, /have not all been attached/);
+      assert.equal((await go("upload", { ref: ref("button", "Tax clearance"), files: [tax] })).error, false);
+      answerNext("no");
+      await go("ask_user", { text: "Send?", kind: "confirm" });
+      assert.match((await go("click", { ref: ref("button", "Send bid"), final: true })).text, /^refused/);
+      answerNext("yes");
+      await go("ask_user", { text: "Send?", kind: "confirm" });
+      revisions.set(draft, nextRevision);
+      assert.match((await go("click", { ref: ref("button", "Send bid"), final: true })).text, /Review and approve the current draft/);
+      assert.equal(got.length, 0);
+      revisions.set(draft, revision);
       answerNext("yes");
       assert.match((await go("ask_user", { text: "Send?", kind: "confirm" })).text, /^yes/);
       page = await go("click", { ref: ref("button", "Send bid"), final: true });
       assert.match(page.text, /Reference ABC-123/);
-      assert.ok(got[0].includes(`name="pass"\r\n\r\n${SECRET}\r\n`) && got[0].includes("alice") && got[0].includes('filename="cover-letter.md"') && got[0].includes("Dear buyer"));
+      assert.ok(got[0].includes(`name="pass"\r\n\r\n${SECRET}\r\n`) && got[0].includes("alice") && got[0].includes('filename="cover-letter.md"') && got[0].includes("Dear buyer") && got[0].includes("Fixture tax clearance"));
       assert.match((await go("click", { ref: "e1", final: true })).text, /^refused/, "one yes, one final click");
       assert.equal((await go("screenshot", { name: "receipt" })).text, "saved tenders/t9/submission/receipt.png");
       assert.ok(store.has("tenders/t9/submission/receipt.png"));
+      console.log("mock portal accepted the approved draft and required certificate after a final yes");
     }
   } finally {
     await s.close();
