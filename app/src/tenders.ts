@@ -102,11 +102,11 @@ export const isClosed = (t: Tender) => daysLeft(t) < 0
 export const counts = (t: Tender) => t.reqs.reduce((a, r) => ({ ...a, [r.state]: a[r.state] + 1 }), { met: 0, likely: 0, hard: 0, unknown: 0 } as Record<ReqState, number>)
 
 export const STATE: Record<ReqState, { label: string; color: string; glyph: string }> = {
-  met: { label: "Met", color: "#000114", glyph: "✓" }, likely: { label: "To confirm", color: "#ffab80", glyph: "?" }, hard: { label: "Missing", color: "#f25410", glyph: "!" },
+  met: { label: "Met", color: "#000114", glyph: "✓" }, likely: { label: "To confirm", color: "#d7d8db", glyph: "?" }, hard: { label: "Missing", color: "#f25410", glyph: "!" },
   unknown: { label: "Unknown", color: "#a1a1a1", glyph: "–" },
 }
 export const STAGES: { id: Stage; name: string; color: string }[] = [
-  { id: "preparing", name: "Preparing", color: "#f25410" }, { id: "submitted", name: "Submitted", color: "#4d4d4d" },
+  { id: "preparing", name: "Preparing", color: "#000114" }, { id: "submitted", name: "Submitted", color: "#4d4d4d" },
   { id: "won", name: "Won", color: "#000114" }, { id: "lost", name: "Lost", color: "#a1a1a1" },
 ]
 

@@ -46,12 +46,18 @@ export function validSignature(raw: Buffer, header: string | undefined, secret: 
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
+const messages = (body: any): any[] =>
+  (body?.entry ?? []).flatMap((e: any) => (e?.changes ?? []).flatMap((c: any) => c?.value?.messages ?? [])).filter((m: any) => m?.id && m.from);
+
+/** What the user wrote: a text, or the title of a button they tapped. */
 export function textMessages(body: any): Inbound[] {
   const out: Inbound[] = [];
-  for (const entry of body?.entry ?? [])
-    for (const change of entry?.changes ?? [])
-      for (const m of change?.value?.messages ?? [])
-        if (m?.type === "text" && m.id && m.from && m.text?.body?.trim()) out.push({ id: m.id, from: m.from, text: m.text.body });
+  for (const m of messages(body)) {
+    const text = m.type === "text" ? m.text?.body
+      : m.type === "interactive" ? m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title
+      : m.type === "button" ? m.button?.text : undefined;
+    if (typeof text === "string" && text.trim()) out.push({ id: m.id, from: m.from, text });
+  }
   return out;
 }
 
@@ -166,18 +172,43 @@ export async function notify(org: string, text: string): Promise<[number, string
 
 const sameSecret = (a: string, b: string) => !!b && createHash("sha256").update(a).digest().equals(createHash("sha256").update(b).digest());
 
-async function ask(org: string, msg: Inbound): Promise<string> {
+/**
+ * The agent's reply. Contract for #8: POST { org, session, text } → { reply }; session = sender phone, so each person
+ * keeps a thread. We ask for NDJSON: one line per step the agent takes ({kind: "step", text}), `onStep` gets each, then
+ * {reply} or {error}. An agent that answers plain JSON works too.
+ */
+export async function ask(org: string, msg: Inbound, onStep: (step: string) => void = () => {}): Promise<string> {
   if (!AGENT_URL) return `(echo, agent not connected) ${org}: ${msg.text}`;
-  // Contract for #8: POST { org, session, text } → { reply }. session = sender phone, so each person keeps a thread.
   const res = await fetch(AGENT_URL, {
     method: "POST",
-    headers: { "content-type": "application/json", ...(env.AGENT_API_KEY ? { authorization: `Bearer ${env.AGENT_API_KEY}` } : {}) },
+    headers: { "content-type": "application/json", accept: "application/x-ndjson", ...(env.AGENT_API_KEY ? { authorization: `Bearer ${env.AGENT_API_KEY}` } : {}) },
     body: JSON.stringify({ org, session: msg.from, text: msg.text }),
     signal: AbortSignal.timeout(5 * 60_000),
   });
   if (!res.ok) throw new Error(`agent ${res.status}`);
-  return (await res.json()).reply ?? "";
+  if (!res.headers.get("content-type")?.includes("ndjson") || !res.body) return (await res.json()).reply ?? "";
+  const decoder = new TextDecoder();
+  let buf = "";
+  for await (const chunk of res.body) {
+    buf += decoder.decode(chunk, { stream: true });
+    for (let nl = buf.indexOf("\n"); nl >= 0; nl = buf.indexOf("\n")) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (!line) continue;
+      let o: { kind?: string; text?: string; reply?: string; error?: string };
+      try { o = JSON.parse(line); } catch { continue; }
+      if (typeof o.reply === "string") return o.reply;
+      if (o.error) throw new Error(`agent: ${o.error}`);
+      if (o.kind === "step" && o.text) onStep(o.text);
+    }
+  }
+  throw new Error("agent: no reply");
 }
+
+// A long turn (a web search, a draft) takes minutes. WhatsApp's typing dots last ~25 s, so we renew them; and once, after
+// PROGRESS_SECONDS, a short note of what the agent is doing, so the user knows it is working and on what.
+const TYPING_MS = 20_000;
+const PROGRESS_MS = Number(env.WHATSAPP_PROGRESS_SECONDS ?? 25) * 1000;
 
 const seen = new Set<string>(); // Meta redelivers; ponytail: in-memory, lost on restart
 
@@ -199,15 +230,21 @@ export async function decline(msg: Omit<Inbound, "text">): Promise<void> {
 async function handle(msg: Inbound): Promise<void> {
   if (!fresh(msg.id)) return;
   const to = msg.from;
-  await graph({ status: "read", message_id: msg.id, typing_indicator: { type: "text" } }).catch(() => {});
-  let reply: string;
+  const typing = () => graph({ status: "read", message_id: msg.id, typing_indicator: { type: "text" } }).catch(() => {});
+  await typing();
+  let reply: string, step = "";
+  const renew = setInterval(typing, TYPING_MS);
+  const note = PROGRESS_MS > 0 ? setTimeout(() => {
+    if (step) void graph({ to, type: "text", text: { body: `_${step.length > 200 ? step.slice(0, 200) + "…" : step}…_`, preview_url: false } }).then(typing).catch(() => {});
+  }, PROGRESS_MS) : undefined;
   try {
     const who = await resolve(msg);
     if ("reply" in who) console.log("not linked or bad link", to); // phone shown so an operator can add it to WHATSAPP_ORGS
     reply = "reply" in who ? who.reply
       : who.linked ? `WhatsApp is connected to ${who.name}. Ask me anything about your tenders.`
-      : await ask(who.org, msg);
+      : await ask(who.org, msg, (s) => { step = s; });
   } catch (e) { console.error(e); reply = "Sorry, the agent didn't answer. Try again in a minute."; }
+  finally { clearInterval(renew); clearTimeout(note); }
   for (const body of toWhatsApp(reply || "Done.")) await graph({ to, type: "text", text: { body, preview_url: false } });
 }
 

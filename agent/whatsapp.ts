@@ -19,6 +19,13 @@ async function post(url: string, key: string, body: object) {
   }
 }
 
+/** A text from the platform itself (a run finished, a run waits for the user), not the model. Best effort: no phone linked,
+ *  no message from the user in 24 h or over the bridge's hourly limit, and it is not sent. Needs WHATSAPP_URL. */
+export async function textUser(org: string, text: string, base = process.env.WHATSAPP_URL ?? "", key = process.env.INTERNAL_API_KEY ?? ""): Promise<boolean> {
+  if (!base) return false;
+  return !(await post(`${base}/send`, key, { org, text })).isError;
+}
+
 export function whatsappTools(org: string, base = process.env.WHATSAPP_URL ?? "", key = process.env.INTERNAL_API_KEY ?? "") {
   return createSdkMcpServer({
     name: "whatsapp",

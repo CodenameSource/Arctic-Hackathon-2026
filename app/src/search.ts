@@ -13,7 +13,7 @@ export type AgentState = {
   empty: { title: string; text: string }
 }
 
-/** The app palette (#80): orange for what needs you or is under way, ink for done. */
+/** The app palette (design/README.md): orange only for what needs you, ink for work under way and done. */
 const ORANGE = "#f25410", INK = "#000114"
 
 export function agentState(me: Onboarding, tenders: number): AgentState {
@@ -35,11 +35,11 @@ export function agentState(me: Onboarding, tenders: number): AgentState {
     empty: { title: "Your first search failed", text: s.error ? `The agent stopped: ${s.error}` : "The agent stopped before it found anything." },
   }
   if (!s || s.state === "starting") return {
-    line: "Starting the search", color: ORANGE, working: true, ok: false,
+    line: "Starting the search", color: INK, working: true, ok: false,
     empty: { title: "Starting your first search", text: "Handing it to your agent. Matches show up here in a few minutes." },
   }
   if (s.state === "running") return {
-    line: "Searching for tenders", color: ORANGE, working: true, ok: false,
+    line: "Searching for tenders", color: INK, working: true, ok: false,
     empty: { title: "Searching for tenders", text: "The first search takes a few minutes. Matches show up here." },
   }
   return {

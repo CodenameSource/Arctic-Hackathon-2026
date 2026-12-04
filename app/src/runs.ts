@@ -1,6 +1,7 @@
 /* Org agent runs (GET /v1/agent/runs/{id}), polled while they run or wait for the user. */
 import { useCallback, useEffect, useRef, useState } from "react"
 import { api, ApiError } from "./api"
+import { useRunStatus } from "./live"
 
 /** An open question of a submit run. A `secret` answer (password, code) is never kept by the page. */
 export type Question = { id: string; text: string; kind: "login" | "code" | "yesno" | "confirm" | "info"; secret: boolean }
@@ -13,7 +14,7 @@ export type Lost = "gone" | "offline"
 export const isLive = (r: Run | null | undefined) => r?.status === "running" || r?.status === "waiting"
 export const runPath = (id: string) => `/v1/agent/runs/${encodeURIComponent(id)}`
 
-/** Polls every `every` ms while the run is live. Offline after it was live: tries again every 10 s. onEnd: when a run seen live ends. */
+/** Polls every `every` ms while the run is live, and at once when the live socket says its status changed. Offline after it was live: tries again every 10 s. onEnd: when a run seen live ends. */
 export function useRun(id: string | undefined, every: number, onEnd?: () => void) {
   const [state, setState] = useState<{ id: string; run: Run | null; lost: Lost | null }>()
   const [tick, setTick] = useState(0)
@@ -38,6 +39,7 @@ export function useRun(id: string | undefined, every: number, onEnd?: () => void
     return () => { stop = true; window.clearTimeout(timer) }
   }, [id, every, tick])
   const refresh = useCallback(() => setTick((t) => t + 1), [])
+  useRunStatus(id, refresh)
   const s = state?.id === id ? state : undefined
   return { run: s?.run ?? null, lost: s?.lost ?? null, refresh }
 }

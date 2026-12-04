@@ -17,8 +17,9 @@
 //   POST /v1/tenders/{id}/apply {contact?}   deal.json (stage preparing) + the org agent's apply job (#44)
 //   POST /v1/tenders/{id}/submit        once approved: the org agent's submit job, on the buyer's portal with a browser
 //   PATCH /v1/org {name?, website?}     rename the company; the email stays
-//   POST /v1/agent/chat {text}          a chat turn with the org agent (#22), for the app
+//   POST /v1/agent/chat {text, turn?}   a chat turn with the org agent (#22), for the app; `turn` (uuid) names its live events
 //   POST /v1/search                     search again with the current profile; the first search starts on its own
+//   GET  /v1/stream (WebSocket)         the org agent's live events: steps, thinking, run status (api/live.ts)
 //   POST /v1/billing/checkout           a CREEM checkout link for the org's plan; POST /webhooks/creem sets orgs.plan_status
 //   GET  /v1/agent/runs/{runId}         one of the org's agent runs: status, files written, open question, progress log
 //   POST /v1/agent/runs/{runId}/answer {question, text}   answer the run's open question (login, 2FA code, confirm)
@@ -32,6 +33,7 @@ import { SECTIONS, parse, revision, setSection, status } from "./onboarding.ts";
 import { buyerPortraitSchema, type BuyerPortrait, type StoredBuyerMap, type Outreach } from "../agent/buyer-map.ts";
 import { prepareSubmission, SubmissionBlocked } from "../agent/submission-readiness.ts";
 import * as db from "./db.ts";
+import { liveUpgrade } from "./live.ts";
 
 const env = process.env;
 const SETUP = join(import.meta.dirname, "..", "app", "public", "setup.md");
@@ -144,9 +146,11 @@ async function userOrg(token: string): Promise<Org> {
   return org;
 }
 
-async function auth(req: IncomingMessage): Promise<Org> {
-  const token = (req.headers.authorization ?? "").replace(/^Bearer /, "");
-  if (req.headers["x-org-id"] !== undefined) return internalOrg(token, String(req.headers["x-org-id"]));
+const auth = (req: IncomingMessage) => authToken((req.headers.authorization ?? "").replace(/^Bearer /, ""), req.headers["x-org-id"] as string | undefined);
+
+/** The caller's org from its bearer token: an API key, a browser session, or the internal key with X-Org-Id. */
+async function authToken(token: string, orgHeader?: string): Promise<Org> {
+  if (orgHeader !== undefined) return internalOrg(token, String(orgHeader));
   if (/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) return userOrg(token);
   if (!/^tnd_[\w-]{20,100}$/.test(token)) throw unauthorized();
   const [k] = await db.select("api_keys", `key_hash=eq.${sha(token)}&revoked_at=is.null&select=org:orgs(*)`);
@@ -503,12 +507,14 @@ export async function route(req: IncomingMessage): Promise<Reply> {
   // The org agent (#22) for the app: one chat turn in the org's "app" thread. Unset AGENT_API_URL: 503, the app says so.
   if (m === "POST" && p === "/v1/agent/chat") {
     await freeMessage(org, `Your ${FREE_MESSAGES} free messages with the agent are used up. Chatting needs a Crispy Tenders subscription.`);
-    const text = String((await json(req)).text ?? "").trim();
+    const b = await json(req);
+    const text = String(b.text ?? "").trim(), turn = b.turn;
     if (!text || text.length > 8000) throw bad("invalid_request", "text is required (up to 8,000 characters).");
+    if (turn !== undefined && (typeof turn !== "string" || !UUID.test(turn))) throw bad("invalid_request", "turn must be a uuid you choose, to follow the turn on /v1/stream.");
     if (!env.AGENT_API_URL) throw agentOffline();
     const r = await fetch(`${env.AGENT_API_URL}/agent/chat`, {
       method: "POST", signal: AbortSignal.timeout(300_000), headers: agentHeaders(),
-      body: JSON.stringify({ org: org.id, session: "app", text }),
+      body: JSON.stringify({ org: org.id, session: "app", text, ...(turn ? { turn } : {}) }),
     });
     const out = await r.json().catch(() => ({}));
     log({ org: org.id, agentChat: r.status });
@@ -940,6 +946,9 @@ function checkPath(path: string, file = false): string {
   return ext;
 }
 
+/** The HTTP server's `upgrade` handler: the live WebSocket (/v1/stream). False for other paths, e.g. Vite's HMR. */
+export const upgrade = liveUpgrade((token, orgHeader) => authToken(token, orgHeader));
+
 export function handler(req: IncomingMessage, res: ServerResponse) {
   // CORS for the platform UI (#9): bearer keys, no cookies.
   res.setHeader("access-control-allow-origin", "*");
@@ -962,5 +971,5 @@ export function handler(req: IncomingMessage, res: ServerResponse) {
 
 if (import.meta.main) {
   const PORT = Number(env.PORT ?? 8789), HOST = env.HOST ?? "127.0.0.1";
-  createServer(handler).listen(PORT, HOST, () => log({ listening: `${HOST}:${PORT}`, supabase: env.SUPABASE_URL }));
+  createServer(handler).on("upgrade", upgrade).listen(PORT, HOST, () => log({ listening: `${HOST}:${PORT}`, supabase: env.SUPABASE_URL }));
 }

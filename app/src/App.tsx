@@ -4,6 +4,7 @@ import { loggedIn, logout } from "./api"
 import { Px, Sq, Starburst, TextLink, WhatsAppLogo, waLink } from "./ds"
 import { isClosed } from "./tenders"
 import { agentState } from "./search"
+import { AgentCenter } from "./components/AgentCenter"
 import { StoreProvider, useRoute, useStore } from "./store"
 import { OrgMark } from "./components/OrgMark"
 import ApplicationPage from "./pages/Application"
@@ -37,7 +38,7 @@ function Shell({ path, children }: { path: string; children: React.ReactNode }) 
           <nav className="ap-side-nav" aria-label="Main">
             {NAV.map(([to, name, icon]) => (
               <a key={to} href={`#${to}`} aria-current={current === to ? "page" : undefined}>
-                <Px icon={icon} size={16} /><span>{name}</span>
+                <Px icon={icon} size={16} accent={current === to} /><span>{name}</span>
                 {to === "/deals" && live > 0 && <span className="ap-count">{live}</span>}
               </a>
             ))}
@@ -45,13 +46,12 @@ function Shell({ path, children }: { path: string; children: React.ReactNode }) 
         )}
         <div className="ap-side-foot">
           {me && (
-            <div className={agent?.working ? "ap-side-agent is-working" : "ap-side-agent"}>
-              <span className="td-label">Agent</span>
+            <AgentCenter idle={
               <span className="inline-flex items-center gap-2">
                 <Sq color={agent!.color} blink={agent!.working} />
                 {agent!.ok && tenders.length ? `${open.length} open in ${markets} market${markets === 1 ? "" : "s"}` : agent!.line}
               </span>
-            </div>
+            } />
           )}
           {me?.whatsapp && <a href={waLink("Hi Crispy Tenders, what's new?")} target="_blank" rel="noreferrer" className="ap-side-wa"><WhatsAppLogo size={18} />Chat on WhatsApp</a>}
           {me && (

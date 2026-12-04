@@ -5,12 +5,15 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { api, ApiError, askAgent, filePath } from "../api"
+import { api, ApiError, filePath } from "../api"
+import { askAgent } from "../ask"
 import { agentBlockReason, isApproved, language, METHOD, progress, review, REVIEW } from "../application"
 import type { AppDoc, Application, Deal } from "../data"
-import { Meter, Px, Sq, Starburst, TextLink, Win } from "../ds"
+import { Crumbs, Meter, Px, Sq, Starburst, TextLink, Win } from "../ds"
 import { Md } from "../components/Md"
 import { isLive, type Run, runPath, useRun } from "../runs"
+import { useLive } from "../live"
+import { Activity } from "../components/Activity"
 import { useStore } from "../store"
 import { dateLong, deadline } from "../tenders"
 
@@ -212,7 +215,8 @@ function Next({ deal, docs, onPick }: { deal: Deal; docs: AppDoc[]; onPick: (i: 
 }
 
 /** The agent's submit run while it runs or waits for you: its progress, and the question it asks. */
-function Live({ run, onAnswered }: { run: Run | null; onAnswered: () => void }) {
+function Live({ id, run, onAnswered }: { id?: string; run: Run | null; onAnswered: () => void }) {
+  const streamed = useLive(id ? `run:${id}` : undefined).events.length > 0
   const q = run?.status === "waiting" ? run.question ?? null : null
   const ref = useRef<HTMLDivElement>(null)
   const qid = q?.id
@@ -237,7 +241,7 @@ function Live({ run, onAnswered }: { run: Run | null; onAnswered: () => void }) 
             </div>
           </div>
         )}
-        {log.length > 0 && (
+        {streamed ? <Activity follow={`run:${id}`} live={!q} /> : log.length > 0 && (
           <ol className="ap-log ap-run-log" aria-label="Progress">
             {log.map((l, i) => {
               const last = i === log.length - 1 && !q
@@ -329,7 +333,7 @@ function Submit({ deal, app, title, dir }: { deal: Deal; app: Application; title
   if (deal.submitted_at || s?.status === "submitted") return <Done deal={deal} />
 
   const live = !lost && isLive(run)
-  if (busy || live || (started && started === deal.submit_run && !run && !lost)) return <Live run={live ? run : null} onAnswered={refresh} />
+  if (busy || live || (started && started === deal.submit_run && !run && !lost)) return <Live id={deal.submit_run ?? started} run={live ? run : null} onAnswered={refresh} />
 
   const agent = app.method === "portal"
   const blocked = agent ? agentBlockReason(deal) : undefined
@@ -355,7 +359,7 @@ function Submit({ deal, app, title, dir }: { deal: Deal; app: Application; title
     <Win title="submit" lead>
       {agent && why && (
         <div className="ap-outcome">
-          <Sq color="#f25410" />
+          <Sq color="#a1a1a1" />
           <div><b>{why.title}</b>{why.text && <Md text={why.text} />}</div>
         </div>
       )}
@@ -401,7 +405,7 @@ export default function ApplicationPage({ id }: { id: string }) {
   const head = (
     <section className="ap-head is-tender">
       <div>
-        <a href={`#/tenders/${t.id}`} className="ap-back">← Tender</a>
+        <Crumbs trail={[["Deals", "#/deals"], [t.title, `#/tenders/${t.id}`], ["Application"]]} />
         <span className="td-label">Application · {t.buyer}</span>
         <h1 className="ap-h1">{t.title}</h1>
       </div>
@@ -444,6 +448,7 @@ export default function ApplicationPage({ id }: { id: string }) {
                 </div>
               </div>
             )}
+            {deal.run && <Activity follow={`run:${deal.run}`} steps={10} live={!failed && !done} />}
           </Win>
         </section>
       </>

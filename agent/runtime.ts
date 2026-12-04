@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import type { EffortLevel, McpServerConfig, Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { Narrator } from "./events.ts";
 import { fileApi } from "./files.ts";
 import type { FileApi } from "./files.ts";
 import { systemPrompt } from "./prompts.ts";
@@ -39,6 +40,8 @@ export type RunInput = {
   search?: boolean;
   research?: boolean;
   outputSchema?: Record<string, unknown>;
+  /** Stream what the agent does as live events (events.ts) under this run or chat turn; `scrub` cleans each text first. */
+  live?: { run?: string; turn?: string; scrub?: (s: string) => string };
 };
 
 /** Org ids are the orgs table's uuids: they go into X-Org-Id and name a directory. */
@@ -103,7 +106,7 @@ export function forgetNeedsAuth(servers: string[], configDir = env.CLAUDE_CONFIG
 }
 
 /** Run one turn of the org agent to completion. */
-export async function runAgent({ org, prompt, resume, files = fileApi(checkOrg(org)), effort, onMessage, signal, portal, search, research, outputSchema }: RunInput): Promise<RunResult> {
+export async function runAgent({ org, prompt, resume, files = fileApi(checkOrg(org)), effort, onMessage, signal, portal, search, research, outputSchema, live }: RunInput): Promise<RunResult> {
   const abortController = new AbortController();
   signal?.addEventListener("abort", () => abortController.abort());
   let sessionId = resume ?? "";
@@ -113,32 +116,38 @@ export async function runAgent({ org, prompt, resume, files = fileApi(checkOrg(o
     prompt += `\n\nThe profile's explicit buyer country allowlist for this run is ${searchCountries.join(", ")}. Focus queries on those countries. Skip notices with a confirmed buyer country outside the list.`;
   const opts = options(org, files, resume, effort, portal, research, searchCountries);
   if (outputSchema) opts.outputFormat = { type: "json_schema", schema: outputSchema };
+  // Live: the thinking (summarized) and the text as they stream, so the user sees the agent work.
+  const narrator = live && new Narrator({ org, ...(live.run ? { run: live.run } : {}), ...(live.turn ? { turn: live.turn } : {}) }, live.scrub);
+  if (narrator) { opts.includePartialMessages = true; opts.thinking = { type: "adaptive", display: "summarized" }; }
   forgetNeedsAuth(["keenable"]);
-  for await (const m of query({ prompt, options: { ...opts, abortController } })) {
-    onMessage?.(m);
-    if (m.type === "system" && m.subtype === "init") {
-      sessionId = m.session_id;
-      // A server whose tools fail to load still reports "connected", and the agent then answers without the web.
-      const missing = (opts.allowedTools ?? []).filter((t) => !m.tools.includes(t));
-      if (missing.length) {
-        abortController.abort();
-        const servers = m.mcp_servers.filter((s) => s.status !== "connected").map((s) => `${s.name}: ${s.status}`);
-        return { ok: false, text: "", sessionId, costUsd: 0, turns: 0, errors: [`tools did not load: ${missing.join(", ")}${servers.length ? ` (${servers.join(", ")})` : ""}`] };
+  try {
+    for await (const m of query({ prompt, options: { ...opts, abortController } })) {
+      narrator?.on(m);
+      onMessage?.(m);
+      if (m.type === "system" && m.subtype === "init") {
+        sessionId = m.session_id;
+        // A server whose tools fail to load still reports "connected", and the agent then answers without the web.
+        const missing = (opts.allowedTools ?? []).filter((t) => !m.tools.includes(t));
+        if (missing.length) {
+          abortController.abort();
+          const servers = m.mcp_servers.filter((s) => s.status !== "connected").map((s) => `${s.name}: ${s.status}`);
+          return { ok: false, text: "", sessionId, costUsd: 0, turns: 0, errors: [`tools did not load: ${missing.join(", ")}${servers.length ? ` (${servers.join(", ")})` : ""}`] };
+        }
+      }
+      if (m.type === "assistant" && m.error) apiErrors.push(m.error);
+      if (m.type === "result") {
+        const ok = m.subtype === "success" && !m.is_error && !apiErrors.length;
+        return {
+          ok,
+          text: ok ? m.result : "",
+          sessionId: m.session_id,
+          costUsd: m.total_cost_usd,
+          turns: m.num_turns,
+          errors: ok ? [] : [m.subtype, ...apiErrors, ...(m.subtype === "success" ? [m.result] : m.errors)],
+          structured: m.subtype === "success" ? m.structured_output : undefined,
+        };
       }
     }
-    if (m.type === "assistant" && m.error) apiErrors.push(m.error);
-    if (m.type === "result") {
-      const ok = m.subtype === "success" && !m.is_error && !apiErrors.length;
-      return {
-        ok,
-        text: ok ? m.result : "",
-        sessionId: m.session_id,
-        costUsd: m.total_cost_usd,
-        turns: m.num_turns,
-        errors: ok ? [] : [m.subtype, ...apiErrors, ...(m.subtype === "success" ? [m.result] : m.errors)],
-        structured: m.subtype === "success" ? m.structured_output : undefined,
-      };
-    }
-  }
-  return { ok: false, text: "", sessionId, costUsd: 0, turns: 0, errors: ["no result from agent"] };
+    return { ok: false, text: "", sessionId, costUsd: 0, turns: 0, errors: ["no result from agent"] };
+  } finally { narrator?.flush(); }
 }

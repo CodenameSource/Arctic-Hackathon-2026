@@ -18,7 +18,7 @@ node server.ts                       # HTTP on :8788
 
 | Route | |
 |---|---|
-| `POST /agent/chat` `{org, session, text}` → `{reply}` | one chat turn, the WhatsApp bridge contract (#17). `session` (the sender's phone) keeps its own thread; turns of one thread run one at a time |
+| `POST /agent/chat` `{org, session, text, turn?}` → `{reply}` | one chat turn, the WhatsApp bridge contract (#17). `session` (the sender's phone) keeps its own thread; turns of one thread run one at a time. `turn` (uuid) names the turn's [live events](#live-events). With `accept: application/x-ndjson` it streams one line per step (`{kind: "step", text}`, also `{kind: "text"}` chunks of the reply), then `{reply}` or `{error}` |
 | `POST /agent/runs` `{org, job: "search"}` → `202 {id, status: "running"}` | tender search in the background, one run per org at a time. A run that fails before the agent spends anything (tools did not load, file API down) is retried after 1, 5 and 15 min |
 | `POST /agent/runs` `{org, job: "apply", tender}` → `202 {id, status: "running"}` | drafts the application for one tender in the background: `application.md` and `drafts/`. A rerun revises them. 404 if `tenders/<tender>/tender.md` does not exist. Same queue and retries as search |
 | `POST /agent/runs` `{org, job: "submit", tender}` → `202 {id, status: "running"}` | starts a portal submission when the application is approved, the listed drafts match their approved revisions, and the required uploads are available ([below](#submit-runs)). Returns 409 if any check fails or the tender already has an active submit run. Same queue, no retries |
@@ -27,6 +27,16 @@ node server.ts                       # HTTP on :8788
 | `GET /healthz` | `{ok: true}` |
 
 Thread ids live in `AGENT_STATE_DIR/sessions.json`, transcripts in the SDK's own store (`~/.claude`). Runs live in `AGENT_STATE_DIR/runs.json` (kept 7 days after they end): after a restart a search that was cut off starts again under its id, an apply or submit run fails and asks its user to start it again. Logs are JSON lines on stdout.
+
+## Live events
+What a run or a chat turn is doing, as it does it ([`events.ts`](events.ts)): each tool call as a short line (`step`: "Searching the web: …", "Reading drafts/cover-letter.md", never what is written or typed), the model's thinking (summarized) and text as they stream (`thinking`, `text`, chunks of ~250 ms joined by `block`), a submit run's progress lines (`log`) and each change of a run's status (`status`). With `REDIS_URL` each goes to the org's Redis stream `ct:live:<org>` (the last 500, kept a day) and its channel; the API serves them to the app over a WebSocket ([api/README.md](../api/README.md)). A submit run's events are scrubbed of its secrets like everything else it shows. Best effort: without Redis, or with Redis down, runs go on and the app polls.
+
+```sh
+docker run -d --name ct-redis --restart unless-stopped -p 127.0.0.1:6379:6379 redis:7-alpine   # then REDIS_URL=redis://127.0.0.1:6379 for the agent and the API
+```
+
+## WhatsApp nudges
+With `WHATSAPP_URL`, the platform (not the model) texts the user when a run needs them and they may not be on the page: an application is drafted, a submit run's question is still open after `AGENT_NUDGE_SECONDS` (default 60; the question itself stays in the app), a submit run ended. Each with a link to the application (`APP_URL`). Best effort, within the bridge's limits (24 h window, 5 texts an hour).
 
 ## Submit runs
 The runner rechecks the approved file versions and required uploads when the queued job starts, around uploads and before the final click. The user can upload any required company documents for the agent or send them through guided manual submission. On-request documents without an upload can wait.
@@ -77,6 +87,8 @@ Layout from [docs/storage.md](../docs/storage.md#org-folder):
 | `KEENABLE_API_KEY` | optional; keyless works with a per-IP rate limit |
 | `TENDORA_API_URL`, `INTERNAL_API_KEY` | the file API's `/v1` base and the internal key for org agents (same value as in `api/`) |
 | `WHATSAPP_URL` | the WhatsApp bridge (`whatsapp/`), e.g. `http://127.0.0.1:8787`; enables `send_whatsapp` and `send_whatsapp_visual` |
+| `REDIS_URL` | optional: [live events](#live-events) for the app, e.g. `redis://127.0.0.1:6379` (`rediss://` for TLS) |
+| `APP_URL` | optional: the app, for the links in [WhatsApp nudges](#whatsapp-nudges) |
 | `AGENT_STATE_DIR` | runtime state (SDK working dirs), never org data; default `~/.tendora-agent` |
 | `AGENT_MODEL` | default `claude-haiku-5-5` ([why](../docs/agent-model-eval.md)) |
 | `AGENT_EFFORT` | overrides the per-job effort (search, apply and submit `high`, chat `low`) |

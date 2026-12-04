@@ -34,12 +34,14 @@ const ICONS = {
 }
 export type IconName = keyof typeof ICONS
 const INK = { "#": "#000114", "+": "#f25410", o: "#ffab80" } as const
-export function Px({ icon, size = 28 }: { icon: IconName; size?: number }) {
+// Icons in the UI are ink and greys; only the logo keeps the orange.
+const MUTED = { "#": "#000114", "+": "#4d4d4d", o: "#a1a1a1" } as const
+export function Px({ icon, size = 28, accent }: { icon: IconName; size?: number; accent?: boolean }) {
   const rows = ICONS[icon]
   const w = rows[0].length, h = rows.length
   return (
     <svg aria-hidden width={size} height={(size * h) / w} viewBox={`0 0 ${w} ${h}`} shapeRendering="crispEdges">
-      {rows.flatMap((row, y) => [...row].map((c, x) => c in INK ? <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill={INK[c as keyof typeof INK]} /> : null))}
+      {rows.flatMap((row, y) => [...row].map((c, x) => c in INK ? <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill={(icon === "mark" || accent ? INK : MUTED)[c as keyof typeof INK]} /> : null))}
     </svg>
   )
 }
@@ -62,6 +64,18 @@ export function Win({ title, action, lead, status, className, bodyClassName, chi
   )
 }
 
+/** Where a page sits: each step but the last links back up. The last one is the page itself. */
+export function Crumbs({ trail }: { trail: [label: string, href?: string][] }) {
+  return (
+    <nav className="ap-crumbs" aria-label="Breadcrumb">
+      <ol>
+        {trail.map(([label, href], i) => (
+          <li key={i}>{href && i < trail.length - 1 ? <a href={href}>{label}</a> : <span aria-current="page">{label}</span>}</li>
+        ))}
+      </ol>
+    </nav>
+  )
+}
 export const TextLink = ({ children, onClick, href }: { children: React.ReactNode; onClick?: () => void; href?: string }) =>
   href
     ? <a href={href} className="td-link">{children}<span aria-hidden className="td-arrow">→</span></a>
@@ -162,6 +176,7 @@ export function WorldMap({ pins, active, onPick }: {
           <g key={p.id} className="ap-pin" data-on={on || undefined} data-empty={!p.matches || undefined}
             onClick={() => onPick(on ? null : p.id)} role="button" tabIndex={0} aria-label={`${p.name}: ${p.matches} matches`}
             onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(on ? null : p.id) } }}>
+            <rect className="ap-pin-hit" x={x - s / 2 - 0.45} y={y - s / 2 - 0.45} width={s + 0.9} height={s + 0.9} />
             {p.matches > 0 && <rect className="ap-pin-ring" x={x - s / 2 - 0.45} y={y - s / 2 - 0.45} width={s + 0.9} height={s + 0.9} />}
             <rect x={x - s / 2} y={y - s / 2} width={s} height={s} />
           </g>
