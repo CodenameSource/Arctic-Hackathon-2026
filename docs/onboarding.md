@@ -27,7 +27,7 @@ Three human touches. Nothing waits on email: the link can be opened any time wit
 | `POST /v1/documents` multipart `file`, `kind` + `Idempotency-Key` | `201 {id, path, kind}`; same key again: `200`, same document |
 | `POST /v1/whatsapp` | `201 {link, expires_at, whatsapp, message_for_user, next}`: a `wa.me` link with a one-time code, valid 15 minutes |
 | `DELETE /v1/whatsapp` | `200 {whatsapp: null}` |
-| `POST /v1/search` | `202 {search, next}`: searches again with the current profile, e.g. after a section changed. `409 search_running` while a search is starting or running, `409 profile_incomplete`, `402 payment_required` once the org has a tender and no plan, `503 agent_offline` |
+| `POST /v1/search` | `202 {search, next}`: searches again with the current profile, e.g. after a section changed. `409 search_running` while a search is starting or running, `429 search_cooldown` (with `retry_after`) until a day after the last finished search started, `409 profile_incomplete`, `402 payment_required` once the org has a tender and no plan, `503 agent_offline` |
 | `POST /v1/billing/checkout` | `201 {checkout_url, message_for_user, next}`: CREEM checkout for the plan. After the first search, Apply, the agent chat and WhatsApp answer `402 payment_required` until it is paid ([architecture.md](architecture.md#creem-test-mode)) |
 
 **WhatsApp:** the phone that sends `link <code>` to our number is linked to the org (`orgs.whatsapp`), so nobody can claim a number they don't hold. One phone, one org: a new link moves it. The status shows `whatsapp`. The bridge asks `POST /internal/whatsapp {phone, text}` with `INTERNAL_API_KEY` → `{org, name, linked}`, or `404 not_linked`.
@@ -64,7 +64,7 @@ Status is computed from `profile.md` and the documents table: no separate state.
 | `offline` | no agent connected (`AGENT_API_URL` unset): the search starts once one is |
 | `starting` | handing it to the agent (up to ~1 minute); a handover that never finished starts over after 3 minutes |
 | `running` | the agent is searching; `run`, `started_at` |
-| `done` | `found`: tenders written by the run, `ended_at` |
+| `done` | `found`: tenders written by the run, `ended_at`; `again_at` until a day after `started_at`: the next `POST /v1/search` (one a day; a failed search can be retried at once) |
 | `failed` | `error`: the agent refused it or the run failed |
 | `unreachable` | a run exists but the agent doesn't answer right now |
 

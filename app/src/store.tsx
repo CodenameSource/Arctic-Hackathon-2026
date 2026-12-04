@@ -32,6 +32,8 @@ export type Onboarding = {
 export type Search = {
   state: "offline" | "starting" | "running" | "done" | "failed" | "unreachable"
   run?: string; started_at?: string; ended_at?: string; found?: number; error?: string
+  /** After a finished search, until a day after it started: when POST /v1/search can start the next one (one search a day). */
+  again_at?: string
 }
 type Row = { id: string; md: string; deal: DealFile | null; files: string[] }
 /** POST /v1/tenders/{id}/apply: the deal, and whether the org agent took the apply job. */

@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react"
+import { toast } from "sonner"
+import { api } from "../api"
 import { MARKETS } from "../data"
 import { Fit, Flag, MarketFlags, Px, Sq, TextLink, Win, WorldMap } from "../ds"
 import { cn } from "@/lib/utils"
@@ -16,7 +18,7 @@ type View = (typeof VIEWS)[number]["id"]
 const ORDER = ["met", "likely", "unknown", "hard"]
 
 export default function Tenders() {
-  const { deals, tenders: TENDERS, me, setPaywall } = useStore()
+  const { deals, tenders: TENDERS, me, setPaywall, gate, reload } = useStore()
   const [view, setView] = useState<View>("all")
   const [market, setMarket] = useState<string | null>(null)
 
@@ -36,6 +38,26 @@ export default function Tenders() {
     ...deals.filter((d) => d.applied_at).map((d) => [d.applied_at!, `Applied: ${title(d.tenderId)}`]),
   ].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 8).reverse()
   const agent = me && agentState(me, TENDERS.length)
+
+  // Search again with the current profile: one search a day (the API answers 429 search_cooldown before search.again_at).
+  const [starting, setStarting] = useState(false)
+  const againAt = me?.search?.again_at ?? null
+  const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })
+  const why = !me?.complete ? "Complete your profile first"
+    : agent?.working ? "A search is under way"
+    : me.search?.state === "offline" ? "The agent isn't connected"
+    : againAt ? `One search a day. Next one ${when(againAt)}`
+    : null
+  async function searchAgain() {
+    if (gate()) return
+    setStarting(true)
+    try {
+      await api("/v1/search", { method: "POST" })
+      toast("Search started. New matches show up here in a few minutes.")
+      await reload()
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Could not start the search") }
+    finally { setStarting(false) }
+  }
 
   return (
     <>
@@ -77,7 +99,8 @@ export default function Tenders() {
             })}
           </ul>
         </Win>
-        <Win title="agent.log" bodyClassName="!p-0">
+        <Win title="agent.log" bodyClassName="!p-0" status={againAt ? `Next search ${when(againAt)}` : undefined}
+          action={<button type="button" className="td-win-action" disabled={!!why || starting} title={why ?? "Search for new tenders with your current profile"} onClick={() => void searchAgain()}>{starting ? "Starting…" : "Search again"}</button>}>
           <ol className="ap-log">
             {log.map(([time, line]) => <li key={time + line}><time>{day(time)}</time><span>{line}</span></li>)}
             <li className="is-live"><time>now</time><span>{agent?.line ?? "Loading…"}<i className="ap-caret" /></span></li>

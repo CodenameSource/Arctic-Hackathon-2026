@@ -226,7 +226,7 @@ async function startSearch(org: Org) {
 
 const HANDOVER_MS = 3 * 60_000;
 /** The org's latest search as the app shows it: null until the profile is complete. Asks the org agent for the run's state. */
-type Search = { state: "offline" | "starting" | "running" | "done" | "failed" | "unreachable"; run?: string; started_at?: string; ended_at?: string; found?: number; error?: string };
+type Search = { state: "offline" | "starting" | "running" | "done" | "failed" | "unreachable"; run?: string; started_at?: string; ended_at?: string; found?: number; error?: string; again_at?: string };
 async function searchStatus(org: Org, complete: boolean): Promise<Search | null> {
   if (!complete) return null;
   if (!env.AGENT_API_URL) return { state: "offline" };
@@ -252,11 +252,18 @@ async function searchStatus(org: Org, complete: boolean): Promise<Search | null>
   const state = a.status === "done" || a.status === "failed" ? a.status : "running";
   return {
     state, ...run, ...(a.ended ? { ended_at: a.ended } : {}),
+    ...(state === "done" && org.search_started_at && againAt(org.search_started_at) > iso(Date.now()) ? { again_at: againAt(org.search_started_at) } : {}),
     found: (a.files ?? []).filter((f) => /^tenders\/[^/]+\/tender\.md$/.test(f)).length,
     ...(state === "failed" && a.errors?.length ? { error: a.errors.join("; ") } : {}),
   };
 }
 
+/** One search a day: after a search that finished, the next one starts a day after it started (search.again_at, set until then).
+ *  A failed one can be retried at once. */
+const SEARCH_EVERY = DAY;
+const againAt = (startedAt: string) => iso(Date.parse(startedAt) + SEARCH_EVERY);
+const searchCooldown = (at: string) => new ApiError(429, "search_cooldown", `One search a day: the next one can start at ${at}.`,
+  "Wait until search.again_at on GET /v1/onboarding, then retry.", true, Math.max(1, Math.ceil((Date.parse(at) - Date.now()) / 1000)));
 const searchBusy = () => new ApiError(409, "search_running", "A search is already under way.", "GET /v1/onboarding until search.state is done or failed, then retry.", true, 60);
 const agentOffline = () => new ApiError(503, "agent_offline", "The agent is not connected yet.", "Set AGENT_API_URL on the API.", true, 60);
 const agentHeaders = () => ({ "content-type": "application/json", ...(env.AGENT_API_KEY ? { authorization: `Bearer ${env.AGENT_API_KEY}` } : {}) });
@@ -535,6 +542,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     if (org.search_started_at) {
       const now = await searchStatus(org, true);
       if (now && ["starting", "running", "unreachable"].includes(now.state)) throw searchBusy();
+      if (now?.again_at) throw searchCooldown(now.again_at);
     }
     const started = await claimSearch(org, org.search_started_at ? `search_started_at=eq.${db.q(org.search_started_at)}` : "search_started_at=is.null");
     if (!started) throw searchBusy();
