@@ -37,9 +37,10 @@ export function providerRequest(provider:CreemProvider,path:string,init:RequestI
 
 export function approvedLiveTerms(env:Settings=process.env) {
   const amount=env.CREEM_LIVE_APPROVED_PRICE_MINOR ?? "", currency=env.CREEM_LIVE_APPROVED_CURRENCY ?? "", period=env.CREEM_LIVE_APPROVED_PERIOD ?? ""
-  if (!/^[1-9]\d{0,7}$/.test(amount)||!/^[A-Z]{3}$/.test(currency)||!/^every-(month|three-months|six-months|year)$/.test(period)||
+  const tax_mode=env.CREEM_LIVE_APPROVED_TAX_MODE
+  if ((tax_mode!=="inclusive" && tax_mode!=="exclusive") || !/^[1-9]\d{0,7}$/.test(amount)||!/^[A-Z]{3}$/.test(currency)||!/^every-(month|three-months|six-months|year)$/.test(period)||
     env.CREEM_LIVE_METERING!=="off") return
-  return {price:Number(amount),currency,billing_period:period}
+  return {price:Number(amount),currency,billing_period:period,tax_mode}
 }
 
 /** Read-only live product identity/terms check. No subscription or checkout writes. */
@@ -50,7 +51,7 @@ export async function verifyLiveTerms(provider:CreemProvider,env:Settings=proces
   if (!r.ok) throw Error(`Live product verification failed (HTTP ${r.status})`)
   const body=await r.json()
   if (body.id!==provider.product || body.billing_type!=="recurring" ||
-      body.price!==expected.price || body.currency!==expected.currency || body.billing_period!==expected.billing_period ||
+      body.price!==expected.price || body.currency!==expected.currency || body.billing_period!==expected.billing_period || body.tax_mode!==expected.tax_mode ||
       (body.status!==undefined && body.status!=="active") ||
       body.metered===true || (Array.isArray(body.meters)&&body.meters.length) || (Array.isArray(body.addons)&&body.addons.length))
     throw Error("Live product does not match approved recurring terms")

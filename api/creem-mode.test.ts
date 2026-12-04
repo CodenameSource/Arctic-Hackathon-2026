@@ -7,13 +7,13 @@ import { creemProvider, configuredMode, checkoutOpen, verifyLiveTerms, modeCusto
 
 const liveSecret="fixture-live-secret-distinct"
 const testSecret="fixture-test-secret-distinct"
-const terms={id:"prod_liveFixture",price:9900,currency:"EUR",billing_type:"recurring",billing_period:"every-month"}
+const terms={id:"prod_liveFixture",price:9900,currency:"EUR",billing_type:"recurring",billing_period:"every-month",tax_mode:"inclusive"}
 const cfg={
   CREEM_API_KEY:"creem_test_fixture",CREEM_PRODUCT_ID:"prod_testFixture",CREEM_WEBHOOK_SECRET:testSecret,
   CREEM_LIVE_API_KEY:"creem_live_fixture",CREEM_LIVE_PRODUCT_ID:terms.id,CREEM_LIVE_WEBHOOK_SECRET:liveSecret,
   APP_URL:"https://fixture.invalid",CREEM_LIVE_WEBHOOK_URL:"https://fixture.invalid/webhooks/creem/live",
   CREEM_LIVE_APPROVED_PRICE_MINOR:"9900",CREEM_LIVE_APPROVED_CURRENCY:"EUR",
-  CREEM_LIVE_APPROVED_PERIOD:"every-month",CREEM_LIVE_METERING:"off",
+  CREEM_LIVE_APPROVED_PERIOD:"every-month",CREEM_LIVE_APPROVED_TAX_MODE:"inclusive",CREEM_LIVE_METERING:"off",
 }
 test("explicit mode, legacy sandbox default, mixed and incomplete credentials fail closed",()=>{
   assert.equal(configuredMode(cfg),"test")
@@ -30,6 +30,7 @@ test("explicit mode, legacy sandbox default, mixed and incomplete credentials fa
   assert.equal(checkoutOpen("test",cfg),true)
   assert.equal(checkoutOpen("live",cfg),false)
   assert.equal(checkoutOpen("live",{...cfg,CREEM_LIVE_CHECKOUT:"on",CREEM_LIVE_METERING:"on"}),false)
+  assert.equal(checkoutOpen("live",{...cfg,CREEM_LIVE_CHECKOUT:"on",CREEM_LIVE_APPROVED_TAX_MODE:undefined}),false)
   assert.equal(checkoutOpen("live",{...cfg,CREEM_LIVE_CHECKOUT:"on"}),true)
 })
 test("live price preflight is only a same-mode GET and rejects pricing, cadence, product or metering drift",async()=>{
@@ -41,8 +42,8 @@ test("live price preflight is only a same-mode GET and rejects pricing, cadence,
     assert.equal(new Headers(init?.headers).get("x-api-key"),cfg.CREEM_LIVE_API_KEY)
     return Response.json(body)
   }) as typeof fetch
-  assert.deepEqual(await verifyLiveTerms(provider,cfg,stub(terms)),{price:9900,currency:"EUR",billing_period:"every-month"})
-  for(const change of [{price:10000},{currency:"USD"},{id:"prod_other"},{billing_period:"every-year"},{billing_type:"onetime"},{meters:[{}]},{metered:true}])
+  assert.deepEqual(await verifyLiveTerms(provider,cfg,stub(terms)),{price:9900,currency:"EUR",billing_period:"every-month",tax_mode:"inclusive"})
+  for(const change of [{price:10000},{currency:"USD"},{id:"prod_other"},{billing_period:"every-year"},{billing_type:"onetime"},{meters:[{}]},{metered:true},{tax_mode:"exclusive"},{tax_mode:undefined}])
     await assert.rejects(verifyLiveTerms(provider,cfg,stub({...terms,...change})),/does not match/)
 })
 test("sandbox status or identifiers never substitute for a live mapping",()=>{

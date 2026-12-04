@@ -407,7 +407,7 @@ function planPrice(): Promise<string | null> {
   if (!provider) return Promise.resolve(null);
   if (provider.mode==="live") {
     const terms=approvedLiveTerms();
-    return Promise.resolve(terms?formatCreemPrice(terms):null);
+    return Promise.resolve(terms ? `${formatCreemPrice(terms)} ${terms.tax_mode === "inclusive" ? "incl. tax" : "+ applicable tax"}` : null);
   }
   return price ??= providerRequest(provider,`/products?product_id=${db.q(provider.product)}`).then(async (r) => {
     if (!r.ok) throw new Error(`product ${r.status}`);
