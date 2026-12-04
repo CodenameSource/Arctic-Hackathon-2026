@@ -15,7 +15,7 @@ node ../api/seed.ts you@company.com   # once: the Verda demo org with that login
 
 Elsewhere: `npm run build` and serve `dist/` with `VITE_API_URL` pointing at the API (CORS is open, bearer only).
 
-Run the tender odds fixtures from the repository root with `node --test app/test/tender-odds.test.ts`.
+Run the fixtures from the repository root with `node --test app/test/*.test.ts`. The Tenders list shows one tender per notice: duplicates of the same notice (see `noticeKeys` in `src/tenders.ts`) collapse to the one with a deal or the most files.
 
 | Route | Page |
 |---|---|

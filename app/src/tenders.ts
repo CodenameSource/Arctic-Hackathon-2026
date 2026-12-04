@@ -94,6 +94,34 @@ export function parseTender(id: string, md: string, files: readonly string[] = [
   }
 }
 
+/** Keys that identify a notice across sources (URL without locale, TED-style notice number). Mirrors agent/tools.ts. */
+export function noticeKeys(source: { name?: string; url?: string }): string[] {
+  const url = source.url?.trim() ?? ""
+  const keys = new Set<string>()
+  try {
+    const u = new URL(url)
+    const path = u.pathname.replace(/^\/[a-z]{2}(?=\/)/i, "").replace(/\/+$/, "")
+    keys.add(`url:${u.hostname.replace(/^www\./, "")}${path}${u.search}`.toLowerCase())
+  } catch { /* no usable URL */ }
+  for (const m of `${source.name ?? ""} ${url}`.matchAll(/(?<!\d)(\d{5,8})-(20\d{2})(?!\d)/g)) keys.add(`notice:${Number(m[1])}-${m[2]}`)
+  return [...keys]
+}
+
+/**
+ * One tender per notice, in the original order. Of tenders sharing a notice key, the highest ranked stays;
+ * a tender with a deal always stays, so a bid in progress never disappears.
+ */
+export function uniqueTenders(tenders: readonly Tender[], rank: (t: Tender) => number, hasDeal: (t: Tender) => boolean): Tender[] {
+  const seen = new Set<string>(), keep = new Set<string>()
+  for (const t of [...tenders].sort((a, b) => rank(b) - rank(a))) {
+    const keys = noticeKeys(t.source)
+    if (!hasDeal(t) && keys.some((k) => seen.has(k))) continue
+    keys.forEach((k) => seen.add(k))
+    keep.add(t.id)
+  }
+  return tenders.filter((t) => keep.has(t.id))
+}
+
 const DAY = 86_400_000
 const today = () => { const n = new Date(); return Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate()) }
 export const daysLeft = (t: Tender) => Math.round((Date.parse(`${t.deadline}T00:00:00Z`) - today()) / DAY)

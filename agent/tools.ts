@@ -30,6 +30,30 @@ export function withId(md: string, id: string): string {
   return `${md.slice(0, start)}id: ${id}${newline}${rest}${md.slice(start + fm.length)}`;
 }
 
+/**
+ * Keys that identify a notice across sources: its URL without locale or trailing slash, and any TED-style
+ * notice number (776095-2026), which aggregators reuse. Two tenders sharing a key are the same notice.
+ * Mirrored in app/src/tenders.ts.
+ */
+export function noticeKeys(source: unknown): string[] {
+  const s = (source && typeof source === "object" ? source : {}) as { name?: unknown; url?: unknown };
+  const url = typeof s.url === "string" ? s.url.trim() : "";
+  const keys = new Set<string>();
+  try {
+    const u = new URL(url);
+    const path = u.pathname.replace(/^\/[a-z]{2}(?=\/)/i, "").replace(/\/+$/, "");
+    keys.add(`url:${u.hostname.replace(/^www\./, "")}${path}${u.search}`.toLowerCase());
+  } catch { /* no usable URL */ }
+  for (const m of `${typeof s.name === "string" ? s.name : ""} ${url}`.matchAll(/(?<!\d)(\d{5,8})-(20\d{2})(?!\d)/g))
+    keys.add(`notice:${Number(m[1])}-${m[2]}`);
+  return [...keys];
+}
+
+/** The source block of a tender.md, or null when its front matter does not parse. */
+function sourceOf(md: string): unknown {
+  try { return (yaml(frontMatter(md)) as any)?.source ?? null; } catch { return null; }
+}
+
 /** Why the front matter can't be saved, including any explicit search country restriction. */
 export function badFrontMatter(md: string, searchCountries: readonly string[] = []): string | null {
   if (!md.startsWith("---")) return null;
@@ -108,6 +132,14 @@ export function tendoraTools(files: FileApi, searchCountries: readonly string[] 
         ({ title, content }) => safe(async () => {
           const bad = badFrontMatter(content, searchCountries);
           if (bad) throw new Error(`not created: ${bad}`);
+          const keys = new Set(noticeKeys(sourceOf(content)));
+          if (keys.size) {
+            const paths = (await files.list("tenders/")).map((f) => f.path).filter((p) => /^tenders\/[^/]+\/tender\.md$/.test(p));
+            for (const p of paths) {
+              if (noticeKeys(sourceOf(await files.read(p))).some((k) => keys.has(k)))
+                throw new Error(`not created: ${p} already holds this notice. Update it with write_file instead, and keep anything a human added to it.`);
+            }
+          }
           return JSON.stringify(await files.createTender(title, (id) => withId(content, id)));
         })),
     ],
