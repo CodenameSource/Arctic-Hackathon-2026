@@ -1,11 +1,12 @@
-// What the HTTP API runs: chat turns that keep a thread per sender, and background runs (tender search, applications, submissions).
+// What the HTTP API runs: chat turns that keep a thread per sender, and background runs (tender search, triage of new pages, applications, submissions).
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { FileApiError, fileApi } from "./files.ts";
 import type { FileApi } from "./files.ts";
-import { applyPrompt, searchPrompt, submitPrompt } from "./prompts.ts";
+import { applyPrompt, searchPrompt, submitPrompt, triagePrompt } from "./prompts.ts";
+import type { Page } from "./prompts.ts";
 import { STATE_DIR, runAgent } from "./runtime.ts";
 import type { RunResult } from "./runtime.ts";
 import { Submit } from "./submit.ts";
@@ -66,9 +67,9 @@ export function chat(org: string, session: string, text: string, turn: string = 
 }
 
 // ── background runs ──
-export type Job = "search" | "apply" | "submit" | "research";
+export type Job = "search" | "triage" | "apply" | "submit" | "research";
 export type Run = {
-  id: string; org: string; job: Job; tender?: string; status: "running" | "waiting" | "done" | "failed"; started: string; ended?: string;
+  id: string; org: string; job: Job; tender?: string; pages?: Page[]; status: "running" | "waiting" | "done" | "failed"; started: string; ended?: string;
   summary?: string; errors?: string[]; costUsd?: number; turns?: number; files: string[]; retries?: number;
   question?: Question; log?: string[]; // submit runs: the open question (while waiting) and public progress lines
 };
@@ -135,7 +136,7 @@ export function answer(id: string, question: string, text: string): "ok" | "unkn
 }
 
 /** Load the runs kept in `file` and keep saving there from now on. A search or buyer research the restart cut off starts
- *  again under its id, so whoever polls it sees it go on (research skips a buyer map already written). An apply or submit run fails: its browser and drafts in progress are
+ *  again under its id, so whoever polls it sees it go on (a triage keeps its pages, research skips a buyer map already written). An apply or submit run fails: its browser and drafts in progress are
  *  gone, and its user starts it again. */
 export function restoreRuns(file = join(STATE_DIR, "runs.json")) {
   runsFile = file;
@@ -146,20 +147,21 @@ export function restoreRuns(file = join(STATE_DIR, "runs.json")) {
   for (const r of kept) {
     runs.set(r.id, r);
     if (r.status !== "running" && r.status !== "waiting") continue;
-    if (r.job === "search" || r.job === "research") { log({ run: r.id, org: r.org, restarted: r.job }); launch(r, true); continue; }
+    if (r.job === "search" || r.job === "triage" || r.job === "research") { log({ run: r.id, org: r.org, restarted: r.job }); launch(r, true); continue; }
     delete r.question;
     Object.assign(r, { status: "failed", ended: now, errors: [`The agent restarted during this run. ${r.job === "apply" ? "Press Apply" : "Submit it"} again.`] });
   }
   saveRuns();
 }
 
-/** A background run; `tender` is the tender id for an apply or submit run. One run per org at a time. */
-export function startRun(org: string, job: Job = "search", tender?: string, ifMissing = false, plan?: SubmissionPlan): Run {
+/** A background run; `tender` is the tender id for an apply or submit run, `pages` the new pages for a triage run.
+ *  One run per org at a time. */
+export function startRun(org: string, job: Job = "search", tender?: string, ifMissing = false, plan?: SubmissionPlan, pages?: Page[]): Run {
   if (job === "research") {
     const active = [...runs.values()].find((r) => r.org === org && r.job === job && r.tender === tender && r.status === "running");
     if (active) return active;
   }
-  const run: Run = { id: randomUUID(), org, job, ...(tender ? { tender } : {}), status: "running", started: new Date().toISOString(), files: [] };
+  const run: Run = { id: randomUUID(), org, job, ...(tender ? { tender } : {}), ...(pages ? { pages } : {}), status: "running", started: new Date().toISOString(), files: [] };
   launch(run, ifMissing, plan);
   return run;
 }
@@ -206,7 +208,8 @@ async function attempt(run: Run, ifMissing: boolean, plan?: SubmissionPlan): Pro
     return false;
   }
   if (run.job === "submit" && !plan) throw new Error("Missing submission plan.");
-  const prompt = run.job === "apply" ? applyPrompt(today, run.tender!) : plan ? submitPrompt(today, run.tender!, plan) : searchPrompt(today);
+  const prompt = run.job === "apply" ? applyPrompt(today, run.tender!) : plan ? submitPrompt(today, run.tender!, plan)
+    : run.job === "triage" ? triagePrompt(today, run.pages!) : searchPrompt(today);
   const files = fileApi(run.org);
   const abort = new AbortController();
   const submission = plan && { plan, recheck: () => checkSubmission(run.tender!, submissionFiles(files), plan) };
@@ -224,7 +227,7 @@ async function attempt(run: Run, ifMissing: boolean, plan?: SubmissionPlan): Pro
       before = new Map((await files.list()).map((f) => [f.path, f.updated]));
       await submission?.recheck();
       // All are long work where a skipped check costs a bad tender or a wrong bid.
-      res = await runAgent({ org: run.org, prompt, effort: "high", portal: submit?.tools(), signal: abort.signal, search: run.job === "search",
+      res = await runAgent({ org: run.org, prompt, effort: "high", portal: submit?.tools(), signal: abort.signal, search: run.job === "search" || run.job === "triage",
         live: { run: run.id, ...(submit ? { scrub: (s: string) => submit.redact(s) } : {}) } });
     } catch (e) {
       Object.assign(run, { status: "failed", errors: [submit?.failure ?? String(e)] });

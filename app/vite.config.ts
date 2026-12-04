@@ -8,7 +8,7 @@ import { defineConfig, loadEnv, type Connect, type Plugin } from "vite"
 const ROOT = path.resolve(import.meta.dirname, "..")
 
 type Upgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => boolean
-/** The API (api/server.ts) on the app's own origin: /v1/*, /setup.md, the CREEM webhook and the live WebSocket (/v1/stream). Needs SUPABASE_URL and SUPABASE_SECRET_KEY in the root .env. */
+/** The API (api/server.ts) on the app's own origin: /v1/*, /setup.md, the CREEM and Keenable webhooks and the live WebSocket (/v1/stream). Needs SUPABASE_URL and SUPABASE_SECRET_KEY in the root .env. */
 async function apiMiddleware(env: Record<string, string>): Promise<{ middleware: Connect.NextHandleFunction; upgrade?: Upgrade }> {
   if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) {
     console.warn("[crispy-tenders] SUPABASE_URL / SUPABASE_SECRET_KEY not set in .env: the API is off, the app can't log in")
@@ -16,7 +16,7 @@ async function apiMiddleware(env: Record<string, string>): Promise<{ middleware:
   }
   for (const [k, v] of Object.entries(env)) process.env[k] ??= v
   const { handler, upgrade } = await import(/* @vite-ignore */ path.join(ROOT, "api", "server.ts"))
-  return { middleware: (req, res, next) => /^\/(v1\/|setup\.md|webhooks\/creem)/.test(req.url ?? "") ? handler(req, res) : next(), upgrade }
+  return { middleware: (req, res, next) => /^\/(v1\/|setup\.md|webhooks\/(creem|keenable)\/?)/.test(req.url ?? "") ? handler(req, res) : next(), upgrade }
 }
 
 export default defineConfig(async ({ mode }) => {

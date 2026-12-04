@@ -33,7 +33,7 @@ WhatsApp chat ─ provider ─┤
 - `GET /tenders`, `GET /tenders/{id}`: matches with fit, deadline, requirements
 - `POST /v1/tenders/{id}/apply {contact?}`: starts the deal (`deal.json`, stage preparing) and the org agent's apply job, which drafts the application. `POST /v1/tenders/{id}/submit`: once approved, the org agent's submit job (headless browser on the buyer's portal). `GET /v1/agent/runs/{runId}` follows a job (status, files, open question, progress log), `POST /v1/agent/runs/{runId}/answer {question, text}` answers its question (login, 2FA code, confirm; never logged or stored). `GET /v1/stream` (WebSocket): the org agent's live events, each step and thought of a run or chat turn as it happens. See [flow.md](flow.md#3-apply-and-track), [api/README.md](../api/README.md)
 - `GET /deals`, `PATCH /deals/{id}`: open deals (for now `GET /v1/tenders` returns each tender with its `deal.json`)
-- Webhooks in: `/webhooks/creem`, `/webhooks/keenable`, `/webhooks/whatsapp`
+- Webhooks in: `/webhooks/creem`, `/webhooks/keenable/{monitor}` ([monitors.md](monitors.md)), `/webhooks/whatsapp`
 - Billing: `POST /v1/billing/checkout`; paid actions answer `402 payment_required` after the first search. See [CREEM test mode](#creem-test-mode)
 
 ## CREEM test mode
@@ -53,8 +53,8 @@ The app opens one dialog on a paid action, sends the user to CREEM, and on the r
 [CREEM checkout API](https://docs.creem.io/api-reference/endpoint/create-checkout) · [CREEM webhooks](https://docs.creem.io/code/webhooks)
 
 ## Agent loop
-1. Profile changes → derive search terms → set Keenable Monitors.
-2. Monitor hit or scheduled run → search Keenable + TED → score fit → store tender.
+1. Search → search terms, with up to 3 topics that become Keenable Monitors for paid orgs ([monitors.md](monitors.md)).
+2. Monitor hit → the agent's triage job reads the new pages → score fit → store tender. A search does the same from scratch.
 3. New tender → fetch documents with schema → requirements: met / likely / hard / unknown.
 4. Good match → WhatsApp message.
 5. Apply pressed → agent drafts the application; the user approves the drafts → agent submits on the buyer's portal in a headless browser, asking the user in the app for the login, 2FA codes and a final yes. Guided manual submission is the fallback.

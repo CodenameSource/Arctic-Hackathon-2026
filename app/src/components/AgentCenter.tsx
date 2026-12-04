@@ -27,7 +27,7 @@ function useTitle(a: Activity) {
   if (a.title) return a.title
   const t = tenders.find((x) => x.id === a.tender)?.title ?? "a tender"
   return a.job === "apply" ? `Drafting the application: ${t}` : a.job === "submit" ? `Submitting on the portal: ${t}`
-    : a.job === "research" ? `Researching the buyer: ${t}` : a.job === "search" ? "Searching for new tenders" : "Agent run"
+    : a.job === "research" ? `Researching the buyer: ${t}` : a.job === "search" ? "Searching for new tenders" : a.job === "triage" ? "Checking new pages from the watch" : "Agent run"
 }
 
 /** The latest step (or thought, unless `steps`) of a live item. */

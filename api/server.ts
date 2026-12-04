@@ -24,6 +24,9 @@
 //   POST /v1/search                     search again with the current profile; the first search starts on its own
 //   GET  /v1/stream (WebSocket)         the org agent's live events: steps, thinking, run status (api/live.ts)
 //   POST /v1/billing/checkout           a CREEM checkout link for the org's plan; POST /webhooks/creem sets orgs.plan_status
+//   POST /webhooks/keenable/{id}        a Keenable monitor's delivery: new pages for the org agent's triage (api/monitors.ts)
+//   GET  /v1/monitors                   the org's monitors: topics, the latest pages and what became of them, runs today
+//   PATCH /v1/monitors {paused?, topics?}  pause or resume them; set the topics (searches then keep them; [] hands them back)
 //   GET  /v1/agent/runs/{runId}         one of the org's agent runs: status, files written, open question, progress log
 //   POST /v1/agent/runs/{runId}/answer {question, text}   answer the run's open question (login, 2FA code, confirm)
 //   POST /v1/login, /v1/session/refresh  browser login: magic link → Supabase access token as the bearer
@@ -38,6 +41,7 @@ import { prepareSubmission, SubmissionBlocked } from "../agent/submission-readin
 import { OFFICIAL_FORM_FILENAME, officialFormAnswers, tenderSupportsOfficialForm } from "../agent/official-form-working-copy.ts";
 import * as db from "./db.ts";
 import { liveUpgrade } from "./live.ts";
+import * as monitors from "./monitors.ts";
 
 const env = process.env;
 const SETUP = join(import.meta.dirname, "..", "app", "public", "setup.md");
@@ -507,6 +511,15 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     return [200, { received: true }];
   }
 
+  // Keenable Monitors: one URL per monitor, signed with that monitor's secret (api/monitors.ts). Answers 204 when the flag is off.
+  const monitor = p.match(/^\/webhooks\/keenable\/([^/]+)$/);
+  if (m === "POST" && monitor) {
+    const result = await monitors.webhook(monitor[1], await body(req, 1_000_000), req.headers);
+    if (result === 404) throw new ApiError(404, "not_found", "No such monitor.");
+    if (result === 400) throw new ApiError(400, "invalid_signature", "webhook-signature does not match, or the timestamp is off.");
+    return [204, ""];
+  }
+
   // The WhatsApp bridge (whatsapp/server.ts) asks which org a phone belongs to; "link <code>" from a phone links it.
   if (m === "POST" && p === "/internal/whatsapp") {
     if (!env.INTERNAL_API_KEY || sha(req.headers.authorization ?? "") !== sha(`Bearer ${env.INTERNAL_API_KEY}`)) throw unauthorized("Internal key required.");
@@ -548,6 +561,31 @@ export async function route(req: IncomingMessage): Promise<Reply> {
       return { id, md: md ?? "", deal: parsed, files: files.filter((f) => f.path.startsWith(`tenders/${id}/`)).map((f) => f.path) };
     }));
     return [200, { tenders }];
+  }
+
+  // Keenable Monitors: what the org's watch is doing, for Settings (api/monitors.ts)
+  if (p === "/v1/monitors" && m === "GET") return [200, await monitors.view(org.id, org)];
+  // Pause or resume the watch; set the topics (search-terms.md, marked as the user's so searches keep them; [] hands them back)
+  if (p === "/v1/monitors" && m === "PATCH") {
+    const b = await json(req);
+    if (!("paused" in b) && !("topics" in b)) throw bad("invalid_request", "Send paused, topics or both.");
+    if ("paused" in b && typeof b.paused !== "boolean") throw bad("invalid_request", "paused must be true or false.");
+    if ("topics" in b) {
+      const topics = Array.isArray(b.topics) && b.topics.every((t: unknown) => typeof t === "string") ? (b.topics as string[]).map(monitors.cleanTopic) : [null];
+      if (topics.length > monitors.MAX_TOPICS || topics.some((t) => !t))
+        throw bad("invalid_request", `topics: up to ${monitors.MAX_TOPICS} sentences, 10 to 300 characters each.`, "Send [] to let the next search pick them.");
+      await serial(`${org.id}/search-terms.md`, async () => {
+        let md: string;
+        try { md = monitors.withTopics((await db.readFile(org.id, "search-terms.md")) ?? "# Search terms\n", [...new Set(topics as string[])]); }
+        catch { throw new ApiError(409, "terms_unreadable", "The front matter of search-terms.md does not parse.", "Fix or delete search-terms.md, then retry."); }
+        await db.writeFile(org.id, "search-terms.md", md);
+      });
+      log({ org: org.id, monitorTopics: topics.length });
+    }
+    if ("paused" in b) await monitors.setPaused(org.id, b.paused);
+    else await monitors.syncNow(org.id);
+    const [fresh] = await db.select("orgs", `id=eq.${org.id}&select=plan_status,monitors_paused_at`);
+    return [200, await monitors.view(org.id, fresh)];
   }
 
   if (p === "/v1/keys" && m === "GET")
@@ -885,12 +923,14 @@ export async function route(req: IncomingMessage): Promise<Reply> {
       const data = await body(req, MAX_FILE);
       const write = () => db.writeFile(org.id, path, data, FILE_TYPES[ext]);
       await serial(path === "profile.md" ? org.id : `${org.id}/${path}`, write); // sections write profile.md, apply writes deal.json
+      if (path === "search-terms.md") monitors.syncSoon(org.id); // its monitors: list is the org's Keenable Monitors
       log({ org: org.id, file: path, bytes: data.length });
       return [200, { path, size: data.length }];
     }
 
     if (m === "DELETE") {
       if (!(await db.deleteFile(org.id, path))) throw noFile(path);
+      if (path === "search-terms.md") monitors.syncSoon(org.id);
       if (path.startsWith("documents/")) await db.remove("documents", `org_id=eq.${org.id}&path=eq.${db.q(path)}`);
       log({ org: org.id, deleted: path });
       return [204, ""];
@@ -1134,6 +1174,7 @@ function checkPath(path: string, file = false): string {
 
 /** The HTTP server's `upgrade` handler: the live WebSocket (/v1/stream). False for other paths, e.g. Vite's HMR. */
 export const upgrade = liveUpgrade((token, orgHeader) => authToken(token, orgHeader));
+monitors.start(PAID); // Keenable Monitors for paid orgs; feature flag KEENABLE_MONITORS
 
 export function handler(req: IncomingMessage, res: ServerResponse) {
   // CORS for the platform UI (#9): bearer keys, no cookies.

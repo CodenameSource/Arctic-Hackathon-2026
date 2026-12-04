@@ -8,6 +8,7 @@ import { api, ApiError } from "../api"
 import { Px, Starburst, TextLink, Win, WhatsAppLogo, waLink } from "../ds"
 import { useStore } from "../store"
 import { Plan } from "./Billing"
+import { MonitorsCard } from "../components/Monitors"
 
 type Key = { id: string; prefix: string; created_at: string }
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
@@ -49,6 +50,8 @@ export default function Settings() {
         </Win>
 
         <WhatsAppCard />
+
+        <MonitorsCard />
 
         <Win title="api-keys" className="ap-span-2" action={<button className="td-win-action" onClick={() => setNaming(true)}>New key</button>}>
           <ul className="ap-list">

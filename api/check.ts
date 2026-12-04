@@ -15,8 +15,35 @@ process.env.INTERNAL_API_KEY = "internal-check-key-0123456789abcdef";
 // CREEM, stubbed: the product's price and checkouts; webhooks are signed here with the test secret.
 Object.assign(process.env, { CREEM_API_KEY: "creem_test_check", CREEM_PRODUCT_ID: "prod_check", CREEM_WEBHOOK_SECRET: "whsec_check", APP_URL: "http://localhost:5173", FREE_MESSAGES: "1" });
 const checkouts: any[] = [], realFetch = globalThis.fetch;
+// Keenable Monitors, stubbed: every call is recorded; creates hand out a webhook secret and keep their idempotency key
+// (`loseNextCreate` makes one, then answers 504 as if the answer was lost); results list two polled pages.
+const keenableCalls: { method: string; path: string; key: string | null; idem: string | null; body: any }[] = [];
+const createdFor = new Map<string, object>();
+let monitorCount = 0, loseNextCreate = false;
+const secretFor = (n: number | string) => `whsec_${Buffer.from(`check-secret-${n}`).toString("base64")}`;
+function keenableStub(u: string, init?: RequestInit) {
+  const h = new Headers(init?.headers), method = init?.method ?? "GET", path = u.slice("https://api.keenable.ai".length);
+  const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+  keenableCalls.push({ method, path, key: h.get("x-api-key"), idem: h.get("idempotency-key"), body });
+  if (method === "POST" && path === "/v1/monitors") {
+    const key = h.get("idempotency-key")!;
+    if (!createdFor.has(key)) {
+      const id = `mon_${run}_${++monitorCount}`;
+      createdFor.set(key, { id, status: "active", webhook: body.webhook ? { ...body.webhook, secret: secretFor(id) } : null });
+    }
+    if (loseNextCreate) { loseNextCreate = false; return new Response("gateway timeout", { status: 504 }); }
+    return Response.json(createdFor.get(key), { status: 201 });
+  }
+  if (method === "GET" && path.endsWith("/results?limit=20"))
+    return Response.json({ data: [{ url: `https://ted.europa.eu/en/notice/-/detail/${run}-polled`, title: "Polled notice", importance: 4 }], has_more: true, next_cursor: "c2" });
+  if (method === "GET" && path.endsWith("/results?limit=20&cursor=c2"))
+    return Response.json({ data: [{ url: `https://ted.europa.eu/en/notice/-/detail/${run}-polled-2`, title: "Older polled notice", importance: 3 }], has_more: false, next_cursor: null });
+  const id = path.split("/")[3];
+  return Response.json({ id, ...(body?.webhook ? { webhook: { ...body.webhook, secret: secretFor(`${id}-added`) } } : {}) });
+}
 globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
   const u = String(url);
+  if (u.startsWith("https://api.keenable.ai/")) return keenableStub(u, init);
   if (!u.startsWith("https://test-api.creem.io/")) return realFetch(url, init);
   assert.equal(new Headers(init?.headers).get("x-api-key"), "creem_test_check");
   if (u.includes("/v1/products?product_id=prod_check")) return Response.json({ id: "prod_check", price: 4900, currency: "EUR", billing_period: "every-month" });
@@ -578,6 +605,199 @@ delete process.env.AGENT_API_URL;
 assert.equal((await searchAgain()).body.error.code, "agent_offline");
 assert.equal((await call("POST", "/v1/tenders", { key: other, json: { title: "Found by the free search" } })).status, 201);
 assert.equal((await searchAgain()).body.error.code, "payment_required", "the free search found a tender");
+// Keenable Monitors (#70), feature flag on by default: the paid org's search-terms.md topics become monitors, signed
+// deliveries become hits, hits go to the agent's triage job. Off: the monitors are paused and deliveries dropped.
+{
+  const monitors = await import("./monitors.ts");
+  assert.deepEqual(monitors.flag(), { on: false, why: "no KEENABLE_API_KEY" }, "off without a key");
+  Object.assign(process.env, { KEENABLE_API_KEY: "kn_check", PUBLIC_API_URL: "https://api.check.example" });
+  assert.deepEqual(monitors.flag(), { on: true }, "on by default");
+  const topics = ["Public tender notices for port logistics software in Germany", "Rail freight planning software tenders in the Netherlands", "Third topic about fleet tracking SaaS tenders in Austria", "A fourth topic that is one too many for the list"];
+  assert.deepEqual(monitors.monitorQueries(`---\nmonitors:\n  - "${topics[0]}"\n  - short\n  - '${topics[1]}'\n  - ${topics[2]}\n  - ${topics[3]}\nother: x\n---\n# Terms`), topics.slice(0, 3));
+  assert.deepEqual(monitors.monitorQueries("# Terms\nmonitors:\n  - Not in the front matter at all, ignored"), []);
+  assert.deepEqual(monitors.monitorQueries(`---\nmonitors: ["${topics[0]}", '${topics[1]}']\n---\n`), topics.slice(0, 2), "a flow list");
+  assert.deepEqual(monitors.monitorQueries(`---\nmonitors:\n  - >-\n    ${topics[0]}\n---\n`), [topics[0]], "a folded string");
+  assert.deepEqual(monitors.monitorQueries("---\nmonitors: [unclosed\n---\n"), [], "YAML that does not parse");
+  const terms = (list: string[]) => putFile("search-terms.md", `---\nmonitors:\n${list.map((t) => `  - "${t}"`).join("\n")}\n---\n# Search terms\n`);
+  const rows = async () => (await db.select("monitors", `org_id=eq.${org.id}&select=*&order=query`));
+  const ours = () => keenableCalls.filter((c) => c.body?.metadata?.org === org.id || c.path.includes(`mon_${run}_`));
+  const hits = async () => db.select("monitor_hits", `org_id=eq.${org.id}&select=url,state,run&order=created_at`);
+
+  // a paid org: one monitor per topic, each with its own webhook URL, the org in metadata, the row id as idempotency key
+  await terms(topics.slice(0, 2));
+  await monitors.tick();
+  let mine = await rows();
+  assert.deepEqual(mine.map((r) => [r.query, r.status, !!r.keenable_id, r.secret?.startsWith("whsec_")]), [[topics[0], "active", true, true], [topics[1], "active", true, true]]);
+  const creates = ours().filter((c) => c.method === "POST");
+  assert.equal(creates.length, 2);
+  for (const c of creates) {
+    const row = mine.find((r) => r.query === c.body.search.query)!;
+    assert.deepEqual([c.key, c.idem, c.body.metadata, c.body.webhook], ["kn_check", row.id, { org: org.id, monitor: row.id },
+      { url: `https://api.check.example/webhooks/keenable/${row.id}`, events: ["monitor.result.found", "monitor.disabled"] }]);
+  }
+  let before = ours().length;
+  await monitors.tick();
+  assert.equal(ours().length, before, "nothing changed: no calls");
+
+  // the webhook: Standard Webhooks signature with that monitor's secret, within 5 minutes; a page is stored once
+  const [m1] = mine;
+  const deliver = (row: any, event: object, o: { ts?: number; sig?: string; path?: string } = {}) => {
+    const raw = JSON.stringify(event), id = `msg_${Math.random()}`, ts = String(o.ts ?? Math.floor(Date.now() / 1000));
+    const sig = createHmac("sha256", Buffer.from(row.secret.slice(6), "base64")).update(`${id}.${ts}.${raw}`).digest("base64");
+    return fetch(`${API}${o.path ?? `/webhooks/keenable/${row.id}`}`, { method: "POST", headers: { "webhook-id": id, "webhook-timestamp": ts, "webhook-signature": o.sig ?? `v1,old v1,${sig}` }, body: raw });
+  };
+  const found = (url: string) => ({ id: `evt_${Math.random()}`, type: "monitor.result.found", created_at: new Date().toISOString(), data: { monitor_id: m1.keenable_id, result: { url, title: "Port software notice", summary: "A port tenders berth planning software.", importance: 4, published_at: null } }, metadata: { org: org.id, monitor: m1.id } });
+  const notice = `https://ted.europa.eu/en/notice/-/detail/${run}-1`;
+  assert.equal((await deliver(m1, found(notice))).status, 204);
+  assert.equal((await deliver(m1, found(notice))).status, 204, "redelivered");
+  assert.deepEqual(await hits(), [{ url: notice, state: "new", run: null }], "stored once");
+  // what Settings shows: the topics and the page, no secrets or Keenable ids; another org sees none of it
+  const shown = async (key = k) => (await call("GET", "/v1/monitors", { key })).body;
+  let v = await shown();
+  assert.deepEqual([v.state, v.topics.map((t: any) => [t.query, t.status]), v.runs], ["on", [[topics[0], "active"], [topics[1], "active"]], { today: 0, per_day: 3 }]);
+  assert.deepEqual(v.pages.map((p: any) => [p.url, p.state, p.topic, p.title]), [[notice, "waiting", topics[0], "Port software notice"]]);
+  assert.ok(!JSON.stringify(v).includes("whsec_") && !JSON.stringify(v).includes("mon_"), "no secrets or Keenable ids");
+  assert.deepEqual((await shown(other)).topics, []);
+  assert.equal((await call("GET", "/v1/monitors")).status, 401);
+  assert.equal((await deliver(m1, found(notice), { sig: "v1,AAAA" })).status, 400, "wrong signature");
+  assert.equal((await deliver({ ...m1, secret: mine[1].secret }, found(notice))).status, 400, "another monitor's secret");
+  assert.equal((await deliver(m1, found(notice), { ts: Math.floor(Date.now() / 1000) - 600 })).status, 400, "too old");
+  assert.equal((await deliver(m1, found(notice), { path: "/webhooks/keenable/00000000-0000-0000-0000-000000000000" })).status, 404);
+  assert.equal((await deliver(m1, found(notice), { path: "/webhooks/keenable/nope" })).status, 404);
+
+  // triage: the org's new pages go to its agent in one run, then they are sent
+  const triaged: any[] = [];
+  const agent = createServer(async (req, res) => {
+    let b = ""; for await (const c of req) b += c;
+    triaged.push(JSON.parse(b));
+    res.writeHead(202).end(JSON.stringify({ id: `triage-${triaged.length}`, status: "running" }));
+  }).listen(0, "127.0.0.1");
+  await new Promise((r) => agent.once("listening", r));
+  process.env.AGENT_API_URL = `http://127.0.0.1:${(agent.address() as { port: number }).port}`;
+  await monitors.dispatch(org.id);
+  assert.deepEqual(triaged, [{ org: org.id, job: "triage", pages: [{ url: notice, title: "Port software notice", summary: "A port tenders berth planning software." }] }]);
+  assert.deepEqual(await hits(), [{ url: notice, state: "sent", run: "triage-1" }]);
+  v = await shown();
+  assert.deepEqual([v.pages[0].state, v.pages[0].run, v.runs.today], ["sent", "triage-1", 1]);
+  await monitors.dispatch(org.id);
+  assert.equal(triaged.length, 1, "nothing new: no run");
+
+  // flag off: monitors paused, deliveries answered 204 and dropped, no triage; back on: resumed
+  process.env.KEENABLE_MONITORS = "0";
+  before = ours().length;
+  await monitors.tick();
+  assert.deepEqual(ours().slice(before).map((c) => [c.method, c.body]), [["PATCH", { status: "paused" }], ["PATCH", { status: "paused" }]]);
+  assert.deepEqual((await rows()).map((r) => r.status), ["paused", "paused"]);
+  assert.equal((await deliver(m1, found(`${notice}-off`))).status, 204);
+  assert.equal((await hits()).length, 1, "dropped while off");
+  await monitors.dispatch(org.id);
+  assert.equal(triaged.length, 1);
+  delete process.env.KEENABLE_MONITORS;
+  before = ours().length;
+  await monitors.tick();
+  assert.deepEqual(ours().slice(before).map((c) => [c.method, c.body]), [["PATCH", { status: "active" }], ["PATCH", { status: "active" }]]);
+
+  // a topic dropped from search-terms.md: its monitor is deleted
+  await terms([topics[0]]);
+  before = ours().length;
+  await monitors.tick();
+  assert.deepEqual(ours().slice(before).map((c) => [c.method, c.path]), [["DELETE", `/v1/monitors/${mine[1].keenable_id}`]]);
+  assert.deepEqual((await rows()).map((r) => r.query), [topics[0]]);
+
+  // no public https address (local): created without a webhook and polled; once there is one, the webhook is added
+  delete process.env.PUBLIC_API_URL; // APP_URL is http://localhost:5173
+  await terms([topics[0], topics[2]]);
+  before = ours().length;
+  await monitors.tick();
+  const polled = ours().slice(before);
+  assert.deepEqual(polled.map((c) => [c.method, c.body?.webhook]), [["POST", undefined], ["GET", undefined], ["GET", undefined]]);
+  const pollRow = (await rows()).find((r) => r.query === topics[2])!;
+  assert.deepEqual([pollRow.secret, polled[1].path, polled[2].path], [null, `/v1/monitors/${pollRow.keenable_id}/results?limit=20`, `/v1/monitors/${pollRow.keenable_id}/results?limit=20&cursor=c2`]);
+  assert.deepEqual((await hits()).filter((h) => h.url.includes(`${run}-polled`)).map((h) => h.run), ["triage-2", "triage-2"], "polled two pages, then triaged in the same pass");
+  process.env.PUBLIC_API_URL = "https://api.check.example";
+  before = ours().length;
+  await monitors.tick();
+  const third = (await rows()).find((r) => r.query === topics[2])!;
+  assert.deepEqual(ours().slice(before).map((c) => [c.method, c.body?.webhook?.url]), [["PATCH", `https://api.check.example/webhooks/keenable/${third.id}`]]);
+  assert.equal(third.secret, secretFor(`${third.keenable_id}-added`));
+
+  // search-terms.md written: synced a minute later (shortened here) without a pass. Keenable made the monitor but its
+  // answer was lost: the row waits, and the next sync asks again under the same key and gets the same monitor.
+  monitors.timing.syncDelayMs = 20;
+  loseNextCreate = true;
+  before = ours().length;
+  await terms([topics[0], topics[2], topics[1]]);
+  const waitFor = async (ok: () => Promise<boolean>) => { for (let i = 0; i < 50 && !(await ok()); i++) await new Promise((r) => setTimeout(r, 50)); };
+  await waitFor(async () => ours().length > before);
+  await new Promise((r) => setTimeout(r, 200));
+  const lost = (await rows()).find((r) => r.query === topics[1])!;
+  assert.deepEqual([lost.keenable_id, lost.secret], [null, null], "the answer was lost");
+  assert.equal((await deliver({ ...lost, secret: secretFor("x") }, found(`${notice}-lost`))).status, 404, "no secret yet");
+  await monitors.tick();
+  const retried = ours().filter((c) => c.method === "POST" && c.idem === lost.id);
+  assert.equal(retried.length, 2, "asked twice under the row id");
+  const kept = (await rows()).find((r) => r.query === topics[1])!;
+  assert.deepEqual([kept.id, kept.keenable_id, kept.secret], [lost.id, (createdFor.get(lost.id) as any).id, (createdFor.get(lost.id) as any).webhook.secret], "the monitor Keenable made, not a second one");
+  monitors.timing.syncDelayMs = 60_000;
+
+  // at most MONITOR_RUNS_PER_DAY triage runs per org in 24 hours; the rest waits, best first
+  process.env.MONITOR_RUNS_PER_DAY = "2";
+  assert.equal((await deliver(m1, found(`${notice}-capped`))).status, 204);
+  await monitors.dispatch(org.id);
+  assert.equal(triaged.length, 2, "two runs today already");
+  assert.equal((await hits()).find((h) => h.url === `${notice}-capped`)?.state, "new", "waits");
+  assert.equal((await shown()).pages.find((p: any) => p.url === `${notice}-capped`).state, "queued", "shown as queued for the daily limit");
+  delete process.env.MONITOR_RUNS_PER_DAY; // 3
+  await Promise.all([monitors.dispatch(org.id), monitors.dispatch(org.id)]);
+  assert.equal(triaged.length, 3, "one run, not two");
+  assert.deepEqual((await hits()).find((h) => h.url === `${notice}-capped`), { url: `${notice}-capped`, state: "sent", run: "triage-3" });
+
+  // the plan lapses: paused, and no triage
+  await db.update("orgs", `id=eq.${org.id}`, { plan_status: "canceled" });
+  before = ours().length;
+  await monitors.tick();
+  assert.deepEqual(ours().slice(before).map((c) => c.body), [{ status: "paused" }, { status: "paused" }, { status: "paused" }]);
+  await db.update("orgs", `id=eq.${org.id}`, { plan_status: "active" });
+
+  // Settings: the user sets the topics (marked as theirs, synced at once), pauses and resumes the watch, hands topics back
+  const patch = (json: object) => call("PATCH", "/v1/monitors", { key: k, json });
+  const callsOf = async (fn: () => Promise<unknown>) => { const b = ours().length; await fn(); return ours().slice(b).map((c) => [c.method, c.body?.status ?? c.path]).sort(); };
+  let changed = await callsOf(() => patch({ topics: [` ${topics[0]} `, topics[2]] }));
+  assert.deepEqual(changed, [["DELETE", `/v1/monitors/${kept.keenable_id}`], ["PATCH", "active"], ["PATCH", "active"]], "the dropped topic deleted, the others resumed, without a pass");
+  v = await shown();
+  assert.deepEqual([v.state, v.topics_by, v.topics.map((t: any) => t.query)], ["on", "user", [topics[0], topics[2]]]);
+  const termsMd = (await call("GET", "/v1/files/search-terms.md", { key: k })).body;
+  assert.match(termsMd, /monitors_by: user/);
+  assert.deepEqual(monitors.monitorQueries(termsMd), [topics[0], topics[2]]);
+  changed = await callsOf(() => patch({ paused: true }));
+  assert.deepEqual(changed, [["PATCH", "paused"], ["PATCH", "paused"]], "paused at once");
+  v = await shown();
+  assert.equal(v.state, "paused");
+  assert.ok(v.paused_at);
+  assert.deepEqual(await callsOf(() => monitors.tick()), [], "a pass leaves a paused org alone");
+  assert.equal((await deliver(m1, found(`${notice}-paused`))).status, 204);
+  await monitors.dispatch(org.id);
+  assert.equal(triaged.length, 3, "no triage while paused");
+  process.env.MONITOR_RUNS_PER_DAY = "10"; // 3 used above
+  changed = await callsOf(() => patch({ paused: false }));
+  assert.deepEqual(changed, [["PATCH", "active"], ["PATCH", "active"]], "resumed at once");
+  await new Promise((r) => setTimeout(r, 300)); // the waiting page goes to triage right after
+  assert.equal(triaged.length, 4, "the page that waited goes to triage");
+  delete process.env.MONITOR_RUNS_PER_DAY;
+  changed = await callsOf(() => patch({ topics: [] }));
+  assert.deepEqual(changed.map((c) => c[0]), ["DELETE", "DELETE"], "no topics: monitors removed");
+  v = await shown();
+  assert.deepEqual([v.topics, v.topics_by], [[], "agent"], "the next search picks topics again");
+  for (const bad of [{}, { paused: "yes" }, { topics: ["short"] }, { topics: topics }, { topics: "x" }])
+    assert.equal((await patch(bad)).status, 400, JSON.stringify(bad));
+  assert.equal((await call("PATCH", "/v1/monitors", { json: { paused: true } })).status, 401);
+
+  agent.close(); agent.closeAllConnections();
+  delete process.env.AGENT_API_URL;
+  await db.remove("monitors", `org_id=eq.${org.id}`); // no leftovers for the next run of this check
+  await call("DELETE", "/v1/files/search-terms.md", { key: k });
+  delete process.env.KEENABLE_API_KEY;
+}
 
 // signup rate limit: 5 per hour per IP (4 used above)
 const limited = await call("POST", "/v1/signup", { json: { email: `x+${run}@x.example`, company: "X" } });

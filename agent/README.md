@@ -20,9 +20,10 @@ node server.ts                       # HTTP on :8788
 |---|---|
 | `POST /agent/chat` `{org, session, text, turn?}` → `{reply}` | one chat turn, the WhatsApp bridge contract (#17). `session` (the sender's phone) keeps its own thread; turns of one thread run one at a time. `turn` (uuid) names the turn's [live events](#live-events). With `accept: application/x-ndjson` it streams one line per step (`{kind: "step", text}`, also `{kind: "text"}` chunks of the reply), then `{reply}` or `{error}` |
 | `POST /agent/runs` `{org, job: "search"}` → `202 {id, status: "running"}` | tender search in the background, one run per org at a time. A run that fails before the agent spends anything (tools did not load, file API down) is retried after 1, 5 and 15 min |
+| `POST /agent/runs` `{org, job: "triage", pages: [{url, title?, summary?}]}` → `202 {id, status: "running"}` | new pages from the platform's Keenable Monitors (1 to 20, http(s)): keeps the open tenders among them as a search would, and texts the user about one with fit 4 or more. Started by the API ([monitors.md](../docs/monitors.md)). Same queue and retries as search |
 | `POST /agent/runs` `{org, job: "apply", tender}` → `202 {id, status: "running"}` | drafts the application for one tender in the background: `application.md` and `drafts/`. A rerun revises them. 404 if `tenders/<tender>/tender.md` does not exist. Same queue and retries as search |
 | `POST /agent/runs` `{org, job: "submit", tender}` → `202 {id, status: "running"}` | starts a portal submission when the application is approved, the listed drafts match their approved revisions, and the required uploads are available ([below](#submit-runs)). Returns 409 if any check fails or the tender already has an active submit run. Same queue, no retries |
-| `GET /agent/runs/:id` | `job`, `tender` (apply, submit), `status` (running, waiting, done, failed), `summary`, `files` written, `costUsd`, `turns`, `errors`, `retries`. Submit runs also: `question` `{id, text, kind, secret}` while waiting, `log` (progress lines) |
+| `GET /agent/runs/:id` | `job`, `tender` (apply, submit), `pages` (triage), `status` (running, waiting, done, failed), `summary`, `files` written, `costUsd`, `turns`, `errors`, `retries`. Submit runs also: `question` `{id, text, kind, secret}` while waiting, `log` (progress lines) |
 | `POST /agent/runs/:id/answer` `{question, text}` → `{ok: true}` | the user's answer to the open question (`text` up to 2,000 characters). 404 unknown run, 409 if `question` is not the open one. Never logged or echoed |
 | `GET /healthz` | `{ok: true}` |
 
@@ -71,7 +72,7 @@ Layout from [docs/storage.md](../docs/storage.md#org-folder):
 |---|---|
 | `profile.md` | company profile, read |
 | `documents/` | deal room, read only |
-| `search-terms.md` | markets, CPV codes and queries the agent derived, written |
+| `search-terms.md` | markets, CPV codes and queries the agent derived, written. Its front matter's `monitors:` list (up to 3 topics) becomes the org's Keenable Monitors ([monitors.md](../docs/monitors.md)) |
 | `buyers/<slug>.md` | one per buyer (public organisation), shared by its tenders: past awards and patterns, `checked` date in the front matter. Searched again when older than 90 days. Format in [`prompts.ts`](prompts.ts) |
 | `tenders/<id>/tender.md` | one per tender, id from `POST /v1/tenders`. YAML front matter in the shape of the app's `Tender` (`id title buyer country market type value currency deadline fit chance odds effort source why reqs people found`; `currency` is the notice's ISO 4217 code, `reqs[].state` is met, likely, hard or unknown, `odds` records documented buyer awards and is omitted when none were found, and `chance` is optional and appears only when those awards support an estimate), then Summary and Risks and gaps. Format in [`prompts.ts`](prompts.ts) |
 | `tenders/<id>/application.md` | written by the apply job: how and where to submit (`method where language`), every document the bid needs (`docs[]`: `file`, `state` drafted or needs-you, `note`), `steps`, then Notes. Format in [`prompts.ts`](prompts.ts) |
@@ -84,14 +85,14 @@ Layout from [docs/storage.md](../docs/storage.md#org-folder):
 | Var | |
 |---|---|
 | `ANTHROPIC_API_KEY` | Claude API key |
-| `KEENABLE_API_KEY` | optional; keyless works with a per-IP rate limit |
+| `KEENABLE_API_KEY` | optional; keyless works with a per-IP rate limit. Set it in production |
 | `TENDORA_API_URL`, `INTERNAL_API_KEY` | the file API's `/v1` base and the internal key for org agents (same value as in `api/`) |
 | `WHATSAPP_URL` | the WhatsApp bridge (`whatsapp/`), e.g. `http://127.0.0.1:8787`; enables `send_whatsapp` and `send_whatsapp_visual` |
 | `REDIS_URL` | optional: [live events](#live-events) for the app, e.g. `redis://127.0.0.1:6379` (`rediss://` for TLS) |
 | `APP_URL` | optional: the app, for the links in [WhatsApp nudges](#whatsapp-nudges) |
 | `AGENT_STATE_DIR` | runtime state (SDK working dirs), never org data; default `~/.tendora-agent` |
 | `AGENT_MODEL` | default `claude-haiku-5-5` ([why](../docs/agent-model-eval.md)) |
-| `AGENT_EFFORT` | overrides the per-job effort (search, apply and submit `high`, chat `low`) |
+| `AGENT_EFFORT` | overrides the per-job effort (search, triage, apply and submit `high`, chat `low`) |
 | `AGENT_MAX_BUDGET_USD` | stop a run above this spend; default `5` |
 | `AGENT_RETRY_MINUTES` | waits before retrying a run that failed at $0; default `1,5,15` |
 | `AGENT_API_KEY` | bearer key for the HTTP API |
