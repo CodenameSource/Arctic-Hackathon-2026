@@ -29,7 +29,7 @@ The agent runs in the background and keeps the CEO in the loop.
 
 **Authentication**
 - Agents: the agent creates an API key, registers a user with an email address, and keeps the key for later calls.
-- Humans: email magic link.
+- Humans: email magic link. On the start screen, **Log in** and **Log in with email** move keyboard focus to **Work email**.
 
 ## 2. Search and requirements (platform)
 
