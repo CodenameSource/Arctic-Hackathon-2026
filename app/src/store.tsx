@@ -23,8 +23,14 @@ export type Onboarding = {
   complete: boolean; claimed: boolean; progress: { done: number; required: number }
   sections: Section[]; documents: { id: string; kind: string; name: string }[]; next: { call: string; say: string } | null
   whatsapp: string | null
+  /** The first search on the org agent; null until the profile is complete. */
+  search: Search | null
   /** paywall: the first search found tenders and there is no paid plan. checkout: null when CREEM isn't configured. */
   billing: { status: string; paid: boolean; paywall: boolean; price: string | null; checkout: string | null }
+}
+export type Search = {
+  state: "offline" | "starting" | "running" | "done" | "failed" | "unreachable"
+  run?: string; started_at?: string; ended_at?: string; found?: number; error?: string
 }
 type Row = { id: string; md: string; deal: DealFile | null; files: string[] }
 /** POST /v1/tenders/{id}/apply: the deal, and whether the org agent took the apply job. */

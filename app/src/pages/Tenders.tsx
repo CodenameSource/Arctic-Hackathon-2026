@@ -2,6 +2,7 @@ import { useMemo, useState } from "react"
 import { MARKETS } from "../data"
 import { Fit, Flag, MarketFlags, Px, Sq, TextLink, Win, WorldMap } from "../ds"
 import { cn } from "@/lib/utils"
+import { agentState } from "../search"
 import { useStore } from "../store"
 import { counts, daysLeft, deadline, go, isClosed, money, STATE, status } from "../tenders"
 
@@ -34,7 +35,7 @@ export default function Tenders() {
     ...TENDERS.filter((t) => t.found).map((t) => [t.found!, `Found: ${t.title}`]),
     ...deals.filter((d) => d.applied_at).map((d) => [d.applied_at!, `Applied: ${title(d.tenderId)}`]),
   ].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 8).reverse()
-  const searching = !!me?.complete && TENDERS.length === 0
+  const agent = me && agentState(me, TENDERS.length)
 
   return (
     <>
@@ -79,7 +80,7 @@ export default function Tenders() {
         <Win title="agent.log" bodyClassName="!p-0">
           <ol className="ap-log">
             {log.map(([time, line]) => <li key={time + line}><time>{day(time)}</time><span>{line}</span></li>)}
-            <li className="is-live"><time>now</time><span>{!me?.complete ? "Waiting for your profile" : searching ? "Searching for tenders" : "Up to date"}<i className="ap-caret" /></span></li>
+            <li className="is-live"><time>now</time><span>{agent?.line ?? "Loading…"}<i className="ap-caret" /></span></li>
           </ol>
         </Win>
       </section>
@@ -97,14 +98,11 @@ export default function Tenders() {
               {TENDERS.length ? <>
                 <b>No tenders in this view</b>
                 <button type="button" className="td-link" onClick={() => { setView("all"); setMarket(null) }}>Show all tenders<span aria-hidden className="td-arrow">→</span></button>
-              </> : !me?.complete ? <>
-                <b>Your agent is still filling your profile</b>
-                <p className="td-muted -mt-2 !text-[14px]">{me?.progress.done} of {me?.progress.required} sections done. The search starts when the profile is complete.</p>
-                <a href="#/profile" className="td-link">Open profile<span aria-hidden className="td-arrow">→</span></a>
-              </> : <>
-                <b>Searching for tenders</b>
-                <p className="td-muted -mt-2 !text-[14px]">The first search takes a few minutes. Matches show up here.</p>
-              </>}
+              </> : agent ? <>
+                <b>{agent.empty.title}</b>
+                <p className="td-muted -mt-2 !text-[14px]">{agent.empty.text}</p>
+                {!me?.complete && <a href="#/profile" className="td-link">Open profile<span aria-hidden className="td-arrow">→</span></a>}
+              </> : null}
             </div>
           ) : (
             <div className="overflow-x-auto">

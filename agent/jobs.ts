@@ -1,5 +1,5 @@
 // What the HTTP API runs: chat turns that keep a thread per sender, and background runs (tender search, applications, submissions).
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -56,7 +56,18 @@ export type Run = {
   summary?: string; errors?: string[]; costUsd?: number; turns?: number; files: string[]; retries?: number;
   question?: Question; log?: string[]; // submit runs: the open question (while waiting) and public progress lines
 };
-const runs = new Map<string, Run>(); // in memory, lost on restart; fine while runs take minutes
+const runs = new Map<string, Run>();
+// Kept in AGENT_STATE_DIR/runs.json once the server calls restoreRuns, so a restart neither loses a run nor its id.
+// Imported elsewhere (the self-check), runs stay in memory and nothing on disk is read or written.
+let runsFile: string | undefined;
+const KEEP_RUNS_MS = 7 * 86_400_000;
+function saveRuns() {
+  if (!runsFile) return;
+  const cutoff = Date.now() - KEEP_RUNS_MS;
+  for (const [id, r] of runs) if (r.ended && Date.parse(r.ended) < cutoff) runs.delete(id);
+  writeFileSync(`${runsFile}.tmp`, JSON.stringify([...runs.values()]));
+  renameSync(`${runsFile}.tmp`, runsFile);
+}
 // The live side of a submit run: its browser, open question and secrets. Never part of the Run that GET returns.
 const submits = new Map<string, Submit>();
 // A run that failed before the agent did anything (tools did not load, file API down) is tried again after these
@@ -76,6 +87,25 @@ export function answer(id: string, question: string, text: string): "ok" | "unkn
   return submits.get(id)?.answer(question, text) ? "ok" : "not open";
 }
 
+/** Load the runs kept in `file` and keep saving there from now on. A search or buyer research the restart cut off starts
+ *  again under its id, so whoever polls it sees it go on (research skips a buyer map already written). An apply or submit run fails: its browser and drafts in progress are
+ *  gone, and its user starts it again. */
+export function restoreRuns(file = join(STATE_DIR, "runs.json")) {
+  runsFile = file;
+  let kept: Run[] = [];
+  try { if (existsSync(file)) kept = JSON.parse(readFileSync(file, "utf8")); }
+  catch (e) { log({ runsFile: file, unreadable: String(e) }); }
+  const now = new Date().toISOString();
+  for (const r of kept) {
+    runs.set(r.id, r);
+    if (r.status !== "running" && r.status !== "waiting") continue;
+    if (r.job === "search" || r.job === "research") { log({ run: r.id, org: r.org, restarted: r.job }); launch(r, true); continue; }
+    delete r.question;
+    Object.assign(r, { status: "failed", ended: now, errors: [`The agent restarted during this run. ${r.job === "apply" ? "Press Apply" : "Submit it"} again.`] });
+  }
+  saveRuns();
+}
+
 /** A background run; `tender` is the tender id for an apply or submit run. One run per org at a time. */
 export function startRun(org: string, job: Job = "search", tender?: string, ifMissing = false): Run {
   if (job === "research") {
@@ -83,10 +113,18 @@ export function startRun(org: string, job: Job = "search", tender?: string, ifMi
     if (active) return active;
   }
   const run: Run = { id: randomUUID(), org, job, ...(tender ? { tender } : {}), status: "running", started: new Date().toISOString(), files: [] };
+  launch(run, ifMissing);
+  return run;
+}
+
+function launch(run: Run, ifMissing = false): void {
+  const { org } = run;
   runs.set(run.id, run);
+  saveRuns();
   serial(org, async () => {
     for (let n = 0; ; n++) {
       const retry = await attempt(run, ifMissing);
+      saveRuns();
       if (!retry || n >= RETRY_MINUTES.length) return;
       log({ run: run.id, org, retryInMinutes: RETRY_MINUTES[n], errors: run.errors });
       Object.assign(run, { status: "running", retries: n + 1 });
@@ -94,8 +132,7 @@ export function startRun(org: string, job: Job = "search", tender?: string, ifMi
     }
   })
     .catch((e) => Object.assign(run, { status: "failed", errors: [String(e)] }))
-    .finally(() => { run.ended = new Date().toISOString(); log({ run: run.id, org, status: run.status, cost: run.costUsd }); });
-  return run;
+    .finally(() => { run.ended = new Date().toISOString(); saveRuns(); log({ run: run.id, org, status: run.status, cost: run.costUsd }); });
 }
 
 /** One attempt. True when it failed before the agent spent anything, so trying again is free. */

@@ -65,7 +65,7 @@ curl -s -X POST -H "Authorization: Bearer $(cat ~/.config/crispy-tenders/key)" \
 This can wait: until it's done the account works for 7 days, but can't apply to tenders.
 Check: the status shows `claimed: true`.
 
-**6. Finish.** Repeat steps 2–4 until the status says `complete: true`. Crispy Tenders then starts the first search.
+**6. Finish.** Repeat steps 2–4 until the status says `complete: true`. Crispy Tenders then starts the first search; `search.state` in the status shows how it goes (`running`, then `done` with `found`).
 Check: `complete: true`.
 
 **7. WhatsApp (optional).** Your user can chat with their Crispy Tenders agent on WhatsApp. Ask if they want it, then:

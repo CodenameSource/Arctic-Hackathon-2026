@@ -163,24 +163,63 @@ async function orgStatus(org: Org) {
   return { ...s, whatsapp: org.whatsapp ?? null };
 }
 
-/** First complete profile: the org agent's first search (#8 / #22). Runs once per org. */
+/** First complete profile: the org agent's first search (#8 / #22). Runs once per org, once an agent is connected. */
 async function onComplete(org: Org) {
-  const [first] = await db.update("orgs", `id=eq.${org.id}&search_started_at=is.null`, { search_started_at: iso(Date.now()) });
+  if (!env.AGENT_API_URL) return; // not claimed: the search starts on the first status read after the agent is connected
+  const [first] = await db.update("orgs", `id=eq.${org.id}&search_started_at=is.null`, { search_started_at: iso(Date.now()), search_run: null, search_error: null });
   if (!first) return;
   // No email here: the signup email already holds a login link, and the built-in mail allows 2 an hour.
-  await firstSearch(org).catch(async (e) => {
-    // Nothing was searched: the next status read starts over.
-    await db.update("orgs", `id=eq.${org.id}`, { search_started_at: null });
-    log({ org: org.id, search: "failed, retried on the next status read", error: String(e) });
-  });
+  try {
+    await db.update("orgs", `id=eq.${org.id}`, { search_run: await handOver(org) });
+  } catch (e) {
+    // Refused: a retry would not help, the status shows why. Unreachable: nothing was searched, the next status read starts over.
+    const refused = e instanceof SearchRefused;
+    await db.update("orgs", `id=eq.${org.id}`, { search_error: String((e as Error).message), ...(refused ? {} : { search_started_at: null }) });
+    log({ org: org.id, search: refused ? "refused by the agent" : "failed, retried on the next status read", error: String(e) });
+  }
+}
+
+const HANDOVER_MS = 3 * 60_000;
+/** The first search as the app shows it: null until the profile is complete. Asks the org agent for the run's state. */
+type Search = { state: "offline" | "starting" | "running" | "done" | "failed" | "unreachable"; run?: string; started_at?: string; ended_at?: string; found?: number; error?: string };
+async function searchStatus(org: Org, complete: boolean): Promise<Search | null> {
+  if (!complete) return null;
+  if (!env.AGENT_API_URL) return { state: "offline" };
+  const started = org.search_started_at ? { started_at: org.search_started_at } : {};
+  if (org.search_error && !org.search_run) return { state: "failed", ...started, error: org.search_error };
+  if (!org.search_run) {
+    // Handing over takes under 2 minutes. Older without a run: the API stopped halfway, or claimed it before runs were kept.
+    if (org.search_started_at && Date.now() - Date.parse(org.search_started_at) > HANDOVER_MS)
+      await db.update("orgs", `id=eq.${org.id}&search_run=is.null&search_started_at=eq.${db.q(org.search_started_at)}`, { search_started_at: null });
+    return { state: "starting", ...started };
+  }
+  const run = { run: org.search_run, ...started };
+  const r = await fetch(`${env.AGENT_API_URL}/agent/runs/${db.q(org.search_run)}`, { headers: agentHeaders(), signal: AbortSignal.timeout(5_000) }).catch((e) => e as Error);
+  if (r instanceof Error || (!r.ok && r.status !== 404)) return { state: "unreachable", ...run };
+  if (r.status === 404) {
+    // The agent restarted and lost the run. Without a tender to show for it, search again on the next status read.
+    if ((await db.select("tenders", `org_id=eq.${org.id}&select=id&limit=1`)).length) return { state: "done", ...run };
+    await db.update("orgs", `id=eq.${org.id}&search_run=eq.${db.q(org.search_run)}`, { search_started_at: null, search_run: null });
+    log({ org: org.id, search: "run lost by the agent, starting over", run: org.search_run });
+    return { state: "starting" };
+  }
+  const a = await r.json() as { status?: string; ended?: string; files?: string[]; errors?: string[] };
+  const state = a.status === "done" || a.status === "failed" ? a.status : "running";
+  return {
+    state, ...run, ...(a.ended ? { ended_at: a.ended } : {}),
+    found: (a.files ?? []).filter((f) => /^tenders\/[^/]+\/tender\.md$/.test(f)).length,
+    ...(state === "failed" && a.errors?.length ? { error: a.errors.join("; ") } : {}),
+  };
 }
 
 const agentOffline = () => new ApiError(503, "agent_offline", "The agent is not connected yet.", "Set AGENT_API_URL on the API.", true, 60);
 const agentHeaders = () => ({ "content-type": "application/json", ...(env.AGENT_API_KEY ? { authorization: `Bearer ${env.AGENT_API_KEY}` } : {}) });
 
-/** Hand the search to the org agent, which runs it in the background and retries it there. A few tries if it is down; throws if it never answers. */
-async function firstSearch(org: Org) {
-  if (!env.AGENT_API_URL) return log({ org: org.id, search: "skipped: AGENT_API_URL not set" });
+class SearchRefused extends Error {}
+
+/** Hand the first search to the org agent, which runs it in the background and retries it there. A few tries if it is down.
+ *  Returns the run id; throws SearchRefused if the agent says no (bad key, unknown org), an Error if it never answers. */
+async function handOver(org: Org): Promise<string> {
   for (const wait of [0, 5_000, 30_000]) {
     await new Promise((r) => setTimeout(r, wait));
     const r = await fetch(`${env.AGENT_API_URL}/agent/runs`, {
@@ -190,10 +229,13 @@ async function firstSearch(org: Org) {
     }).catch((e) => e as Error);
     const body = r instanceof Error ? String(r) : await r.text();
     log({ org: org.id, search: r instanceof Error ? "unreachable" : r.status, run: body });
-    if (!(r instanceof Error) && r.ok) return;
-    if (!(r instanceof Error) && r.status < 500) return; // refused (bad key, unknown org): a retry would not help, see the log
+    if (r instanceof Error) continue;
+    const id = (() => { try { return JSON.parse(body).id } catch { return undefined } })();
+    if (r.ok && typeof id === "string") return id;
+    // Refused (bad key, unknown org): a retry would not help.
+    if (r.status < 500) throw new SearchRefused(`The agent refused the search (${r.status}).`);
   }
-  throw new Error("agent unreachable");
+  throw new Error("The agent did not answer.");
 }
 
 // ── billing (CREEM, #10) ── One plan, its price from the CREEM product. orgs.plan_status is set only by the signed webhook.
@@ -391,7 +433,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
   if (m === "GET" && p === "/v1/onboarding") {
     const { id, name, email, website } = org;
     const [s, plan] = await Promise.all([orgStatus(org), billing(org)]);
-    return [200, { org: { id, name, email, website }, ...s, billing: plan }];
+    return [200, { org: { id, name, email, website }, ...s, search: await searchStatus(org, s.complete), billing: plan }];
   }
 
   // Every tender of the org in one call: tender.md as written by the agent, deal.json once applied, and the files next to them.
