@@ -26,6 +26,7 @@ Three human touches. Nothing waits on email: the link can be opened any time wit
 | `POST /v1/documents` multipart `file`, `kind` + `Idempotency-Key` | `201 {id, path, kind}`; same key again: `200`, same document |
 | `POST /v1/whatsapp` | `201 {link, expires_at, whatsapp, message_for_user, next}`: a `wa.me` link with a one-time code, valid 15 minutes |
 | `DELETE /v1/whatsapp` | `200 {whatsapp: null}` |
+| `POST /v1/search` | `202 {search, next}`: searches again with the current profile, e.g. after a section changed. `409 search_running` while a search is starting or running, `409 profile_incomplete`, `402 payment_required` once the org has a tender and no plan, `503 agent_offline` |
 | `POST /v1/billing/checkout` | `201 {checkout_url, message_for_user, next}`: CREEM checkout for the plan. After the first search, Apply, the agent chat and WhatsApp answer `402 payment_required` until it is paid ([architecture.md](architecture.md#creem-test-mode)) |
 
 **WhatsApp:** the phone that sends `link <code>` to our number is linked to the org (`orgs.whatsapp`), so nobody can claim a number they don't hold. One phone, one org: a new link moves it. The status shows `whatsapp`. The bridge asks `POST /internal/whatsapp {phone, text}` with `INTERNAL_API_KEY` → `{org, name, linked}`, or `404 not_linked`.
@@ -55,7 +56,7 @@ Status is computed from `profile.md` and the documents table: no separate state.
 `revision`: first 16 hex characters of SHA-256 over the section content.
 `complete` = every required section `done` (required list in `setup.md`).
 
-`search`: the first search on the org agent, `null` until `complete`. The API keeps the run id (`orgs.search_run`) and asks the agent for its state on each read:
+`search`: the org's latest search on the org agent, `null` until `complete`. The first starts on its own; `POST /v1/search` starts another. The API keeps the run id (`orgs.search_run`) and asks the agent for its state on each read:
 
 | `state` | Means |
 |---|---|

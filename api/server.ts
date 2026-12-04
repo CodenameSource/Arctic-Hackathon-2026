@@ -17,6 +17,7 @@
 //   POST /v1/tenders/{id}/apply {contact?}   deal.json (stage preparing) + the org agent's apply job (#44)
 //   POST /v1/tenders/{id}/submit        once approved: the org agent's submit job, on the buyer's portal with a browser
 //   POST /v1/agent/chat {text}          a chat turn with the org agent (#22), for the app
+//   POST /v1/search                     search again with the current profile; the first search starts on its own
 //   POST /v1/billing/checkout           a CREEM checkout link for the org's plan; POST /webhooks/creem sets orgs.plan_status
 //   GET  /v1/agent/runs/{runId}         one of the org's agent runs: status, files written, open question, progress log
 //   POST /v1/agent/runs/{runId}/answer {question, text}   answer the run's open question (login, 2FA code, confirm)
@@ -190,9 +191,21 @@ async function pictureUrl(org: Org): Promise<string | null> {
 /** First complete profile: the org agent's first search (#8 / #22). Runs once per org, once an agent is connected. */
 async function onComplete(org: Org) {
   if (!env.AGENT_API_URL) return; // not claimed: the search starts on the first status read after the agent is connected
-  const [first] = await db.update("orgs", `id=eq.${org.id}&search_started_at=is.null`, { search_started_at: iso(Date.now()), search_run: null, search_error: null });
-  if (!first) return;
   // No email here: the signup email already holds a login link, and the built-in mail allows 2 an hour.
+  const started = await claimSearch(org, "search_started_at=is.null");
+  if (started) await startSearch(org);
+}
+
+/** Takes the org's one search slot: the filter matches only the search the caller saw, so of two callers one wins.
+ *  Returns the new start time, or null when another caller got there first. */
+async function claimSearch(org: Org, filter: string): Promise<string | null> {
+  const at = iso(Date.now());
+  const [row] = await db.update("orgs", `id=eq.${org.id}&${filter}`, { search_started_at: at, search_run: null, search_error: null });
+  return row ? at : null;
+}
+
+/** Hands a claimed search to the org agent and records its run, or why it did not start. */
+async function startSearch(org: Org) {
   try {
     await db.update("orgs", `id=eq.${org.id}`, { search_run: await handOver(org) });
   } catch (e) {
@@ -204,7 +217,7 @@ async function onComplete(org: Org) {
 }
 
 const HANDOVER_MS = 3 * 60_000;
-/** The first search as the app shows it: null until the profile is complete. Asks the org agent for the run's state. */
+/** The org's latest search as the app shows it: null until the profile is complete. Asks the org agent for the run's state. */
 type Search = { state: "offline" | "starting" | "running" | "done" | "failed" | "unreachable"; run?: string; started_at?: string; ended_at?: string; found?: number; error?: string };
 async function searchStatus(org: Org, complete: boolean): Promise<Search | null> {
   if (!complete) return null;
@@ -236,6 +249,7 @@ async function searchStatus(org: Org, complete: boolean): Promise<Search | null>
   };
 }
 
+const searchBusy = () => new ApiError(409, "search_running", "A search is already under way.", "GET /v1/onboarding until search.state is done or failed, then retry.", true, 60);
 const agentOffline = () => new ApiError(503, "agent_offline", "The agent is not connected yet.", "Set AGENT_API_URL on the API.", true, 60);
 const agentHeaders = () => ({ "content-type": "application/json", ...(env.AGENT_API_KEY ? { authorization: `Bearer ${env.AGENT_API_KEY}` } : {}) });
 
@@ -495,6 +509,30 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     log({ org: org.id, agentChat: r.status });
     if (!r.ok) throw new ApiError(502, "agent_failed", String(out.error ?? `Agent answered ${r.status}.`), "Retry in a minute.", true, 60);
     return [200, { reply: String(out.reply ?? "") }];
+  }
+
+  // Search again, with the profile as it is now: the first search only ever sees the profile it completed with.
+  if (m === "POST" && p === "/v1/search") {
+    if (!org.internal && await paywall(org)) throw new ApiError(402, "payment_required",
+      "The first search is free. Searching again needs a Crispy Tenders subscription.",
+      "POST /v1/billing/checkout and give your user the checkout_url. When GET /v1/onboarding shows billing.paid: true, retry this call.");
+    if (!env.AGENT_API_URL) throw agentOffline();
+    const md = (await db.readFile(org.id, "profile.md")) ?? "";
+    const s = status(md, [], !!org.claimed_at);
+    if (!s.complete) throw new ApiError(409, "profile_incomplete", "The profile is not complete yet.", s.next ? `${s.next.call}: ${s.next.say}` : "GET /v1/onboarding.");
+    // A search still under way (or one the agent can't report on right now) is left to finish.
+    if (org.search_started_at) {
+      const now = await searchStatus(org, true);
+      if (now && ["starting", "running", "unreachable"].includes(now.state)) throw searchBusy();
+    }
+    const started = await claimSearch(org, org.search_started_at ? `search_started_at=eq.${db.q(org.search_started_at)}` : "search_started_at=is.null");
+    if (!started) throw searchBusy();
+    startSearch(org).catch((e) => log({ org: org.id, search: String(e) }));
+    log({ org: org.id, search: "again" });
+    return [202, {
+      search: { state: "starting", started_at: started },
+      next: { call: "GET /v1/onboarding", say: "The search runs in the background: search.state goes to running, then done with found." },
+    }];
   }
 
   if (m === "POST" && p === "/v1/billing/checkout") {

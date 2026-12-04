@@ -71,6 +71,8 @@ Check: the status shows `claimed: true`.
 **6. Finish.** Repeat steps 2–4 until the status says `complete: true`. Crispy Tenders then starts the first search; `search.state` in the status shows how it goes (`running`, then `done` with `found`).
 Check: `complete: true`.
 
+Changed the profile after the first search? Search again with it: `POST /v1/search` (free until the first tender is found; `409 search_running` means wait for the current one).
+
 **7. WhatsApp (optional).** Your user can chat with their Crispy Tenders agent on WhatsApp. Ask if they want it, then:
 ```sh
 curl -s -X POST -H "Authorization: Bearer $(cat ~/.config/crispy-tenders/key)" https://crispytenders.app/v1/whatsapp
@@ -117,6 +119,8 @@ Shape: `{"error":{"code","message","next","retryable","retry_after"}}`. Do what 
 | `invalid_code` | wrong or expired code: ask your user to open the login link instead |
 | `rate_limited` | wait `retry_after` seconds |
 | `whatsapp_unavailable` | WhatsApp isn't set up on this server: skip step 7 |
+| `search_running` | a search is under way: wait until `search.state` is `done` or `failed`, then retry |
+| `profile_incomplete` | fill the section `next` names, then retry |
 | `payment_required` | the first search is done: step 9 |
 | `billing_unavailable` | payments aren't set up on this server: tell your user |
 | `error code: 1010` (plain text, 403) | the firewall blocked your HTTP client's default User-Agent: send any other one, e.g. `-H "User-Agent: my-agent/1.0"`, or use curl |
