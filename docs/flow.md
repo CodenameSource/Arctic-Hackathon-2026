@@ -46,6 +46,7 @@ When a profile has a valid [country allowlist](onboarding.md#endpoints), each se
 - lists every requirement
 - marks each one as already met, or rates how hard and how likely it is to get
 - a button on each missing one: we help get it (certificate, document)
+- **Upload** on a requirement a document proves (the agent marks it `doc: true`; older tenders go by the requirement's name, such as a certificate, insurance or register extract): the file goes to Documents and the requirement turns met at once, with a note naming the file and its path in `file`. No agent run, so it works without a plan.
 - **Fill it for me** and other drafting actions save a Markdown file in the tender's `drafts/` folder and record its relative path in the requirement's `draft` field in `tender.md`. **Review draft** opens the saved file from the row, including before Apply. Existing draft references in a requirement note also work if they identify one saved file in the same tender.
 - Review each `[CONFIRM]` item against company records before using the draft. Drafting and viewing leave eligibility open. If a draft can't be saved or is missing, the original action is available to retry.
 

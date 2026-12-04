@@ -37,10 +37,12 @@ reqs:
   - name: ISO 27001 certification
     state: met            # met: the company already has it; likely: it can get it; hard: unlikely or costly; unknown: the notice does not say enough to judge
     note: Listed in profile.md
+    doc: true             # true when a document the company holds proves it (certificate, insurance, register extract, financial statements, reference letter): the user can upload it
   - name: Turnover of at least 5M EUR in each of the last 3 years
     state: likely
     note: Profile gives no turnover figure; check the annual report
     effort: 1 hour
+    doc: true
 people:                   # optional: who is involved and how to reach them, as the notice states
   - role: Contracting authority
     org: CSC, IT Center for Science

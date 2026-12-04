@@ -12,6 +12,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { api } from "../api"
 import { KINDS } from "../application"
+import { ACCEPT, MAX_FILE, uploadDocument } from "../documents"
 import { Px, Win } from "../ds"
 import { useStore } from "../store"
 
@@ -20,8 +21,6 @@ type Listing = { folders: string[]; documents: Doc[] }
 /** One question in a dialog: a name to type, or only a yes. */
 type Ask = { title: string; text?: string; value?: string; go: string; danger?: boolean; done: (value: string) => Promise<unknown> }
 
-const MAX_FILE = 20 * 1024 * 1024
-const ACCEPT = ".pdf,.docx,.xlsx,.png,.jpg,.jpeg,.md,.txt"
 // Drags inside the page carry what moves; files from the computer carry "Files".
 const DOC_DRAG = "application/x-crispy-document", FOLDER_DRAG = "application/x-crispy-folder"
 // Which folders are open in the tree, kept in the browser between visits.
@@ -36,17 +35,6 @@ const kindName = (kind: string) => kind.replace(/_/g, " ")
 const size = (b: number | null) => b === null ? "" : b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
 const message = (e: unknown, fallback: string) => e instanceof Error ? e.message : fallback
-
-/** A first guess from the file name; the user can change it from the document's menu. */
-function guessKind(name: string) {
-  const n = name.toLowerCase()
-  return /iso|certif|zertifi|attest/.test(n) ? "certificate"
-    : /annual|jahresab|bilan|jaarrek|financial statement/.test(n) ? "annual_report"
-    : /register|extract|handelsreg|kbo|kvk|kbis/.test(n) ? "register_extract"
-    : /insur|versicher|assur|verzeker/.test(n) ? "insurance"
-    : /reference|referenz|référence/.test(n) ? "reference_letter"
-    : "other"
-}
 
 /** Every word must match the name, kind or folder, as the API's search does. */
 const matches = (d: Doc, q: string) => {
@@ -96,9 +84,7 @@ export default function Documents() {
     setUploading((n) => n + fits.length)
     let sent = 0
     for (const file of fits) {
-      const form = new FormData()
-      form.set("file", file); form.set("kind", guessKind(file.name)); form.set("folder", to)
-      try { await api("/v1/documents", { body: form, headers: { "idempotency-key": crypto.randomUUID() } }); sent++ }
+      try { await uploadDocument(file, to); sent++ }
       catch (e) { toast.error(`${file.name}: ${message(e, "upload failed")}`) }
       finally { setUploading((n) => n - 1) }
     }

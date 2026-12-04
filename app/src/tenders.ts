@@ -1,5 +1,5 @@
 /* tender.md → Tender, derived values and formatting for tenders and deals. */
-import { parse as yaml } from "yaml"
+import { parse as yaml, parseDocument, YAMLMap, YAMLSeq } from "yaml"
 import type { MarketId, Odds, Person, Req, ReqState, Stage, Tender } from "./data"
 
 export const go = (to: string) => { window.location.hash = to }
@@ -66,7 +66,26 @@ function parseRequirement(id: string, r: Req, files: readonly string[]): Req {
     note: displayNote.trim(),
     state: (r.state in STATE ? r.state : "unknown") as ReqState,
     draft,
+    doc: typeof r.doc === "boolean" ? r.doc : undefined,
+    file: typeof r.file === "string" && r.file.startsWith("documents/") ? r.file : undefined,
   }
+}
+
+/** tender.md with one requirement met by an uploaded document; the rest of the file as it was. null: no such requirement. */
+export function markMet(md: string, name: string, note: string, file: string): string | null {
+  const m = md.match(/^---\r?\n([\s\S]*?)\r?\n---[^\n]*\n?/)
+  if (!m) return null
+  for (const src of [m[1], quoteColons(m[1])]) {
+    const doc = parseDocument(src)
+    if (doc.errors.length) continue
+    const reqs = doc.get("reqs")
+    const req = reqs instanceof YAMLSeq ? reqs.items.find((r) => r instanceof YAMLMap && String(r.get("name")) === name) : undefined
+    if (!(req instanceof YAMLMap)) return null
+    // new nodes, so a comment written next to the old value goes with it
+    for (const [k, v] of [["state", "met"], ["note", note], ["file", file]]) req.set(k, doc.createNode(v))
+    return `---\n${doc.toString()}---\n${md.slice(m[0].length)}`
+  }
+  return null
 }
 
 export function chanceBasis(t: Tender): string {
