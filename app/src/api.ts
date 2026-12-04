@@ -6,6 +6,7 @@ const KEY = "tendora.session"
 type Session = { access_token: string; refresh_token: string; expires_at: number }
 
 export const apiBase = () => BASE || window.location.origin
+export const filePath = (path: string) => `/v1/files/${path.split("/").map(encodeURIComponent).join("/")}`
 
 /** Takes the session out of a magic-link redirect, once, before the router reads the hash. */
 export function takeLoginFromUrl() {

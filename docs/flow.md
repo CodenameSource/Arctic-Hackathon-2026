@@ -44,6 +44,8 @@ The agent runs in the background and keeps the CEO in the loop.
 - lists every requirement
 - marks each one as already met, or rates how hard and how likely it is to get
 - a button on each missing one: we help get it (certificate, document)
+- **Fill it for me** and other drafting actions save a Markdown file in the tender's `drafts/` folder and record its relative path in the requirement's `draft` field in `tender.md`. **Review draft** opens the saved file from the row, including before Apply. Existing draft references in a requirement note also work if they identify one saved file in the same tender.
+- Review each `[CONFIRM]` item against company records before using the draft. Drafting and viewing leave eligibility open. If a draft can't be saved or is missing, the original action is available to retry.
 
 ## 3. Apply and track
 

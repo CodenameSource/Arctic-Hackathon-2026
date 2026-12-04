@@ -1,5 +1,11 @@
 # Test apply and submit end to end
 
+## Test requirement draft review only
+
+Run the app locally (`cd app && npm run dev -- --host 127.0.0.1 --port 5183`), then run `node agent/test/qualification-draft.mjs` from the repository root. This uses a simulated agent and temporary files to verify **Fill it for me**, **Review draft**, reloads and unavailable drafts on the tender page. It uses no credentials, model calls or buyer portal. Use `APP` to override the local app URL and `CHROMIUM_PATH` to use an installed Chromium binary.
+
+## Test the full application
+
 For a person or a coding agent: run the whole flow on your machine (apply, the agent drafts, approve, the agent submits with a browser, the user answers its questions) against a mock buyer portal. Real Claude calls, about $0.05 a run; everything else is local.
 
 **Never point a submit run at a real buyer portal to test.** The `point` step below sends it to the mock portal.
