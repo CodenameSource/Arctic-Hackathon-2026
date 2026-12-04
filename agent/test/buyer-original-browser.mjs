@@ -46,6 +46,14 @@ try {
     await company.waitFor({timeout:8000});
     await page.getByRole("heading",{name:"4. Please enter your organisation details."}).waitFor();
     await page.getByRole("region",{name:"Buyer PDF page 4"}).getByLabel("Registered company number (8 digits)",{exact:true}).waitFor({timeout:8000});
+    const details = page.getByRole("region",{name:"Buyer PDF page 4"});
+    const country = details.getByText("Country",{exact:true});
+    assert.equal(await country.count(),1);
+    assert.equal(await details.getByText("Select a country",{exact:true}).count(),0);
+    await details.getByText("Day (DD) · Month (MM) · Year (YYYY)",{exact:true}).waitFor();
+    assert.equal(await details.getByText("Day",{exact:true}).count(),0);
+    assert.equal(await details.getByText("Complete in buyer portal",{exact:true}).count(),2);
+    assert.equal(await details.getByRole("combobox").count(),0);
     assert.equal(await page.locator("canvas").count(),0);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
     assert.equal(await page.getByRole("link",{name:"Supplier portal"}).getAttribute("href"),supplier);

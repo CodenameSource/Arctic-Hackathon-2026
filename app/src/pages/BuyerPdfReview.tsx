@@ -96,7 +96,7 @@ export default function BuyerPdfReview({ tender, originalId, buyer }: {tender:st
         {original && <p><a className="td-btn is-line" href={original.source} target="_blank" rel="noopener noreferrer">Buyer source ↗</a></p>}
         {original?.portal && <p><a className="td-btn is-line" href={original.portal} target="_blank" rel="noopener noreferrer">Supplier portal ↗</a></p>}
       </aside>
-      {pages.map(page=><PageRows key={page.number} page={page} answers={answers} disabled={busy||!!original?.oldDraft}
+      {pages.map(page=><PageRows key={page.number} page={page} hasPortal={!!original?.portal} answers={answers} disabled={busy||!!original?.oldDraft}
         change={(id,value)=>{setMessage("");setAnswers(old=>{const next={...old};if(value)next[id]=value;else delete next[id];return next})}}/>)}
       {!!doc && !problem && pages.length<doc.numPages && <section className="sheet">
         <Button className="td-btn is-line" disabled={pages.length<limit} onClick={()=>setLimit(n=>n+chunk)}>{pages.length<limit?"Reading pages…":"Show next pages"}</Button>
@@ -105,13 +105,14 @@ export default function BuyerPdfReview({ tender, originalId, buyer }: {tender:st
   </div>
 }
 
-function PageRows({page,answers,disabled,change}:{page:ReviewPage;answers:Record<string,string>;disabled:boolean;change:(id:string,value:string)=>void}) {
+function PageRows({page,hasPortal,answers,disabled,change}:{page:ReviewPage;hasPortal:boolean;answers:Record<string,string>;disabled:boolean;change:(id:string,value:string)=>void}) {
   return <>
     <section className="sheet" aria-label={`Buyer PDF page ${page.number}`}>
       <h2>Page {page.number}</h2>
       {!page.rows.length && <p>No readable text on this page.</p>}
       {page.rows.map((row,index)=>row.id ? <div className="row" key={index}><label htmlFor={row.id}>{row.text}</label>
         <input className="blank" id={row.id} maxLength={1000} value={answers[row.id]??""} disabled={disabled} onChange={e=>change(row.id!,e.currentTarget.value)}/></div> :
+        row.originalControl ? <div className="row" key={index}><span className="lbl">{row.text}</span><span className="td-label">{hasPortal ? "Complete in buyer portal" : "Complete in original"}</span></div> :
         row.heading ? <h3 key={index}>{row.text}</h3> : <div key={index}>{row.text}</div>)}
     </section>
     <aside className="margin"><span className="td-label">Original · page {page.number}</span></aside>

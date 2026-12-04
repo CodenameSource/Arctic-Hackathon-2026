@@ -2,7 +2,7 @@ import { OPS, Util, type PDFPageProxy } from "../../../agent/node_modules/pdfjs-
 
 type Box = { x: number; y: number; right: number; bottom: number }
 type Line = { text: string; x: number; y: number; right: number }
-export type ReviewRow = { text: string; id?: string; heading?: boolean }
+export type ReviewRow = { text: string; id?: string; heading?: boolean; originalControl?: boolean }
 export type ReviewPage = { number: number; rows: ReviewRow[] }
 
 // The buyer PDF is the only input. For flattened files, a field needs an
@@ -78,9 +78,39 @@ export async function reviewPage(page: PDFPageProxy): Promise<ReviewPage> {
       attach(box,"b"+[box.x,box.y,box.right,box.bottom].map(n=>Math.round(n*10)).join("-"))
     }
   }
+  // Recognize only complete, spatially matched control labels. Leave anything
+  // ambiguous untouched rather than inventing choices or dropping buyer text.
+  function groupedControl(i: number): {text: string; count: number} | undefined {
+    const trio = lines.slice(i, i + 3)
+    const [label, caption, placeholder] = trio
+    if (trio.length === 3 && !trio.some((_, j) => fields.has(i + j)) &&
+      label.text === "Country" && caption.text === label.text && placeholder.text === "Select a country" &&
+      caption.x >= label.x && caption.x - label.x <= 14 && Math.abs(placeholder.x - caption.x) <= 3 &&
+      caption.y - label.y >= 10 && caption.y - label.y <= 40 &&
+      placeholder.y - caption.y >= 10 && placeholder.y - caption.y <= 40)
+      return {text: label.text, count: 3}
+    const date = lines.slice(i, i + 6)
+    if (date.length !== 6 || date.some((_, j) => fields.has(i + j))) return
+    const names = date.slice(0, 3), formats = date.slice(3)
+    if (names.map(row => row.text).join("|") === "Day|Month|Year" &&
+      formats.map(row => row.text).join("|") === "(DD)|(MM)|(YYYY)" &&
+      names.every((row, j) => Math.abs(row.y - names[0].y) <= 2 &&
+        Math.abs(formats[j].x - row.x) <= 3 && Math.abs(formats[j].y - formats[0].y) <= 2 &&
+        formats[j].y - row.y >= 5 && formats[j].y - row.y <= 22) &&
+      names[0].x < names[1].x && names[1].x < names[2].x)
+      return {text: names.map((row, j) => row.text + " " + formats[j].text).join(" · "), count: 6}
+  }
   const rows: ReviewRow[] = []
   let previous: Line | undefined
-  for (const [i,line] of lines.entries()) {
+  for (let i=0;i<lines.length;i++) {
+    const group = groupedControl(i)
+    if (group) {
+      rows.push({text:group.text,originalControl:true})
+      i += group.count-1
+      previous = undefined
+      continue
+    }
+    const line=lines[i]
     const field = fields.get(i)
     const heading = /^(?:\d{1,3}\.\s+\p{Lu}|(?:Part|Section|Abschnitt|Teil) [\dIVX]+(?:[.: —–-]|$))/u.test(line.text)
     const last = rows.at(-1)
