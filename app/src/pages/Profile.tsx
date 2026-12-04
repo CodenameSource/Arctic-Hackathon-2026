@@ -53,35 +53,36 @@ function Picture() {
 function Name() {
   const { me, reload } = useStore()
   const [draft, setDraft] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  // The new name shows at once while it saves; a failed save reopens the field with it.
+  const [saving, setSaving] = useState<string | null>(null)
   // Enter and Escape both leave the field; only a blur saves, so a save never runs twice.
   const cancel = useRef(false)
   if (!me) return null
   const save = async () => {
-    if (busy) return
     const name = draft?.trim() ?? ""
-    if (!name || name === me.org.name) return setDraft(null)
-    setBusy(true)
+    setDraft(null)
+    if (!name || name === me.org.name) return
+    setSaving(name)
     try {
       await api("/v1/org", { method: "PATCH", json: { name } })
       await reload()
-      setDraft(null)
       toast.success("Company renamed.")
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not rename the company.")
+      setDraft(name)
     } finally {
-      setBusy(false)
+      setSaving(null)
     }
   }
   if (draft !== null) return (
-    <input autoFocus className="ap-h1 ap-name-input" value={draft} maxLength={120} disabled={busy} aria-label="Company name"
+    <input autoFocus className="ap-h1 ap-name-input" value={draft} maxLength={120} aria-label="Company name"
       onChange={(e) => setDraft(e.target.value)} onBlur={() => { if (cancel.current) { cancel.current = false; setDraft(null) } else void save() }}
       onKeyDown={(e) => { if (e.key === "Escape") cancel.current = true; if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur() }} />
   )
   return (
     <div className="ap-name">
-      <h1 className="ap-h1">{me.org.name}</h1>
-      <button type="button" onClick={() => setDraft(me.org.name)} title="Rename the company" aria-label="Rename the company"
+      <h1 className="ap-h1">{saving ?? me.org.name}</h1>
+      <button type="button" disabled={saving !== null} onClick={() => setDraft(me.org.name)} title="Rename the company" aria-label="Rename the company"
         className="inline-flex size-8 shrink-0 items-center justify-center rounded text-[var(--muted)] hover:bg-[var(--g1)] hover:text-current">
         <Pencil size={18} />
       </button>
