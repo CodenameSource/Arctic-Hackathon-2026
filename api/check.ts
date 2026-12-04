@@ -15,20 +15,29 @@ process.env.INTERNAL_API_KEY = "internal-check-key-0123456789abcdef";
 // CREEM, stubbed: the product's price and checkouts; webhooks are signed here with the test secret.
 Object.assign(process.env, { CREEM_API_KEY: "creem_test_check", CREEM_PRODUCT_ID: "prod_check", CREEM_WEBHOOK_SECRET: "whsec_check", APP_URL: "http://localhost:5173", FREE_MESSAGES: "1" });
 const checkouts: any[] = [], realFetch = globalThis.fetch;
-// Keenable Monitors, stubbed: every call is recorded; creates hand out a webhook secret, results list one polled page.
+// Keenable Monitors, stubbed: every call is recorded; creates hand out a webhook secret and keep their idempotency key
+// (`loseNextCreate` makes one, then answers 504 as if the answer was lost); results list two polled pages.
 const keenableCalls: { method: string; path: string; key: string | null; idem: string | null; body: any }[] = [];
-let monitorCount = 0;
+const createdFor = new Map<string, object>();
+let monitorCount = 0, loseNextCreate = false;
 const secretFor = (n: number | string) => `whsec_${Buffer.from(`check-secret-${n}`).toString("base64")}`;
 function keenableStub(u: string, init?: RequestInit) {
   const h = new Headers(init?.headers), method = init?.method ?? "GET", path = u.slice("https://api.keenable.ai".length);
   const body = init?.body ? JSON.parse(String(init.body)) : undefined;
   keenableCalls.push({ method, path, key: h.get("x-api-key"), idem: h.get("idempotency-key"), body });
   if (method === "POST" && path === "/v1/monitors") {
-    const id = `mon_${run}_${++monitorCount}`;
-    return Response.json({ id, status: "active", webhook: body.webhook ? { ...body.webhook, secret: secretFor(id) } : null }, { status: 201 });
+    const key = h.get("idempotency-key")!;
+    if (!createdFor.has(key)) {
+      const id = `mon_${run}_${++monitorCount}`;
+      createdFor.set(key, { id, status: "active", webhook: body.webhook ? { ...body.webhook, secret: secretFor(id) } : null });
+    }
+    if (loseNextCreate) { loseNextCreate = false; return new Response("gateway timeout", { status: 504 }); }
+    return Response.json(createdFor.get(key), { status: 201 });
   }
   if (method === "GET" && path.endsWith("/results?limit=20"))
-    return Response.json({ data: [{ url: `https://ted.europa.eu/en/notice/-/detail/${run}-polled`, title: "Polled notice", importance: 4 }], has_more: false, next_cursor: null });
+    return Response.json({ data: [{ url: `https://ted.europa.eu/en/notice/-/detail/${run}-polled`, title: "Polled notice", importance: 4 }], has_more: true, next_cursor: "c2" });
+  if (method === "GET" && path.endsWith("/results?limit=20&cursor=c2"))
+    return Response.json({ data: [{ url: `https://ted.europa.eu/en/notice/-/detail/${run}-polled-2`, title: "Older polled notice", importance: 3 }], has_more: false, next_cursor: null });
   const id = path.split("/")[3];
   return Response.json({ id, ...(body?.webhook ? { webhook: { ...body.webhook, secret: secretFor(`${id}-added`) } } : {}) });
 }
@@ -603,6 +612,9 @@ assert.equal((await searchAgain()).body.error.code, "payment_required", "the fre
   const topics = ["Public tender notices for port logistics software in Germany", "Rail freight planning software tenders in the Netherlands", "Third topic about fleet tracking SaaS tenders in Austria", "A fourth topic that is one too many for the list"];
   assert.deepEqual(monitors.monitorQueries(`---\nmonitors:\n  - "${topics[0]}"\n  - short\n  - '${topics[1]}'\n  - ${topics[2]}\n  - ${topics[3]}\nother: x\n---\n# Terms`), topics.slice(0, 3));
   assert.deepEqual(monitors.monitorQueries("# Terms\nmonitors:\n  - Not in the front matter at all, ignored"), []);
+  assert.deepEqual(monitors.monitorQueries(`---\nmonitors: ["${topics[0]}", '${topics[1]}']\n---\n`), topics.slice(0, 2), "a flow list");
+  assert.deepEqual(monitors.monitorQueries(`---\nmonitors:\n  - >-\n    ${topics[0]}\n---\n`), [topics[0]], "a folded string");
+  assert.deepEqual(monitors.monitorQueries("---\nmonitors: [unclosed\n---\n"), [], "YAML that does not parse");
   const terms = (list: string[]) => putFile("search-terms.md", `---\nmonitors:\n${list.map((t) => `  - "${t}"`).join("\n")}\n---\n# Search terms\n`);
   const rows = async () => (await db.select("monitors", `org_id=eq.${org.id}&select=*&order=query`));
   const ours = () => keenableCalls.filter((c) => c.body?.metadata?.org === org.id || c.path.includes(`mon_${run}_`));
@@ -685,10 +697,10 @@ assert.equal((await searchAgain()).body.error.code, "payment_required", "the fre
   before = ours().length;
   await monitors.tick();
   const polled = ours().slice(before);
-  assert.deepEqual(polled.map((c) => [c.method, c.body?.webhook]), [["POST", undefined], ["GET", undefined]]);
+  assert.deepEqual(polled.map((c) => [c.method, c.body?.webhook]), [["POST", undefined], ["GET", undefined], ["GET", undefined]]);
   const pollRow = (await rows()).find((r) => r.query === topics[2])!;
-  assert.deepEqual([pollRow.secret, polled[1].path], [null, `/v1/monitors/${pollRow.keenable_id}/results?limit=20`]);
-  assert.ok((await hits()).some((h) => h.url.endsWith(`${run}-polled`) && h.run === "triage-2"), "polled, then triaged in the same pass");
+  assert.deepEqual([pollRow.secret, polled[1].path, polled[2].path], [null, `/v1/monitors/${pollRow.keenable_id}/results?limit=20`, `/v1/monitors/${pollRow.keenable_id}/results?limit=20&cursor=c2`]);
+  assert.deepEqual((await hits()).filter((h) => h.url.includes(`${run}-polled`)).map((h) => h.run), ["triage-2", "triage-2"], "polled two pages, then triaged in the same pass");
   process.env.PUBLIC_API_URL = "https://api.check.example";
   before = ours().length;
   await monitors.tick();
@@ -696,11 +708,41 @@ assert.equal((await searchAgain()).body.error.code, "payment_required", "the fre
   assert.deepEqual(ours().slice(before).map((c) => [c.method, c.body?.webhook?.url]), [["PATCH", `https://api.check.example/webhooks/keenable/${third.id}`]]);
   assert.equal(third.secret, secretFor(`${third.keenable_id}-added`));
 
+  // search-terms.md written: synced a minute later (shortened here) without a pass. Keenable made the monitor but its
+  // answer was lost: the row waits, and the next sync asks again under the same key and gets the same monitor.
+  monitors.timing.syncDelayMs = 20;
+  loseNextCreate = true;
+  before = ours().length;
+  await terms([topics[0], topics[2], topics[1]]);
+  const waitFor = async (ok: () => Promise<boolean>) => { for (let i = 0; i < 50 && !(await ok()); i++) await new Promise((r) => setTimeout(r, 50)); };
+  await waitFor(async () => ours().length > before);
+  await new Promise((r) => setTimeout(r, 200));
+  const lost = (await rows()).find((r) => r.query === topics[1])!;
+  assert.deepEqual([lost.keenable_id, lost.secret], [null, null], "the answer was lost");
+  assert.equal((await deliver({ ...lost, secret: secretFor("x") }, found(`${notice}-lost`))).status, 404, "no secret yet");
+  await monitors.tick();
+  const retried = ours().filter((c) => c.method === "POST" && c.idem === lost.id);
+  assert.equal(retried.length, 2, "asked twice under the row id");
+  const kept = (await rows()).find((r) => r.query === topics[1])!;
+  assert.deepEqual([kept.id, kept.keenable_id, kept.secret], [lost.id, (createdFor.get(lost.id) as any).id, (createdFor.get(lost.id) as any).webhook.secret], "the monitor Keenable made, not a second one");
+  monitors.timing.syncDelayMs = 60_000;
+
+  // at most MONITOR_RUNS_PER_DAY triage runs per org in 24 hours; the rest waits, best first
+  process.env.MONITOR_RUNS_PER_DAY = "2";
+  assert.equal((await deliver(m1, found(`${notice}-capped`))).status, 204);
+  await monitors.dispatch(org.id);
+  assert.equal(triaged.length, 2, "two runs today already");
+  assert.equal((await hits()).find((h) => h.url === `${notice}-capped`)?.state, "new", "waits");
+  delete process.env.MONITOR_RUNS_PER_DAY; // 3
+  await Promise.all([monitors.dispatch(org.id), monitors.dispatch(org.id)]);
+  assert.equal(triaged.length, 3, "one run, not two");
+  assert.deepEqual((await hits()).find((h) => h.url === `${notice}-capped`), { url: `${notice}-capped`, state: "sent", run: "triage-3" });
+
   // the plan lapses: paused, and no triage
   await db.update("orgs", `id=eq.${org.id}`, { plan_status: "canceled" });
   before = ours().length;
   await monitors.tick();
-  assert.deepEqual(ours().slice(before).map((c) => c.body), [{ status: "paused" }, { status: "paused" }]);
+  assert.deepEqual(ours().slice(before).map((c) => c.body), [{ status: "paused" }, { status: "paused" }, { status: "paused" }]);
   await db.update("orgs", `id=eq.${org.id}`, { plan_status: "active" });
 
   agent.close(); agent.closeAllConnections();

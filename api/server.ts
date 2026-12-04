@@ -896,12 +896,14 @@ export async function route(req: IncomingMessage): Promise<Reply> {
       const data = await body(req, MAX_FILE);
       const write = () => db.writeFile(org.id, path, data, FILE_TYPES[ext]);
       await serial(path === "profile.md" ? org.id : `${org.id}/${path}`, write); // sections write profile.md, apply writes deal.json
+      if (path === "search-terms.md") monitors.syncSoon(org.id); // its monitors: list is the org's Keenable Monitors
       log({ org: org.id, file: path, bytes: data.length });
       return [200, { path, size: data.length }];
     }
 
     if (m === "DELETE") {
       if (!(await db.deleteFile(org.id, path))) throw noFile(path);
+      if (path === "search-terms.md") monitors.syncSoon(org.id);
       if (path.startsWith("documents/")) await db.remove("documents", `org_id=eq.${org.id}&path=eq.${db.q(path)}`);
       log({ org: org.id, deleted: path });
       return [204, ""];

@@ -23,10 +23,12 @@ create table monitor_hits (
   published_at timestamptz,
   state text not null default 'new',               -- new | sent (to a triage run) | failed (the agent refused it)
   run text,                                        -- the triage run's id
+  sent_at timestamptz,                             -- when it went to that run: MONITOR_RUNS_PER_DAY counts runs over 24 hours
   created_at timestamptz not null default now(),
   unique (monitor_id, url)                         -- a redelivered or re-polled page is stored once
 );
 create index monitor_hits_new on monitor_hits (org_id) where state = 'new';
+create index monitor_hits_sent on monitor_hits (org_id, sent_at) where state = 'sent';
 
 -- No policies: only the secret key, which bypasses RLS, can reach these tables.
 alter table monitors enable row level security;

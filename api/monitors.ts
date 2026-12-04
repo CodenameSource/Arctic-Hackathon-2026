@@ -1,20 +1,25 @@
 // Keenable Monitors (#70): standing web searches that bring new tenders between full searches. docs/monitors.md.
 // Each paid org gets up to 3 monitors, one per topic in the `monitors:` list of its search-terms.md (written by the
-// org agent's search). New pages arrive on POST /webhooks/keenable/<monitor row id>, or by polling when this server
-// has no public https address. Every few minutes the new pages of an org go to the org agent's `triage` job.
+// org agent's search). A write of search-terms.md syncs the org's monitors a minute later; an hourly pass catches the
+// rest. New pages arrive on POST /webhooks/keenable/<monitor row id>, or by polling when this server has no public
+// https address, and go to the org agent's `triage` job, at most MONITOR_RUNS_PER_DAY runs per org a day.
 //
 // Feature flag: KEENABLE_MONITORS, on unless 0 / off / false, and always off without KEENABLE_API_KEY. Off: the
 // monitors are paused (not deleted), deliveries are answered 204 and dropped, nothing reaches the agent.
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { IncomingHttpHeaders } from "node:http";
+import { monitorQueries } from "../agent/monitor-topics.ts";
 import * as db from "./db.ts";
 
+export { monitorQueries };
 const env = process.env;
 const log = (o: object) => console.log(JSON.stringify({ t: new Date().toISOString(), ...o }));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-export const MAX_PER_ORG = 3;
 const EVENTS = ["monitor.result.found", "monitor.disabled"];
-const TICK_MS = 15 * 60_000, DISPATCH_DELAY_MS = 60_000, PAGES_PER_RUN = 20;
+const TICK_MS = 60 * 60_000, PAGES_PER_RUN = 20, POLL_PAGES = 5, DAY = 24 * 60 * 60_000;
+/** Waits before a sync after search-terms.md changes (it may be written twice in a row) and before a triage after a
+ *  delivery (pages of one crawl come together). The check shortens them. */
+export const timing = { syncDelayMs: 60_000, dispatchDelayMs: 60_000 };
 
 /** The feature flag, and why it is off. */
 export function flag(): { on: boolean; why?: string } {
@@ -23,18 +28,18 @@ export function flag(): { on: boolean; why?: string } {
   return { on: true };
 }
 
+/** Triage runs an org may get in 24 hours: each is a full agent run and may text the user. */
+const runsPerDay = () => { const n = Number(env.MONITOR_RUNS_PER_DAY); return Number.isInteger(n) && n >= 0 ? n : 3; };
+
 /** Where Keenable can reach this server: the first https one of PUBLIC_API_URL and APP_URL (the app mounts the API). */
 function webhookBase(): string | undefined {
   return [env.PUBLIC_API_URL, env.APP_URL].find((u) => u?.startsWith("https://"))?.replace(/\/+$/, "");
 }
 const hookFor = (row: db.Row) => { const base = webhookBase(); return base && { url: `${base}/webhooks/keenable/${row.id}`, events: EVENTS }; };
 
-/** The topics in the `monitors:` list of search-terms.md's front matter, at most MAX_PER_ORG. */
-export function monitorQueries(md: string): string[] {
-  const front = md.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? "";
-  const list = front.match(/^monitors:[ \t]*\r?\n((?:[ \t]+-.*(?:\r?\n|$))+)/m)?.[1] ?? "";
-  const topics = list.split(/\r?\n/).map((l) => l.replace(/^\s*-\s*/, "").trim().replace(/^(["'])(.*)\1$/, "$2").trim());
-  return [...new Set(topics.filter((t) => t.length >= 10 && t.length <= 300))].slice(0, MAX_PER_ORG);
+class KeenableError extends Error {
+  status: number;
+  constructor(message: string, status: number) { super(message); this.status = status; }
 }
 
 async function keenable(method: string, path: string, body?: object, idempotencyKey?: string): Promise<db.Row> {
@@ -43,27 +48,34 @@ async function keenable(method: string, path: string, body?: object, idempotency
     headers: { "x-api-key": env.KEENABLE_API_KEY ?? "", "content-type": "application/json", ...(idempotencyKey ? { "idempotency-key": idempotencyKey } : {}) },
   });
   if (method === "DELETE" && r.status === 404) return {}; // already gone
-  if (!r.ok) throw new Error(`keenable ${method} ${path.split("?")[0]}: ${r.status} ${(await r.text()).slice(0, 300)}`);
+  if (!r.ok) throw new KeenableError(`keenable ${method} ${path.split("?")[0]}: ${r.status} ${(await r.text()).slice(0, 300)}`, r.status);
   return r.status === 204 ? {} : r.json().catch(() => ({}));
 }
 
+/** One sync or pass at a time, so two never create the same topic. */
+let lock: Promise<unknown> = Promise.resolve();
+function exclusive<T>(fn: () => Promise<T>): Promise<T> {
+  const p = lock.then(fn);
+  lock = p.catch(() => {});
+  return p;
+}
+
 // ── one monitor ──
-async function create(org: string, query: string) {
-  const row = await db.insert("monitors", { org_id: org, query });
-  try {
-    const hook = hookFor(row);
-    const m = await keenable("POST", "/v1/monitors", {
-      name: `crispy-tenders ${org.slice(0, 8)}: ${query}`.slice(0, 200),
-      search: { query, max_results: 10 },
-      metadata: { org, monitor: row.id },
-      ...(hook ? { webhook: hook } : {}),
-    }, row.id); // a retried create returns the same monitor
-    await db.update("monitors", `id=eq.${row.id}`, { keenable_id: m.id, secret: m.webhook?.secret ?? null });
-    log({ org, monitor: row.id, created: m.id, webhook: !!hook });
-  } catch (e) {
-    await db.remove("monitors", `id=eq.${row.id}`);
-    throw e;
-  }
+/** Creates the monitor for a topic. The row comes first and its id is the idempotency key: a create that did not finish
+ *  (a timeout, a restart) is finished by the next sync under the same key, and Keenable hands back the monitor it
+ *  already made instead of a second one (keys last 24 hours). */
+async function create(org: string, query: string, pending?: db.Row): Promise<db.Row> {
+  const row = pending ?? await db.insert("monitors", { org_id: org, query });
+  const hook = hookFor(row);
+  const m = await keenable("POST", "/v1/monitors", {
+    name: `crispy-tenders ${org.slice(0, 8)}: ${query}`.slice(0, 200),
+    search: { query, max_results: 10 },
+    metadata: { org, monitor: row.id },
+    ...(hook ? { webhook: hook } : {}),
+  }, row.id);
+  const [saved] = await db.update("monitors", `id=eq.${row.id}`, { keenable_id: m.id, secret: m.webhook?.secret ?? null });
+  log({ org, monitor: row.id, created: m.id, webhook: !!hook, ...(pending ? { retried: true } : {}) });
+  return saved ?? { ...row, keenable_id: m.id };
 }
 
 /** Active, and on the webhook once this server has a public https address. */
@@ -97,25 +109,68 @@ async function saveHits(row: db.Row, results: db.Row[]): Promise<number> {
   return hits.length ? (await db.insertNew("monitor_hits", hits, "monitor_id,url")).length : 0;
 }
 
-// ── the org ──
-/** The org's monitors follow its search-terms.md: new topics are created, dropped ones deleted, paused ones resumed. */
-async function sync(org: string, rows: db.Row[]) {
-  const want = monitorQueries((await db.readFile(org, "search-terms.md")) ?? "");
-  for (const row of rows) {
-    if (!row.keenable_id) await db.remove("monitors", `id=eq.${row.id}`); // a create that never finished
-    else if (!want.includes(row.query)) await drop(row);
-    else await keep(row);
+/** No webhook (no public https address when it was created, or a local server): read its results, newest first,
+ *  until a page brings nothing new. */
+async function poll(row: db.Row) {
+  let cursor: string | undefined;
+  for (let n = 0; n < POLL_PAGES; n++) {
+    const r = await keenable("GET", `/v1/monitors/${row.keenable_id}/results?limit=20${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+    if (!(await saveHits(row, r.data ?? [])) || !r.has_more || typeof r.next_cursor !== "string") return;
+    cursor = r.next_cursor;
   }
-  for (const query of want) if (!rows.some((r) => r.keenable_id && r.query === query)) await create(org, query);
 }
 
-/** Hands the org's new pages to its agent's triage job. Hits stay `new` while the agent is unset or down. */
-export async function dispatch(org: string) {
-  if (!flag().on || !env.AGENT_API_URL) return;
-  const [o] = await db.select("orgs", `id=eq.${org}&select=plan_status`);
-  if (!paid.has(o?.plan_status)) return;
+// ── the org ──
+/** The org's monitors follow its search-terms.md: new topics are created, unfinished creates finished, dropped topics
+ *  deleted, paused monitors resumed. Each monitor fails on its own. */
+async function sync(org: string) {
+  const rows = await db.select("monitors", `org_id=eq.${org}&select=*`);
+  const want = monitorQueries((await db.readFile(org, "search-terms.md")) ?? "");
+  const each = (monitor: string | undefined, p: () => Promise<unknown>) => p().catch((e) => log({ org, monitor, monitors: String(e).slice(0, 500) }));
+  for (const row of rows) await each(row.id, async () => {
+    if (row.keenable_id) return want.includes(row.query) ? keep(row) : drop(row);
+    // A create that did not finish. Keenable may have made the monitor: ask again under the same key, so it is not lost.
+    const made = await create(org, row.query, row).catch(async (e) => {
+      if (want.includes(row.query) || !(e instanceof KeenableError && e.status < 500)) throw e;
+      await db.remove("monitors", `id=eq.${row.id}`); // refused, and no longer wanted: nothing was made
+    });
+    if (made && !want.includes(row.query)) await drop(made);
+  });
+  for (const query of want) if (!rows.some((r) => r.query === query)) await each(undefined, () => create(org, query));
+}
+
+const isPaid = async (org: string) => paid.has((await db.select("orgs", `id=eq.${org}&select=plan_status`))[0]?.plan_status);
+
+const syncs = new Map<string, NodeJS.Timeout>();
+/** search-terms.md changed (the search wrote it, or someone edited it): sync the org's monitors a minute later. */
+export function syncSoon(org: string) {
+  if (!flag().on) return;
+  clearTimeout(syncs.get(org));
+  syncs.set(org, setTimeout(() => {
+    syncs.delete(org);
+    if (!flag().on) return;
+    exclusive(async () => { if (await isPaid(org)) await sync(org); }).catch((e) => log({ org, monitors: String(e).slice(0, 500) }));
+  }, timing.syncDelayMs).unref());
+}
+
+const dispatching = new Map<string, Promise<void>>();
+/** Hands the org's new pages to its agent's triage job. One at a time per org, so a page never goes to two runs.
+ *  Hits stay `new` while the agent is unset or down, or the org had its MONITOR_RUNS_PER_DAY runs in the last 24 hours. */
+export function dispatch(org: string): Promise<void> {
+  const busy = dispatching.get(org);
+  if (busy) return busy;
+  const p = dispatchNow(org).finally(() => dispatching.delete(org));
+  dispatching.set(org, p);
+  return p;
+}
+
+async function dispatchNow(org: string) {
+  if (!flag().on || !env.AGENT_API_URL || !(await isPaid(org))) return;
   const hits = await db.select("monitor_hits", `org_id=eq.${org}&state=eq.new&order=importance.desc.nullslast,created_at.asc&limit=${PAGES_PER_RUN}&select=id,url,title,summary`);
   if (!hits.length) return;
+  const since = new Date(Date.now() - DAY).toISOString();
+  const recent = new Set((await db.select("monitor_hits", `org_id=eq.${org}&state=eq.sent&sent_at=gte.${since}&select=run`)).map((h) => h.run));
+  if (recent.size >= runsPerDay()) return log({ org, triage: "waiting", runsToday: recent.size, waiting: hits.length });
   const r = await fetch(`${env.AGENT_API_URL}/agent/runs`, {
     method: "POST", signal: AbortSignal.timeout(15_000),
     headers: { "content-type": "application/json", ...(env.AGENT_API_KEY ? { authorization: `Bearer ${env.AGENT_API_KEY}` } : {}) },
@@ -123,9 +178,9 @@ export async function dispatch(org: string) {
   }).catch((e) => e as Error);
   const out: db.Row = r instanceof Error ? {} : await r.json().catch(() => ({}));
   log({ org, triage: hits.length, agent: r instanceof Error ? String(r) : r.status, run: out.id ?? out.error });
-  if (r instanceof Error || r.status >= 500) return; // tried again on the next tick
+  if (r instanceof Error || r.status >= 500) return; // tried again on the next pass
   const ids = `id=in.(${hits.map((h) => h.id).join(",")})`;
-  await db.update("monitor_hits", ids, r.ok && typeof out.id === "string" ? { state: "sent", run: out.id } : { state: "failed" });
+  await db.update("monitor_hits", ids, r.ok && typeof out.id === "string" ? { state: "sent", run: out.id, sent_at: new Date().toISOString() } : { state: "failed" });
 }
 
 const soon = new Map<string, NodeJS.Timeout>();
@@ -135,35 +190,36 @@ function dispatchSoon(org: string) {
   soon.set(org, setTimeout(() => {
     soon.delete(org);
     dispatch(org).catch((e) => log({ org, triage: String(e) }));
-  }, DISPATCH_DELAY_MS).unref());
+  }, timing.dispatchDelayMs).unref());
 }
 
 // ── the loop ──
 let paid = new Set<string>(), busy = false, timer: NodeJS.Timeout | undefined;
 
-/** One pass over every org. Each step fails on its own: one org's error is logged and the others go on. */
+/** One pass over every org: the safety net behind syncSoon and dispatchSoon (a lapsed plan, a monitor Keenable
+ *  disabled, a create or triage that failed, polling). Each step fails on its own: one error is logged, the rest go on. */
 export async function tick() {
   if (busy || !env.KEENABLE_API_KEY) return; // no key: nothing to pause or watch, and the tables may not exist here
   busy = true;
   const step = (what: object, p: Promise<unknown>) => p.catch((e) => log({ monitors: String(e).slice(0, 500), ...what }));
   try {
-    const rows = await db.select("monitors", "select=*");
-    const f = flag();
-    if (!f.on) {
-      for (const row of rows) await step({ monitor: row.id }, pause(row, f.why!));
-      return;
-    }
-    const orgs = (await db.select("orgs", `plan_status=in.(${[...paid].join(",")})&select=id`)).map((o) => o.id as string);
-    for (const org of orgs) await step({ org }, sync(org, rows.filter((r) => r.org_id === org)));
-    for (const row of rows) if (!orgs.includes(row.org_id)) await step({ monitor: row.id }, pause(row, "plan lapsed"));
-    // No webhook (no public https address when it was created, or a local server): read the results instead.
-    for (const row of await db.select("monitors", "status=eq.active&secret=is.null&keenable_id=not.is.null&select=*"))
-      await step({ monitor: row.id }, keenable("GET", `/v1/monitors/${row.keenable_id}/results?limit=20`).then((r) => saveHits(row, r.data ?? [])));
-    for (const org of orgs) await step({ org }, dispatch(org));
+    await exclusive(async () => {
+      const f = flag();
+      if (!f.on) {
+        for (const row of await db.select("monitors", "select=*")) await step({ monitor: row.id }, pause(row, f.why!));
+        return;
+      }
+      const orgs = (await db.select("orgs", `plan_status=in.(${[...paid].join(",")})&select=id`)).map((o) => o.id as string);
+      for (const org of orgs) await step({ org }, sync(org));
+      for (const row of await db.select("monitors", "select=*")) if (!orgs.includes(row.org_id)) await step({ monitor: row.id }, pause(row, "plan lapsed"));
+      for (const row of await db.select("monitors", "status=eq.active&secret=is.null&keenable_id=not.is.null&select=*"))
+        await step({ monitor: row.id }, poll(row));
+      for (const org of orgs) await step({ org }, dispatch(org));
+    });
   } finally { busy = false; }
 }
 
-/** Runs the loop every 15 minutes (first pass after a minute). `paidStatuses`: the plan statuses that get monitors. */
+/** Runs the loop every hour (first pass after a minute). `paidStatuses`: the plan statuses that get monitors. */
 export function start(paidStatuses: Set<string>) {
   paid = paidStatuses;
   if (timer) return;
@@ -200,7 +256,7 @@ export async function webhook(id: string, raw: Buffer, headers: IncomingHttpHead
     log({ org: row.org_id, monitor: row.id, event: event.id, hit: added ? "new" : "seen" });
     if (added) dispatchSoon(row.org_id);
   } else if (event?.type === "monitor.disabled") {
-    await db.update("monitors", `id=eq.${row.id}`, { status: "disabled" }); // the next tick turns it back on
+    await db.update("monitors", `id=eq.${row.id}`, { status: "disabled" }); // the next pass turns it back on
     log({ org: row.org_id, monitor: row.id, disabled: event.data ?? null });
   }
   return 204;
