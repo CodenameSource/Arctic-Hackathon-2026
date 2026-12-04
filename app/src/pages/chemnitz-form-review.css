@@ -1,0 +1,205 @@
+/* The approved review prototype, scoped so tender/app styles cannot be changed. */
+.ap-shell:has(.cf-document) { display: block; }
+.ap-shell:has(.cf-document) > .ap-side { display: none; }
+.ap-shell:has(.cf-document) > .ap-main { padding: 0; }
+.ap-shell:has(.cf-document) > .td-frame::before { display: none; }
+@font-face{font-family:"CT Form Inter";font-weight:100 900;font-display:swap;src:local("Inter Variable"),local("Inter")}
+@font-face{font-family:"CT Form Mono";font-weight:100 800;font-display:swap;src:local("JetBrains Mono Variable"),local("JetBrains Mono")}
+@keyframes ct-form-flash { 0% {background:#fff1ea} 100% {background:transparent} }
+@scope (.cf-document) {
+  /* Local fonts only — falls back to system sans/mono when Inter / JetBrains Mono aren't installed. */
+
+  /* Crispy Tenders tokens (index.css / crispy-tenders.css) */
+  :scope{
+    --background:#fff; --surface:#f6f6f7; --hl:#efeff1;
+    --ink:#000114; --ink-2:#12141b; --electric:#f25410; --electric-2:#ff7a3d; --accent:#fff1ea; --lilac:#ffd0b8;
+    --g1:#e7e7e7; --g2:#a1a1a1; --g3:#4d4d4d; --muted:#5c5f67; --rule:#d7d8db; --frame:#12141b1f; --input:#d1d5db;
+    --ds-sans:"CT Form Inter","Inter",-apple-system,"Helvetica Neue",sans-serif;
+    --ds-mono:"CT Form Mono","JetBrains Mono","SF Mono",ui-monospace,monospace;
+    --ui:.2s;
+    --bar-h:72px;
+    --pad-x:56px;
+  }
+  *{box-sizing:border-box;border-radius:0}
+  :scope{margin:0;background:var(--surface);color:var(--ink);font:15px/1.55 var(--ds-sans);font-feature-settings:"cv11","ss01";-webkit-font-smoothing:antialiased;overflow-x:visible}
+  ::selection{background:var(--lilac);color:var(--ink)}
+  button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0}
+  :focus-visible{outline:2px solid var(--electric);outline-offset:2px}
+  .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+  /* ===== App chrome: mono labels, tags, buttons ===== */
+  .td-label{display:block;font:500 11px/1.5 var(--ds-mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+  .td-tag{display:inline-block;font:500 10px/1.6 var(--ds-mono);letter-spacing:.06em;text-transform:uppercase;padding:0 4px;vertical-align:1px}
+  .td-tag.is-line{box-shadow:inset 0 0 0 1px var(--ink)}
+  .td-btn{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 16px;font-size:14px;font-weight:500;border:1px solid transparent;text-decoration:none;white-space:nowrap;transition:background-color var(--ui) steps(2,end)}
+  .td-btn.is-primary{background:var(--electric);color:#fff}
+  .td-btn.is-primary:hover{background:var(--electric-2)}
+  .td-link{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:500;line-height:21px;color:var(--ink);white-space:nowrap}
+  .td-link u{text-decoration:underline;text-decoration-color:var(--g2);text-underline-offset:3px}
+  .td-link:hover u{text-decoration-color:var(--ink)}
+  .sq{display:inline-block;width:7px;height:7px;background:var(--electric);flex:none}
+  .sq.done{background:var(--g2)}
+
+  /* sticky buyer / source strip (td-nav) */
+  .bar{position:sticky;top:0;z-index:40;background-color:rgb(255 255 255 / .97);
+    background-image:repeating-linear-gradient(to right,var(--frame) 0 4px,transparent 4px 8px);background-position:0 100%;background-repeat:no-repeat;background-size:100% 1px}
+  .bar-in{max-width:1160px;margin:0 auto;padding:12px 32px;min-height:var(--bar-h);display:flex;align-items:center;gap:12px 24px}
+  .src{flex:1;min-width:0}
+  .src .td-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .src-title{margin:2px 0 0;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .src-title .td-tag{margin:0 8px 0 0}
+
+  /* ===== Layout: paper column + margin notes (rows stay aligned) ===== */
+  .form-main{max-width:1160px;margin:0 auto;padding:32px 32px 24px}
+  .doc{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 272px;column-gap:40px}
+  /* one continuous white sheet behind every paper cell (absolute, so it takes no grid cells) */
+  .doc::before{content:"";position:absolute;top:0;bottom:0;left:0;width:calc(100% - 272px - 40px);background:#fff;border:1px solid var(--ink);box-shadow:4px 4px 0 var(--ink);z-index:0}
+  .sheet{grid-column:1;position:relative;z-index:1;padding:0 var(--pad-x);scroll-margin-top:calc(var(--bar-h) + 20px)}
+  .margin{grid-column:2;position:relative;z-index:1;padding:28px 0 24px;border-top:1px solid var(--rule);font-size:13px;line-height:1.5;color:var(--g3)}
+  .margin:first-of-type{border-top-color:transparent}
+  .margin p{margin:0 0 10px}
+  .margin p:last-child{margin-bottom:0}
+  .margin .td-label{margin:16px 0 4px}
+  .margin .td-label:first-child{margin-top:0}
+  .margin .lead-label{color:var(--ink)}
+  .st{display:flex;align-items:center;gap:8px;font:500 11px/1.5 var(--ds-mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:0 0 14px}
+  .st[data-s="pending"],.st[data-s="no"]{color:var(--ink)}
+  .st .n{color:var(--g2)}
+
+  /* ===== The paper (working document) ===== */
+  .paper-head{padding-top:44px;padding-bottom:24px}
+  h1{font:400 30px/1.12 var(--ds-sans);letter-spacing:-.02em;color:var(--ink-2);margin:0}
+  .legend{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:12.5px;color:var(--g3);margin:16px 0 0}
+  .legend span{display:inline-flex;align-items:center;gap:7px}
+  .sw{width:16px;height:10px;flex:none}
+  .sw.b{background:var(--hl)} .sw.y{border-bottom:1px dashed var(--g2)}
+
+  section.sheet{padding-top:28px;padding-bottom:28px}
+  section.sheet::after{content:"";position:absolute;left:var(--pad-x);right:var(--pad-x);top:0;border-top:1px solid var(--rule)}
+  section.sheet.target{box-shadow:inset 3px 0 0 var(--electric)}
+  section.sheet.flash{animation:ct-form-flash 1.6s steps(4,end)}
+  h2{font:600 19px/1.3 var(--ds-sans);letter-spacing:-.01em;margin:0 0 14px;color:var(--ink-2)}
+
+  /* buyer-filled fields: flat, ruled — the form's "farbige Felder" */
+  .buyer{display:grid;grid-template-columns:150px 1fr;margin:0 0 20px;font-size:14px;border-top:1px solid var(--g1)}
+  .buyer dt,.buyer dd{padding:8px 0;border-bottom:1px solid var(--g1);margin:0}
+  .buyer dt{font-size:13px;color:var(--g3);padding-right:14px}
+  .buyer dd{background:var(--hl);padding-left:10px;padding-right:10px}
+  .mark{display:flex;gap:9px;align-items:flex-start;margin:0 0 4px}
+  .mark:last-child{margin:0}
+  .box{flex:none;width:13px;height:13px;border:1.5px solid var(--ink);margin-top:4px;position:relative;background:#fff}
+  .box.on::after{content:"";position:absolute;left:3px;top:0;width:4px;height:7px;border:solid var(--ink);border-width:0 2px 2px 0;transform:rotate(45deg)}
+  .mark.off{color:var(--muted)} .mark.off .box{border-color:var(--g2)}
+
+  /* Crispy Tenders English summary of buyer wording — never reads as official text */
+  .para{font-style:italic;color:var(--g3)}
+  .en{font:normal 500 9.5px/1.5 var(--ds-mono);letter-spacing:.06em;color:var(--muted);box-shadow:inset 0 0 0 1px var(--g2);padding:0 3px;margin-right:6px;vertical-align:1px;text-decoration:none;cursor:help}
+
+  /* bidder area */
+  .bidder-h{font-size:13px;font-weight:600;color:var(--ink-2);margin:0 0 10px}
+  .row{display:grid;grid-template-columns:200px 1fr;gap:4px 16px;align-items:baseline;margin:0 0 12px}
+  .row > label,.row > .lbl{font-size:14px;color:var(--ink-2)}
+  .sum{display:flex;gap:12px;flex-wrap:wrap}
+  .sum .blank{flex:1;min-width:120px}
+  .blank{width:100%;border:0;border-bottom:1px dashed var(--g2);background:transparent;font:15px/1.5 var(--ds-sans);color:var(--ink);padding:4px 2px;outline:0;transition:border-color var(--ui) steps(2,end)}
+  .blank:hover{border-bottom-color:var(--ink)}
+  .blank:focus{border-bottom:1px solid var(--ink);background:#fff}
+  .blank:focus-visible{outline:2px solid var(--electric);outline-offset:2px}
+  textarea.blank{display:block;resize:vertical;min-height:96px;border:1px dashed var(--g2);padding:8px 10px}
+  textarea.blank:focus{border:1px solid var(--ink)}
+  .group{margin:16px 0 0}
+  .group-l{font-size:14px;color:var(--ink-2);margin:0 0 6px}
+  .check{display:flex;gap:10px;align-items:flex-start;font-size:14px;margin:0 0 6px;cursor:pointer}
+  .check input{appearance:none;-webkit-appearance:none;width:14px;height:14px;border:1.5px solid var(--ink);background:#fff;margin:4px 0 0;flex:none;position:relative;cursor:pointer}
+  .check input:checked::after{content:"";position:absolute;left:3px;top:0;width:4px;height:7px;border:solid var(--ink);border-width:0 2px 2px 0;transform:rotate(45deg)}
+
+  /* references */
+  table.refs{width:100%;border-collapse:collapse;font-size:14px;margin:0 0 6px}
+  .refs th{font-size:12.5px;font-weight:600;color:var(--g3);text-align:left;padding:6px 10px 6px 0;border-bottom:1px solid var(--ink)}
+  .refs td{padding:4px 10px 4px 0;border-bottom:1px solid var(--g1);vertical-align:bottom}
+  .refs td.n{width:56px;color:var(--muted);font-size:13px;padding-bottom:9px}
+  .refs .wert{width:120px}
+  .cf-reference-mobile{display:none}
+  .add{font:500 11px/1.5 var(--ds-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:6px 0}
+  .add:hover{color:var(--ink)}
+
+  /* exclusion clause: official German sentence, quoted as-is */
+  blockquote.clause{margin:0 0 16px;padding:2px 0 2px 18px;border-left:3px solid var(--ink);font:500 18px/1.5 var(--ds-sans);color:var(--ink-2)}
+
+  /* reviewer decision in the margin: one action → explicit choice on demand → one result */
+  .td-btn.is-line{border-color:var(--ink);background:#fff;color:var(--ink)}
+  .td-btn.is-line:hover{background:var(--hl)}
+  .td-btn.is-sm{height:32px;padding:0 12px;font-size:13px}
+  .rev{margin:0 0 14px}
+  .st[hidden], .rev [hidden]{display:none!important}
+  .rev-q{color:var(--ink-2);margin:0 0 10px}
+  .rev-acts{display:flex;flex-wrap:wrap;gap:8px}
+  .rev-out{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+  .rev-out p{margin:0;color:var(--ink-2)}
+
+
+  /* ===== Narrow (incl. 390px): sheet per section, notes as bands between ===== */
+  @media (max-width:900px){
+    :scope{--bar-h:112px;--pad-x:18px}
+    .bar-in{flex-wrap:wrap;padding:10px 14px;gap:8px 12px}
+    .src{flex:1 1 100%}
+    .bar .td-link{margin-right:auto}
+    .bar .td-btn{height:36px;padding:0 12px;font-size:13px}
+    .form-main{padding:16px 12px 8px}
+    .doc{grid-template-columns:minmax(0,1fr);grid-template-rows:none}
+    .doc::before{display:none}
+    .sheet,.margin{grid-column:1}
+    .sheet{background:#fff;border:1px solid var(--ink);box-shadow:3px 3px 0 var(--ink)}
+    section.sheet::after{display:none}
+    .paper-head{padding-top:24px;padding-bottom:20px}
+    h1{font-size:24px}
+    section.sheet{padding-top:22px;padding-bottom:22px}
+    .margin{border-top:0;padding:14px 4px 22px}
+    .margin:first-of-type{padding-top:14px}
+    .buyer{grid-template-columns:1fr}
+    .buyer dt{border-bottom:0;padding-bottom:2px}
+    .row{grid-template-columns:1fr;gap:0}
+    table.refs thead{display:none}
+    table.refs,table.refs tbody,table.refs tr,table.refs td{display:block;width:100%}
+    .refs tr{border:1px solid var(--g1);padding:8px 12px 10px;margin:0 0 10px}
+    .refs td{border:0;padding:2px 0;display:grid;grid-template-columns:96px 1fr;align-items:baseline}
+    .cf-reference-mobile{display:block;font-size:12.5px;color:var(--g3)}
+    .refs td.n{padding:0 0 4px;font-weight:600;color:var(--ink-2);width:100%}
+    .refs .wert{width:100%}
+  }
+  @media (prefers-reduced-motion:reduce){section.sheet.flash{animation:none}}
+  .bar-link { text-decoration: none; color: var(--muted); }
+  .bar-link:hover { text-decoration: underline; }
+}
+
+/* English is an overlay, not part of the German working copy. */
+.cf-document .cf-translation-wording { cursor: help; }
+.cf-document .cf-translation-wording:focus-visible { outline: 2px solid #f25410; outline-offset: 3px; }
+.cf-translation-tip {
+  position: fixed;
+  z-index: 80;
+  max-width: min(320px, calc(100vw - 16px));
+  width: max-content;
+  padding: 9px 11px;
+  border: 1px solid #000114;
+  box-shadow: 2px 2px #000114;
+  background: #fff;
+  color: #12141b;
+  font: 13px/1.45 "CT Form Inter", Inter, "Helvetica Neue", sans-serif;
+  overflow-wrap: anywhere;
+}
+.cf-translation-caption {
+  display: block;
+  margin-bottom: 4px;
+  color: #5c5f67;
+  font-size: 10px;
+}
+
+.cf-translation-meaning { display: block; margin-top: 5px; }
+.cf-document .cf-save-state { max-width: 1160px; margin: -5px auto 0; padding: 0 32px 8px; font-size: 12px; }
+.cf-document .cf-save-state [role="alert"] { color: #962e0d; }
+.cf-document .sheet :disabled { opacity: .7; }
+@media (max-width: 900px) {
+  .cf-document .cf-save-state { margin: 0 auto; padding: 0 14px 6px; }
+  .cf-document .sheet { scroll-margin-top: 156px; }
+}
