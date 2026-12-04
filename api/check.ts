@@ -154,6 +154,41 @@ const pdf = await fetch(`${API}/v1/files/${d1.body.path}`, { headers: { authoriz
 assert.equal(pdf.status, 302);
 assert.equal(await (await fetch(pdf.headers.get("location")!)).text(), "%PDF-1.4 test");
 
+// document folders and search
+const inFolder = (folder: string, name: string, kind = "other") => { const f = form(kind, name); f.set("folder", folder); return call("POST", "/v1/documents", { key: k, form: f }); };
+const docs = (query = "") => call("GET", `/v1/documents${query}`, { key: k });
+const ins = await inFolder(" Finance / 2025 ", "annual-2025.pdf", "annual_report");
+assert.deepEqual([ins.status, ins.body.folder], [201, "Finance/2025"], JSON.stringify(ins.body));
+assert.equal((await inFolder("a/../b", "x.pdf")).body.error.code, "invalid_folder");
+let ls = (await docs()).body;
+assert.deepEqual(ls.folders, ["Finance", "Finance/2025"]);
+assert.deepEqual(ls.documents.map((d: { name: string }) => d.name), ["iso-9001.pdf", "annual-2025.pdf"]);
+assert.deepEqual((await docs("?folder=")).body.documents.map((d: { name: string }) => d.name), ["iso-9001.pdf"], "the root only");
+assert.deepEqual((await docs("?folder=Finance")).body.documents, [], "not the folders inside");
+assert.deepEqual((await docs("?q=annual%20report")).body.documents.map((d: { id: string }) => d.id), [ins.body.id], "kind matches");
+assert.deepEqual((await docs("?q=2025&folder=Finance")).body.documents.map((d: { id: string }) => d.id), [ins.body.id], "search goes into subfolders");
+assert.deepEqual((await docs("?q=iso&folder=Finance")).body.documents, []);
+assert.equal((await call("POST", "/v1/documents/folders", { key: k, json: { path: "Legal" } })).status, 201);
+assert.ok((await docs()).body.folders.includes("Legal"), "an empty folder stays");
+assert.equal((await call("PATCH", "/v1/documents/folders", { key: k, json: { from: "Finance", to: "Finance/old" } })).status, 400, "not inside itself");
+assert.equal((await call("PATCH", "/v1/documents/folders", { key: k, json: { from: "Finance", to: "Legal" } })).body.error.code, "folder_exists");
+const mv = await call("PATCH", "/v1/documents/folders", { key: k, json: { from: "Finance", to: "Legal/Finance" } });
+assert.deepEqual(mv.body.folders, ["Legal", "Legal/Finance", "Legal/Finance/2025"], JSON.stringify(mv.body));
+assert.equal((await call("GET", `/v1/documents/${ins.body.id}`, { key: k })).body.folder, "Legal/Finance/2025", "documents move with their folder");
+assert.equal((await call("DELETE", "/v1/documents/folders?path=Legal", { key: k })).body.error.code, "folder_not_empty");
+const ren = await call("PATCH", `/v1/documents/${ins.body.id}`, { key: k, json: { name: "Annual report 2025.pdf", folder: "" } });
+assert.deepEqual([ren.status, ren.body.name, ren.body.folder, ren.body.path], [200, "Annual report 2025.pdf", "", ins.body.path], "the file stays where it is");
+assert.equal((await call("PATCH", `/v1/documents/${ins.body.id}`, { key: k, json: { name: "x.exe" } })).status, 400, "the extension stays");
+assert.equal((await call("DELETE", "/v1/documents/folders?path=Legal", { key: k })).status, 204);
+assert.deepEqual((await docs()).body.folders, []);
+const one = await call("GET", `/v1/documents/${ins.body.id}`, { key: k });
+assert.equal(await (await fetch(one.body.url)).text(), "%PDF-1.4 test");
+assert.equal((await call("GET", `/v1/documents/${ins.body.id}`, { key: other })).status, 404, "other org sees none of it");
+assert.equal((await call("DELETE", `/v1/documents/${ins.body.id}`, { key: other })).status, 404);
+assert.deepEqual((await call("GET", "/v1/documents", { key: other })).body, { folders: [], documents: [] });
+assert.equal((await call("DELETE", `/v1/documents/${ins.body.id}`, { key: k })).status, 204);
+assert.deepEqual((await docs()).body.documents.map((d: { name: string }) => d.name), ["iso-9001.pdf"]);
+
 // tenders and the org agent's internal key
 const [org] = await db.select("orgs", `email=eq.${encodeURIComponent(email)}&select=id`);
 const agent = { authorization: "Bearer internal-check-key-0123456789abcdef", "x-org-id": org.id };

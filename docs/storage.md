@@ -16,7 +16,7 @@ profile.md                         company profile
 search-terms.md                    markets and search terms the org agent derived from the profile
 picture/<random>.<png|jpg|webp>    the company's picture in the app (PUT /v1/profile/picture, orgs.picture points at it)
 buyers/<slug>.md                   one buyer's past contract awards, the basis of its tenders' chance
-documents/<id>/<filename>          deal room: company documents
+documents/<id>/<filename>          deal room: company documents; the folder the user files one in is on its row, not in the path
 tenders/<id>/tender.md             tender details, requirements, stage
 tenders/<id>/source/<filename>     notice and tender documents we fetched
 tenders/<id>/drafts/<filename>     cover letter, filled forms, the pack we submit
@@ -54,7 +54,7 @@ Rules:
 - Paths are relative: no `..`, `.` or empty segments, no dot files. Extensions are allow-listed: `.md .txt .json .pdf .png .jpg .jpeg .webp .docx .xlsx`.
 - Writes replace the whole file; the last write wins. Keep files small and separate (one per tender) so two writers rarely collide.
 - Large files never stream through the API on the way out: clients download from the signed URL.
-- `documents/` is written only by `POST /v1/documents` ([onboarding.md](onboarding.md)), because a document needs a row and a kind; `PUT` there returns `409`. Deleting a document's file deletes its row too.
+- `documents/` is written only by `POST /v1/documents` ([onboarding.md](onboarding.md)), because a document needs a row and a kind; `PUT` there returns `409`. Deleting a document's file deletes its row too. Folders, names and kinds change with `PATCH /v1/documents/{id}` and `/v1/documents/folders`, which never move the file.
 - `picture/` is written only by `PUT /v1/profile/picture`, which checks the image and moves `orgs.picture`; `PUT` or `DELETE` there returns `409`.
 - Org agents set `TENDORA_API_URL` to the API's `/v1` base and send the internal key with `X-Org-Id: <org id>`.
 

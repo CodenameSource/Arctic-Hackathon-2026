@@ -9,6 +9,7 @@ import { OrgMark } from "./components/OrgMark"
 import ApplicationPage from "./pages/Application"
 import { Paywall } from "./pages/Billing"
 import Deals from "./pages/Deals"
+import Documents from "./pages/Documents"
 import Profile from "./pages/Profile"
 import Settings from "./pages/Settings"
 import Setup from "./pages/Setup"
@@ -18,7 +19,7 @@ import Tenders from "./pages/Tenders"
 import "./crispy-tenders.css"
 import "./app.css"
 
-const NAV = [["/", "Tenders", "globe"], ["/deals", "Deals", "stack"], ["/profile", "Profile", "doc"], ["/settings", "Settings", "gear"]] as const
+const NAV = [["/", "Tenders", "globe"], ["/deals", "Deals", "stack"], ["/documents", "Documents", "folder"], ["/profile", "Profile", "doc"], ["/settings", "Settings", "gear"]] as const
 
 function Shell({ path, children }: { path: string; children: React.ReactNode }) {
   const { deals, tenders, me, ready, error, errorCode } = useStore()
@@ -87,6 +88,7 @@ function Routes() {
   const page = tender?.[2] === "application" ? <ApplicationPage key={tender[1]} id={tender[1]} />
     : tender ? <TenderPage key={tender[1]} id={tender[1]} view={tender[2]} showPeople={query === "view=people"} />
     : path === "/deals" ? <Deals />
+    : path === "/documents" ? <Documents />
     : path === "/profile" ? <Profile />
     : path === "/settings" ? <Settings />
     : <Tenders />
