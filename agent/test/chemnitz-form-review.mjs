@@ -181,7 +181,7 @@ try {
   await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label")?.startsWith("Review previous draft:"));
   await page.goto(url + "/#/tenders/other");
   const other = page.getByRole("listitem").filter({ hasText: "Declaration on exclusion grounds" });
-  await other.getByRole("button", { name: "Review draft" }).click();
+  await other.getByRole("button", { name: "Review internal draft", exact: true }).click();
   await page.getByRole("dialog").getByText("Existing manual draft").waitFor();
   assert.equal(await other.getByRole("link", { name: "Review form" }).count(), 0);
   assert.equal(await doc.count(), 0);

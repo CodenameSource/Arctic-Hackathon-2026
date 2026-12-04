@@ -65,10 +65,25 @@ export function useBuyerDocuments(tender: Tender | undefined, orgId: string | un
 
 const BuyerPdfReview = lazy(()=>import("./BuyerPdfReview"))
 
+// Use exact document-title wording (or a known document-kind abbreviation).
+// Multiple matches must stay in the document list so we never guess.
+export function matchingBuyerForm(requirement: string, documents: BuyerDocuments["documents"]) {
+  const clean = (text: string) => text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()
+  const name = clean(requirement)
+  if (name.length < 8 || name.split(" ").length < 2) return
+  const matches = documents.filter(file => {
+    if (!file.originalId) return false
+    const title = " " + clean(file.title) + " "
+    return title.includes(" " + name + " ") ||
+      (name === "selection questionnaire" && / sq (?:and|dpsq|v\d|pdf)/.test(title))
+  })
+  if (matches.length === 1) return matches[0]
+}
+
 function BuyerFileAction({ file, tenderId, compact = false }: { file: BuyerDocuments["documents"][number]; tenderId: string; compact?: boolean }) {
   if(file.originalId) return <a className="td-btn is-outline"
     href={`#/tenders/${encodeURIComponent(tenderId)}/official-form?original=${file.originalId}`}
-    aria-label={`Review original: ${file.title}`}>Review PDF</a>
+    aria-label={`Review original: ${file.title}`}>Review document</a>
   return <a className={compact ? "td-btn is-outline" : undefined} href={file.url} target="_blank" rel="noopener noreferrer" aria-label={compact ? `Open original: ${file.title}` : undefined}>
     {compact ? "Open original" : file.title} <ArrowUpRight size={compact ? 13 : 15} aria-hidden />
   </a>
@@ -77,7 +92,7 @@ function BuyerFileAction({ file, tenderId, compact = false }: { file: BuyerDocum
 export default function BuyerDocumentsPage({ tender, orgId, originalId }: { tender: Tender; orgId: string | undefined; originalId?: string }) {
   const { state, retry } = useBuyerDocuments(tender, orgId)
   if(originalId && /^[a-f0-9]{32}$/.test(originalId)) return <Suspense fallback={<p role="status">Opening the original…</p>}>
-    <BuyerPdfReview key={`${orgId}/${tender.id}/${originalId}`} tender={tender.id} originalId={originalId} />
+    <BuyerPdfReview key={`${orgId}/${tender.id}/${originalId}`} tender={tender.id} originalId={originalId} buyer={tender.buyer} />
   </Suspense>
   const record = state.status === "ready" ? state.record : undefined
   const notice = record?.notice ?? (/^https:\/\//i.test(tender.source?.url ?? "") ? tender.source?.url : undefined)

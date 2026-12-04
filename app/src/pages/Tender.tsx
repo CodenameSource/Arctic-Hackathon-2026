@@ -1,4 +1,4 @@
-import BuyerDocumentsPage, { BuyerDocumentsRequirements } from "./BuyerDocuments"
+import BuyerDocumentsPage, { BuyerDocumentsRequirements, useBuyerDocuments, matchingBuyerForm } from "./BuyerDocuments"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -37,6 +37,7 @@ export default function TenderPage({ id, view, showPeople, formSection, buyerOri
   const { deals, apply, tenders, reload, paywall, gate, me } = useStore()
   const t = tenders.find((x) => x.id === id)
   const buyerMap = useBuyerMap(t?.id)
+  const {state: buyerDocuments} = useBuyerDocuments(t, me?.org.id)
   useEffect(() => {
     if (!showPeople || view) return
     const heading = document.getElementById("buyer-map-heading")
@@ -64,7 +65,7 @@ export default function TenderPage({ id, view, showPeople, formSection, buyerOri
   )
 
   const officialForm = supportsChemnitzForm(t)
-  if (view === "official-form") return officialForm ? <ChemnitzFormReview tender={t} target={formSection} /> : <BuyerDocumentsPage tender={t} orgId={me?.org.id} originalId={buyerOriginal} />
+  if (view === "official-form") return officialForm && !buyerOriginal ? <ChemnitzFormReview tender={t} target={formSection} /> : <BuyerDocumentsPage tender={t} orgId={me?.org.id} originalId={buyerOriginal} />
   if (view && view !== "official-form") return <BuyerMapPage tender={t} model={buyerMap} view={view} />
 
   const c = counts(t), closed = isClosed(t)
@@ -181,6 +182,7 @@ export default function TenderPage({ id, view, showPeople, formSection, buyerOri
               const st = STATE[r.state]
               const path = availableDraft(r)
               const formTarget = officialForm ? chemnitzFormSection(r.name) : undefined
+              const original = !formTarget && buyerDocuments.status === "ready" ? matchingBuyerForm(r.name, buyerDocuments.record.documents) : undefined
               return (
                 <li key={r.name}>
                   <i className="ap-state" style={{ background: st.color, color: st === STATE.likely ? "#000114" : undefined }} aria-label={st.label}>{st.glyph}</i>
@@ -194,6 +196,8 @@ export default function TenderPage({ id, view, showPeople, formSection, buyerOri
                   <span className="ap-effort">{r === featured ? "" : r.effort}</span>
                   {formTarget ? (
                     <a className="td-btn is-small is-go" href={chemnitzFormPath(t.id, formTarget)}>Review form</a>
+                  ) : original?.originalId ? (
+                    <a className="td-btn is-small is-go" href={`#/tenders/${t.id}/official-form?original=${original.originalId}`}>Review form</a>
                   ) : path ? (
                       <Button className="td-btn is-small is-go" disabled={busy !== null} aria-busy={busy === r.name}
                         onClick={(e) => void openDraft(r.name, path, e.currentTarget)}>

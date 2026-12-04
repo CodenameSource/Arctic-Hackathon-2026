@@ -1014,7 +1014,7 @@ export async function route(req: IncomingMessage): Promise<Reply> {
     let path: string;
     try { path = decodeURIComponent(p.slice("/v1/files/".length)); } catch { throw bad("invalid_path", "Path is not valid URL encoding."); }
     const ext = checkPath(path, true);
-    if (/^tenders\/[^/]+\/(?:workspace-document-links|buyer-review-[a-f0-9]{32})\.json$/.test(path))
+    if (/^tenders\/[^/]+\/(?:workspace-document-links|buyer-(?:review|answers)-[a-f0-9]{32})\.json$/.test(path))
       throw new ApiError(403, "managed_file", "Use the signed-in workspace to manage tender document links.");
     if (/^tenders\/[^/]+\/official-form-working-copy\.json$/.test(path))
       throw new ApiError(403, "managed_file", "Open this working copy from the signed-in workspace.");
@@ -1136,41 +1136,39 @@ export async function route(req: IncomingMessage): Promise<Reply> {
   const buyerOriginal = p.match(/^\/v1\/tenders\/([^/]+)\/buyer-documents\/original\/([a-f0-9]{32})$/);
   if (buyerOriginal && (m === "GET" || m === "PUT")) {
     if (!browserChat(org,req)) throw new ApiError(403,"user_action","Use the signed-in workspace.");
-    const id = tenderId(buyerOriginal[1]), file = buyerOriginal[2], dir = `tenders/${id}`, path = `${dir}/buyer-review-${file}.json`;
+    const id = tenderId(buyerOriginal[1]), file = buyerOriginal[2], dir = `tenders/${id}`, path = `${dir}/buyer-answers-${file}.json`;
     const md = await db.readFile(org.id,`${dir}/tender.md`);
     if (md === undefined) throw noTender(id);
     const notice = buyerNotice(md);
     const original = notice && await readBuyerOriginal(notice,file);
     if (!original) throw new ApiError(404,"not_found","The verified original is unavailable. Open the public source.");
     const headers = {"cache-control":"no-store"};
-    const readNotes = async () => {
+    const validAnswers = (answers: unknown): answers is Record<string,string> =>
+      !!answers && typeof answers === "object" && !Array.isArray(answers) &&
+      Object.keys(answers).length <= 1000 && Object.entries(answers).every(([key,value]) =>
+        /^p[1-9]\d{0,3}-(?:b[0-9-]{5,45}|w[\w-]{1,60})$/.test(key) && typeof value === "string" && value.length <= 1000);
+    const readAnswers = async () => {
       const raw = await db.readFile(org.id,path);
       if (raw === undefined) return null;
       const parsed = JSON.parse(raw);
-      if (typeof parsed?.source !== "string" || typeof parsed.revision !== "string" ||
-          !parsed.notes || !Object.values(parsed.notes).every((note:any) => typeof note?.text==="string" && typeof note?.quote==="string"))
-        throw new ApiError(409,"bad_notes","Review notes are unavailable; no changes were saved.");
+      if (typeof parsed?.source !== "string" || typeof parsed.revision !== "string" || !validAnswers(parsed.answers))
+        throw new ApiError(409,"bad_answers","Review answers are unavailable; no changes were saved.");
       return parsed;
     };
     if (m === "GET") {
-      const saved = await readNotes(), {pdf,...info}=original;
+      const saved = await readAnswers(), {pdf,...info}=original;
       return [200,{...info,pdf:pdf.toString("base64"),draft:saved?.source===info.digest ? saved : null,oldDraft:!!saved&&saved.source!==info.digest},headers];
     }
     const change = await json(req);
-    if (change?.digest !== original.digest || !Number.isInteger(change.page) || change.page<1 || change.page>5000 ||
-        typeof change.text !== "string" || change.text.length>4000 || typeof change.quote!=="string" || change.quote.length>500)
-      throw bad("invalid_note","Review note or original version is invalid.");
+    if (change?.digest !== original.digest || !validAnswers(change.answers))
+      throw bad("invalid_answers","Review answers or original version are invalid.");
     return serial(`${org.id}/${path}`,async ():Promise<Reply>=>{
-      const saved = await readNotes();
+      const saved = await readAnswers();
       if (saved && saved.source!==original.digest)
-        throw new ApiError(409,"changed_source","The buyer replaced this PDF. Existing notes were preserved.");
+        throw new ApiError(409,"changed_source","The buyer replaced this PDF. Earlier answers were preserved.");
       if ((saved?.revision??null)!==change.revision)
-        throw new ApiError(409,"changed_notes","Notes changed. Reopen the original before saving.");
-      const notes = {...saved?.notes};
-      if (change.text.trim()) notes[change.page]={text:change.text,quote:change.quote};
-      else delete notes[change.page];
-      if (Object.keys(notes).length>50) throw bad("too_many_notes","Up to 50 pages can have notes.");
-      const next = {source:original.digest,revision:randomUUID(),notes};
+        throw new ApiError(409,"changed_answers","This draft changed. Reopen it before saving.");
+      const next = {source:original.digest,revision:randomUUID(),answers:change.answers};
       await db.writeFile(org.id,path,JSON.stringify(next),FILE_TYPES[".json"]);
       return [200,next,headers];
     });
